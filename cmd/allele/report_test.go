@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/ibrhmkoz/allele/internal/killmatrix"
 	"github.com/ibrhmkoz/allele/internal/mutant"
@@ -92,6 +93,59 @@ func TestReportJSON(t *testing.T) {
 		{"file":"p/version.go","line":4,"col":12,"operator":"ROR","original":"len(v) > 128","mutated":"len(v) >= 128","verdict":"survived"}
 		{"file":"p/version.go","line":4,"col":12,"operator":"ROR","original":"len(v) > 128","mutated":"len(v) < 128","verdict":"killed"}
 	`)
+}
+
+func TestReportGitHub(t *testing.T) {
+	// Deliberately unsorted: annotations follow report's order.
+	m := &killmatrix.Matrix{
+		Mutants: []killmatrix.Mutant{
+			{ID: 1, Path: "/src/b.go", Line: 1, Col: 6, Operator: mutant.ROR, Original: "c > 0", Mutated: "c >= 0", Compiled: true},
+			{ID: 2, Path: "/src/a.go", Line: 4, Col: 6, Operator: mutant.ROR, Original: "b > 0", Mutated: "b >= 0", Compiled: true},
+			{ID: 3, Path: "/src/p/version.go", Line: 5, Col: 3, Operator: mutant.SDL, Original: "return true", Mutated: "", Compiled: true},
+			{ID: 4, Path: "/src/a.go", Line: 2, Col: 2, Operator: mutant.SDL, Original: "return 1", Mutated: "", Compiled: true},
+			{ID: 5, Path: "/src/a.go", Line: 7, Col: 9, Operator: mutant.COR, Original: "false", Mutated: "true", Compiled: false},
+		},
+		Results: []killmatrix.Result{
+			{MutantID: 1, TestID: 1, Status: killmatrix.Timeout},
+			{MutantID: 2, TestID: 1, Status: killmatrix.Survived},
+			{MutantID: 3, TestID: 1, Status: killmatrix.Survived, Skipped: true},
+			{MutantID: 4, TestID: 1, Status: killmatrix.Killed},
+		},
+	}
+	assert.EqualText(t, reportGitHub(m, "/src"), `
+		::warning file=a.go,line=4,col=6,title=survived (ROR)::b > 0 -> b >= 0
+		::warning file=p/version.go,line=5,col=3,title=not covered (SDL)::return true -> (deleted) (no test runs this function)
+		::warning file=b.go,line=1,col=6,title=timeout (ROR)::c > 0 -> c >= 0
+	`)
+}
+
+func TestReportGitHubEscapes(t *testing.T) {
+	m := &killmatrix.Matrix{
+		Mutants: []killmatrix.Mutant{
+			{ID: 1, Path: "/src/a,b:c%d.go", Line: 3, Col: 2, Operator: mutant.AOR, Original: "x % 100\r\n+ y", Mutated: "x * 100\n+ y", Compiled: true},
+		},
+		Results: []killmatrix.Result{
+			{MutantID: 1, TestID: 1, Status: killmatrix.Survived},
+		},
+	}
+	assert.EqualText(t, reportGitHub(m, "/src"), `
+		::warning file=a%2Cb%3Ac%25d.go,line=3,col=2,title=survived (AOR)::x %25 100%0D%0A+ y -> x * 100%0A+ y
+	`)
+}
+
+func TestReportGitHubEmpty(t *testing.T) {
+	m := &killmatrix.Matrix{
+		Mutants: []killmatrix.Mutant{
+			{ID: 1, Path: "/src/a.go", Line: 4, Col: 6, Operator: mutant.ROR, Original: "b > 0", Mutated: "b >= 0", Compiled: true},
+			{ID: 2, Path: "/src/a.go", Line: 7, Col: 9, Operator: mutant.COR, Original: "false", Mutated: "true", Compiled: false},
+		},
+		Results: []killmatrix.Result{
+			{MutantID: 1, TestID: 1, Status: killmatrix.Killed},
+		},
+	}
+	if got := reportGitHub(m, "/src"); got != "" {
+		t.Errorf("reportGitHub = %q, want empty", got)
+	}
 }
 
 func TestPick(t *testing.T) {
@@ -293,4 +347,55 @@ func TestLineChange(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestReportGitHubPathOutsideRoot(t *testing.T) {
+	m := &killmatrix.Matrix{
+		Mutants: []killmatrix.Mutant{
+			{ID: 1, Path: "/src/a.go", Line: 4, Col: 6, Operator: mutant.ROR, Original: "b > 0", Mutated: "b >= 0", Compiled: true},
+		},
+		Results: []killmatrix.Result{
+			{MutantID: 1, TestID: 1, Status: killmatrix.Survived},
+		},
+	}
+	// A relative root cannot hold an absolute path: the path shows whole.
+	assert.EqualText(t, reportGitHub(m, "src"), `
+		::warning file=/src/a.go,line=4,col=6,title=survived (ROR)::b > 0 -> b >= 0
+	`)
+}
+
+func TestRender(t *testing.T) {
+	m := &killmatrix.Matrix{
+		Mutants: []killmatrix.Mutant{
+			{ID: 1, Path: "/src/a.go", Line: 1, Col: 4, Operator: mutant.ROR, Original: "b > 0", Mutated: "b >= 0", Compiled: true},
+		},
+		Results: []killmatrix.Result{
+			{MutantID: 1, TestID: 1, Status: killmatrix.Survived},
+		},
+	}
+	read := func(path string) ([]byte, error) { return []byte("if b > 0 {\n}\n"), nil }
+	took := 1340 * time.Millisecond
+
+	assert.EqualText(t, render(outputReport, m, "/src", read, took), `
+		survived  a.go:1  ROR
+		  -if b > 0 {
+		  +if b >= 0 {
+
+		1 mutants: 0 killed, 1 survived, 0 not covered, 0 timed out, 0 did not build
+		in 1.3s
+	`)
+
+	assert.EqualText(t, render(outputJSON, m, "/src", read, took), `
+		{"file":"a.go","line":1,"col":4,"operator":"ROR","original":"b > 0","mutated":"b >= 0","verdict":"survived"}
+	`)
+
+	assert.EqualText(t, render(outputGitHub, m, "/src", read, took), `
+		::warning file=a.go,line=1,col=4,title=survived (ROR)::b > 0 -> b >= 0
+		survived  a.go:1  ROR
+		  -if b > 0 {
+		  +if b >= 0 {
+
+		1 mutants: 0 killed, 1 survived, 0 not covered, 0 timed out, 0 did not build
+		in 1.3s
+	`)
 }

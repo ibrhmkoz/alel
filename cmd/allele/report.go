@@ -2,11 +2,13 @@ package main
 
 import (
 	"cmp"
+	"errors"
 	"fmt"
 	"hash/fnv"
 	"path/filepath"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/ibrhmkoz/allele/internal/killmatrix"
 	"github.com/ibrhmkoz/allele/internal/mutant"
@@ -88,22 +90,29 @@ func untakenBranch(mu killmatrix.Mutant) bool {
 	return mu.Operator == mutant.COR && forced && !strings.Contains(mu.Original, "nil")
 }
 
-func report(m *killmatrix.Matrix, root string, read func(path string) ([]byte, error)) string {
-	verdicts := m.Verdicts()
+// listed returns the mutants a report lists, survived first, then not
+// covered, then timed out, each by path and line, and how many mutants
+// got each verdict.
+func listed(m *killmatrix.Matrix, verdicts map[int]killmatrix.Verdict) ([]killmatrix.Mutant, map[killmatrix.Verdict]int) {
 	rank := map[killmatrix.Verdict]int{killmatrix.VerdictSurvived: 0, killmatrix.VerdictNotCovered: 1, killmatrix.VerdictTimeout: 2}
-	var shown []killmatrix.Mutant
+	var out []killmatrix.Mutant
 	count := map[killmatrix.Verdict]int{}
 	for _, mu := range m.Mutants {
 		v := verdicts[mu.ID]
 		count[v]++
 		if _, ok := rank[v]; ok {
-			shown = append(shown, mu)
+			out = append(out, mu)
 		}
 	}
-	slices.SortStableFunc(shown, func(a, b killmatrix.Mutant) int {
+	slices.SortStableFunc(out, func(a, b killmatrix.Mutant) int {
 		return cmp.Or(rank[verdicts[a.ID]]-rank[verdicts[b.ID]], cmp.Compare(a.Path, b.Path), a.Line-b.Line)
 	})
+	return out, count
+}
 
+func report(m *killmatrix.Matrix, root string, read func(path string) ([]byte, error)) string {
+	verdicts := m.Verdicts()
+	shown, count := listed(m, verdicts)
 	sources := map[string][]string{}
 	var b strings.Builder
 	for _, mu := range shown {
@@ -157,6 +166,81 @@ func reportJSON(m *killmatrix.Matrix, root string) string {
 	_ = ndjson.Encode(&b, rows) // a Builder never fails to write
 	return b.String()
 }
+
+type output int
+
+const (
+	outputReport output = iota
+	outputJSON
+	outputGitHub
+)
+
+func (o output) String() string {
+	return [...]string{"report", "json", "github"}[o]
+}
+
+func outputOf(asJSON, asGitHub bool) (output, error) {
+	switch {
+	case asJSON && asGitHub:
+		return outputReport, errors.New("-json and -github cannot be used together")
+	case asJSON:
+		return outputJSON, nil
+	case asGitHub:
+		return outputGitHub, nil
+	}
+	return outputReport, nil
+}
+
+// render prints the run's result as out asks.
+func render(out output, m *killmatrix.Matrix, root string, read func(path string) ([]byte, error), took time.Duration) string {
+	if out == outputJSON {
+		return reportJSON(m, root)
+	}
+	var b strings.Builder
+	// Actions hides workflow commands from the log, so the report still
+	// shows there.
+	if out == outputGitHub {
+		b.WriteString(reportGitHub(m, root))
+	}
+	b.WriteString(report(m, root, read))
+	fmt.Fprintf(&b, "in %s\n", took.Round(100*time.Millisecond))
+	return b.String()
+}
+
+// reportGitHub prints a GitHub Actions warning for each mutant report
+// lists, in its order, so a workflow shows them on the pull request's
+// lines.
+func reportGitHub(m *killmatrix.Matrix, root string) string {
+	verdicts := m.Verdicts()
+	shown, _ := listed(m, verdicts)
+	var b strings.Builder
+	for _, mu := range shown {
+		rel, err := filepath.Rel(root, mu.Path)
+		if err != nil {
+			rel = mu.Path
+		}
+		v := verdicts[mu.ID]
+		mutated := mu.Mutated
+		if mutated == "" {
+			mutated = "(deleted)"
+		}
+		msg := mu.Original + " -> " + mutated
+		if v == killmatrix.VerdictNotCovered {
+			msg += " (no test runs this function)"
+		}
+		fmt.Fprintf(&b, "::warning file=%s,line=%d,col=%d,title=%s::%s\n",
+			ghProperty.Replace(filepath.ToSlash(rel)), mu.Line, mu.Col,
+			ghProperty.Replace(fmt.Sprintf("%s (%s)", v, mu.Operator)), ghData.Replace(msg))
+	}
+	return b.String()
+}
+
+// Workflow commands end at a newline and split properties at ':' and ','
+// so those must be percent-encoded, as GitHub's toolkit does.
+var (
+	ghData     = strings.NewReplacer("%", "%25", "\r", "%0D", "\n", "%0A")
+	ghProperty = strings.NewReplacer("%", "%25", "\r", "%0D", "\n", "%0A", ":", "%3A", ",", "%2C")
+)
 
 // lineChange returns the mutant's line before and after it. When the
 // change spans lines or cannot be placed, it falls back to the expression

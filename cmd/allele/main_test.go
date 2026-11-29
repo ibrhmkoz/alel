@@ -59,3 +59,24 @@ func TestRunnerSettings(t *testing.T) {
 		r.Workers, r.BaselineRuns, r.TimeoutPad, r.Schemata, r.Select, r.Infect, r.FailFast, r.Confirm),
 		"workers 8, baseline runs 1, timeout 3× baseline + 100ms, schemata true, select true, infect true, fail fast true, confirm true")
 }
+
+func TestOutputOf(t *testing.T) {
+	for _, tc := range []struct {
+		json, github bool
+		want         string
+	}{
+		{false, false, "report"},
+		{true, false, "json"},
+		{false, true, "github"},
+		{true, true, "error: -json and -github cannot be used together"},
+	} {
+		got, err := outputOf(tc.json, tc.github)
+		s := got.String()
+		if err != nil {
+			s = "error: " + err.Error()
+		}
+		if s != tc.want {
+			t.Errorf("outputOf(json=%v, github=%v) = %s, want %s", tc.json, tc.github, s, tc.want)
+		}
+	}
+}

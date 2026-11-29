@@ -4,6 +4,7 @@
 //	allele ./...               every package, one mutant per line
 //	allele -diff main ./...    only lines changed since main
 //	allele -json ./...         one JSON object per mutant, for tools
+//	allele -github ./...       GitHub Actions warnings on the mutants' lines
 //
 // It builds each package once with its mutants embedded (schemata), runs
 // only the tests that reach a mutant's function, and stops at a mutant's
@@ -43,6 +44,7 @@ func main() {
 	flag.BoolVar(&o.noCache, "no-cache", false, "ignore and do not update the verdict cache") //allele:ignore
 	verbose := flag.Bool("v", false, "log progress to stderr")
 	asJSON := flag.Bool("json", false, "print one JSON object per mutant, every verdict included, instead of the report")
+	asGitHub := flag.Bool("github", false, "also print a GitHub Actions warning for each mutant the report lists")
 	showVersion := flag.Bool("version", false, "print the version and exit")
 	flag.Parse()
 	if *showVersion { //allele:ignore flag wiring; versionOf is tested
@@ -54,9 +56,14 @@ func main() {
 	if len(patterns) == 0 {
 		patterns = []string{"./..."}
 	}
+	out, err := outputOf(*asJSON, *asGitHub)
+	if err != nil { //allele:ignore flag wiring; outputOf is tested
+		fmt.Fprintln(os.Stderr, "allele:", err) //allele:ignore flag wiring
+		os.Exit(2)                              //allele:ignore flag wiring
+	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
 	defer stop()
-	ok, err := run(ctx, o, *base, *jobs, *verbose, *asJSON, patterns)
+	ok, err := run(ctx, o, *base, *jobs, *verbose, out, patterns)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "allele:", err)
 		os.Exit(2)
@@ -66,7 +73,7 @@ func main() {
 	}
 }
 
-func run(ctx context.Context, o options, base string, jobs int, verbose, asJSON bool, patterns []string) (bool, error) {
+func run(ctx context.Context, o options, base string, jobs int, verbose bool, out output, patterns []string) (bool, error) {
 	cwd, err := os.Getwd()
 	if err != nil {
 		return false, err
@@ -95,12 +102,7 @@ func run(ctx context.Context, o options, base string, jobs int, verbose, asJSON 
 	if err != nil {
 		return false, err
 	}
-	if asJSON {
-		fmt.Print(reportJSON(m, cwd))
-	} else {
-		fmt.Print(report(m, cwd, os.ReadFile))
-		fmt.Printf("in %s\n", time.Since(start).Round(100*time.Millisecond))
-	}
+	fmt.Print(render(out, m, cwd, os.ReadFile, time.Since(start)))
 	return strictOK(m.Verdicts()), nil
 }
 

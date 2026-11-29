@@ -44,6 +44,7 @@ Prebuilt binaries for macOS, Linux, and Windows are on [Releases](https://github
 | `allele -arid ./...` | Include logging, metrics, capacity hints, and ignored lines |
 | `allele -strict ./...` | Exit 1 if any mutant survives or is not covered (for CI) |
 | `allele -json ./...` | Print one JSON object per mutant, all verdicts included |
+| `allele -github ./...` | Also print a GitHub Actions warning on each survived, not covered, or timed-out mutant's line |
 | `allele -no-cache ./...` | Skip reading and writing the verdict cache |
 | `allele -j 4 -v ./...` | Run 4 mutants in parallel (default: CPU count), log progress to stderr |
 

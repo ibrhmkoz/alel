@@ -30,6 +30,9 @@ brew install ibrhmkoz/tap/allele
 
 # Go
 go install github.com/ibrhmkoz/allele/cmd/allele@latest
+
+# Agent skill (Claude Code, Antigravity, Cursor, Codex)
+npx skills add ibrhmkoz/allele
 ```
 
 Prebuilt binaries for macOS, Linux, and Windows are on [Releases](https://github.com/ibrhmkoz/allele/releases). Run `allele -version` to verify.

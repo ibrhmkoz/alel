@@ -6,11 +6,11 @@ Output shows each gap as a diff, not a score:
 
 ```
 $ allele ./pkg/assert ./pkg/unidiff ./pkg/adequacy ./pkg/ndjson
-survived  pkg/assert/assert.go:112  ROR
+survived  pkg/assert/assert.go:112  COR  (17 tests pass with it)
   -		if strings.TrimSpace(l) == "" {
-  +		if strings.TrimSpace(l) < "" {
+  +		if false {
 
-survived  pkg/assert/assert.go:113  SDL
+survived  pkg/assert/assert.go:113  SDL  (17 tests pass with it)
   -			lines[i] = ""
   +			(deleted)
 
@@ -42,7 +42,7 @@ Prebuilt binaries for macOS, Linux, and Windows are on [Releases](https://github
 | Command | What it does |
 |---|---|
 | `allele ./...` | Test every package, one mutant per line |
-| `allele -diff main ./...` | Only mutate lines changed since `main` (includes uncommitted edits) |
+| `allele -diff main ./...` | Only mutate lines changed since `main` (includes uncommitted edits and untracked `.go` files) |
 | `allele -all ./...` | Run every mutant on a line, not just one |
 | `allele -arid ./...` | Include logging, metrics, capacity hints, and ignored lines |
 | `allele -strict ./...` | Exit 1 if any mutant survives or is not covered (for CI) |
@@ -81,7 +81,7 @@ Defaults come from measurements on 10 libraries and 3 services (`make measuremen
 - **One build per package:** All mutants compile into one test binary, toggled at runtime via the `ALLELE` env var. Build time across the test suite dropped from 47 min to 0.9 min.
 - **Targeted tests:** A baseline run tracks which tests reach a function and change a mutant's value. Only those tests run, fastest first, stopping at the first kill.
 - **One mutant per line:** Picks the mutant fewest tests affect (or an unreached one). Finds more bugs with less noise than running every mutant.
-- **Noise skipped:** Ignores equivalent mutants (like `len(s) == 0` → `<= 0`) and arid code (logging, metrics, tracing, capacity hints, `//allele:ignore`).
+- **Noise skipped:** Ignores equivalent mutants (`len(s) == 0` → `<= 0`, `i != 0` → `i > 0` on a `range` index, `u > 0` on unsigned `u`) and arid code (logging, metrics, tracing, capacity hints, `//allele:ignore`).
 - **Flake check:** A kill counts only if the test passes on original code and fails twice on the mutant.
 - **Build repair:** Adds `_ = x` when deleting a line leaves an unused variable. Cut build errors from 249 to 20.
 

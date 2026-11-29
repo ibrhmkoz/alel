@@ -113,6 +113,7 @@ func listed(m *killmatrix.Matrix, verdicts map[int]killmatrix.Verdict) ([]killma
 func report(m *killmatrix.Matrix, root string, read func(path string) ([]byte, error)) string {
 	verdicts := m.Verdicts()
 	shown, count := listed(m, verdicts)
+	passed := m.Passed()
 	sources := map[string][]string{}
 	var b strings.Builder
 	for _, mu := range shown {
@@ -130,8 +131,15 @@ func report(m *killmatrix.Matrix, root string, read func(path string) ([]byte, e
 		}
 		v := verdicts[mu.ID]
 		fmt.Fprintf(&b, "%s  %s:%d  %s", v, rel, mu.Line, mu.Operator)
-		if v == killmatrix.VerdictNotCovered {
+		n, tests := passed[mu.ID], "tests pass"
+		if n == 1 {
+			tests = "test passes"
+		}
+		switch v {
+		case killmatrix.VerdictNotCovered:
 			b.WriteString("  (no test runs this function)")
+		case killmatrix.VerdictSurvived:
+			fmt.Fprintf(&b, "  (%d %s with it)", n, tests)
 		}
 		before, after := lineChange(lines, mu)
 		fmt.Fprintf(&b, "\n  -%s\n  +%s\n\n", before, after)
@@ -220,7 +228,7 @@ func reportGitHub(m *killmatrix.Matrix, root string) string {
 			rel = mu.Path
 		}
 		v := verdicts[mu.ID]
-		mutated := mu.Mutated
+		mutated := mutant.Readable(mu.Mutated)
 		if mutated == "" {
 			mutated = "(deleted)"
 		}
@@ -242,11 +250,12 @@ var (
 	ghProperty = strings.NewReplacer("%", "%25", "\r", "%0D", "\n", "%0A", ":", "%3A", ",", "%2C")
 )
 
-// lineChange returns the mutant's line before and after it. When the
+// lineChange returns the mutant's line before and after it, without the
+// closures that only keep variables used (mutant.Readable). When the
 // change spans lines or cannot be placed, it falls back to the expression
 // before and after.
 func lineChange(lines []string, mu killmatrix.Mutant) (before, after string) {
-	mutated := mu.Mutated
+	mutated := mutant.Readable(mu.Mutated)
 	if mutated == "" {
 		mutated = "(deleted)"
 	}

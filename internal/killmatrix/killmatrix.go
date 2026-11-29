@@ -65,6 +65,10 @@ type Mutant struct {
 	// Path is the file's absolute path; it stays out of the tables, which
 	// are meant to be shared.
 	Path string `json:"-"`
+	// Passed, on a verdict reused from the cache, is how many tests passed
+	// against the mutant in the run that found it, whose results the
+	// matrix does not hold. It stays out of the tables too.
+	Passed int `json:"-"`
 
 	m mutant.Mutant
 }
@@ -145,6 +149,23 @@ func (m *Matrix) Verdicts() map[int]Verdict {
 	return v
 }
 
+// Passed returns, by mutant id, how many tests reached each mutant and
+// passed against it. A verdict reused from the cache brings its count
+// along (Mutant.Passed).
+func (m *Matrix) Passed() map[int]int {
+	n := map[int]int{}
+	for _, mu := range m.Mutants {
+		n[mu.ID] = mu.Passed
+	}
+	for _, r := range m.Results {
+		// TestID 0 is the one result a cached verdict comes back as.
+		if r.Status == Survived && !r.Skipped && r.TestID != 0 { //allele:ignore > 0 is the same: test ids start at 1
+			n[r.MutantID]++
+		}
+	}
+	return n
+}
+
 // Result is how one leaf test did against one mutant. MS is the time of
 // the process that ran its top-level test, shared by its sibling leaves.
 type Result struct {
@@ -178,7 +199,8 @@ type Runner struct {
 	// Workers is how many mutants build and run at once. Default 1, which
 	// keeps the times in the matrix free of contention.
 	Workers int
-	// Log, if set, receives a line per package and per mutant.
+	// Log, if set, receives a line per package and per mutant. Run writes
+	// to it one line at a time, so it need not be safe for concurrent use.
 	Log io.Writer
 	// Schemata builds each package once with every mutant it can embed
 	// (mutant.Embed) and picks one per run; the rest build on their own.
@@ -344,7 +366,20 @@ func (r Runner) withDefaults() Runner {
 	if r.Log == nil {
 		r.Log = io.Discard
 	}
+	// Packages run side by side and each logs.
+	r.Log = &lockedWriter{w: r.Log}
 	return r
+}
+
+type lockedWriter struct {
+	mu sync.Mutex
+	w  io.Writer
+}
+
+func (l *lockedWriter) Write(p []byte) (int, error) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.w.Write(p)
 }
 
 type source struct {
@@ -438,6 +473,7 @@ func (r Runner) runPackage(ctx context.Context, m *Matrix, pkg *packages.Package
 					cm := byKey[mutantKey(mutants[i])]
 					compiled, rs := cachedResult(mutants[i].ID, cm.Verdict)
 					mutants[i].Compiled = compiled
+					mutants[i].Passed = cm.Passed
 					m.Results = append(m.Results, rs...)
 				}
 				return nil

@@ -14,6 +14,7 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"flag"
@@ -46,6 +47,7 @@ func main() {
 	asJSON := flag.Bool("json", false, "print one JSON object per mutant, every verdict included, instead of the report")
 	asGitHub := flag.Bool("github", false, "also print a GitHub Actions warning for each mutant the report lists")
 	showVersion := flag.Bool("version", false, "print the version and exit")
+	flag.Usage = func() { usage(flag.CommandLine.Output(), flag.CommandLine) } //allele:ignore flag wiring; usage is tested
 	flag.Parse()
 	if *showVersion { //allele:ignore flag wiring; versionOf is tested
 		info, ok := debug.ReadBuildInfo()
@@ -73,23 +75,35 @@ func main() {
 	}
 }
 
+func usage(w io.Writer, fs *flag.FlagSet) {
+	_, _ = fmt.Fprint(w, "usage: allele [flags] [packages]   (packages default to ./...)\n\n")
+	fs.SetOutput(w)
+	fs.PrintDefaults()
+	_, _ = fmt.Fprint(w, `
+Operators:
+  ROR  relational: > becomes <, <=, >=, == or !=
+  COR  conditions: && and || swap, an if condition becomes true or false
+  AOR  arithmetic: - becomes +, *, / or %
+  SDL  deletes a statement
+  ERR  errors: err != nil flips, a returned error becomes nil
+
+Not mutated: _test.go files, generated files (// Code generated ... DO NOT EDIT.),
+equivalent mutants allele recognizes, and, without -arid, logging, metrics,
+tracing, capacity hints and lines marked //allele:ignore.
+`)
+}
+
 func run(ctx context.Context, o options, base string, jobs int, verbose bool, out output, patterns []string) (bool, error) {
 	cwd, err := os.Getwd()
 	if err != nil {
 		return false, err
 	}
 	if base != "" {
-		top, err := git(ctx, cwd, "rev-parse", "--show-toplevel")
+		d, root, err := changed(ctx, cwd, base)
 		if err != nil {
 			return false, err
 		}
-		root := strings.TrimSpace(string(top))
-		diff, err := git(ctx, root, "diff", "-U0", "--no-color", "--no-ext-diff", base, "--", "*.go")
-		if err != nil {
-			return false, err
-		}
-		d := unidiff.Parse(diff)
-		o.diff = &d       //allele:ignore CLI driver wiring; choose and unidiff.Parse are tested
+		o.diff = &d       //allele:ignore CLI driver wiring; choose and changed are tested
 		o.diffRoot = root //allele:ignore CLI driver wiring; choose is tested
 	}
 	var log io.Writer
@@ -143,6 +157,51 @@ func runner(o options, jobs int, log io.Writer) killmatrix.Runner {
 		r.Pick = pick
 	}
 	return r
+}
+
+// changed returns the lines of .go files changed since base in the
+// repository holding dir, and the repository's root, which the diff's paths
+// are relative to. A file git does not track yet, and does not ignore,
+// counts as changed on every line, as git diff would show it after
+// git add -N: a new file is the code most in need of tests, and leaving it
+// out would let -strict pass on it untested.
+func changed(ctx context.Context, dir, base string) (unidiff.Diff, string, error) {
+	top, err := git(ctx, dir, "rev-parse", "--show-toplevel")
+	if err != nil {
+		return unidiff.Diff{}, "", err
+	}
+	root := strings.TrimSpace(string(top))
+	diff, err := git(ctx, root, "diff", "-U0", "--no-color", "--no-ext-diff", base, "--", "*.go")
+	if err != nil {
+		return unidiff.Diff{}, "", err
+	}
+	// -z: names are NUL-separated and never quoted, whatever they hold.
+	others, err := git(ctx, root, "ls-files", "-z", "--others", "--exclude-standard", "--", "*.go")
+	if err != nil { //allele:ignore git fails here only if the repository vanished after diff succeeded
+		return unidiff.Diff{}, "", err //allele:ignore as above
+	}
+	for name := range strings.FieldsFuncSeq(string(others), func(r rune) bool { return r == 0 }) { //allele:ignore r <= 0 is the same: a rune decoded from a string is never negative
+		src, err := os.ReadFile(filepath.Join(root, filepath.FromSlash(name)))
+		if err != nil { //allele:ignore a file listed a moment ago and removed since is skipped like any deleted file
+			continue
+		}
+		diff = append(diff, addedHunk(name, src)...)
+	}
+	return unidiff.Parse(diff), root, nil
+}
+
+// addedHunk is the diff git prints for name when it is added with content
+// src, file header and hunk header only; nothing for an empty file, which
+// has no line to mutate.
+func addedHunk(name string, src []byte) []byte {
+	if len(src) == 0 {
+		return nil
+	}
+	n := bytes.Count(src, []byte("\n"))
+	if src[len(src)-1] != '\n' {
+		n++
+	}
+	return fmt.Appendf(nil, "+++ b/%s\n@@ -0,0 +1,%d @@\n", name, n)
 }
 
 func git(ctx context.Context, dir string, args ...string) ([]byte, error) {

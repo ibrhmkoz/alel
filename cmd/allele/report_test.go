@@ -59,6 +59,8 @@ func TestReport(t *testing.T) {
 		},
 		Results: []killmatrix.Result{
 			{MutantID: 1, TestID: 1, Status: killmatrix.Survived},
+			{MutantID: 1, TestID: 2, Status: killmatrix.Survived},
+			{MutantID: 1, TestID: 3, Status: killmatrix.Survived, Skipped: true},
 			{MutantID: 2, TestID: 1, Status: killmatrix.Killed},
 			{MutantID: 3, TestID: 1, Status: killmatrix.Survived, Skipped: true},
 		},
@@ -66,7 +68,7 @@ func TestReport(t *testing.T) {
 	read := func(path string) ([]byte, error) { return []byte(src[path]), nil }
 	got := report(m, "/src", read)
 	assert.EqualText(t, got, `
-		survived  p/version.go:4  ROR
+		survived  p/version.go:4  ROR  (2 tests pass with it)
 		  -	if len(v) > 128 {
 		  +	if len(v) >= 128 {
 
@@ -75,6 +77,83 @@ func TestReport(t *testing.T) {
 		  +		(deleted)
 
 		4 mutants: 1 killed, 1 survived, 1 not covered, 0 timed out, 1 did not build
+	`)
+}
+
+func TestReportShowsRepairedMutantsPlainly(t *testing.T) {
+	src := "package p\n\nfunc f() error {\n\tderr := g()\n\tif derr != nil {\n\t\treturn derr\n\t}\n\treturn nil\n}\n"
+	m := &killmatrix.Matrix{
+		Mutants: []killmatrix.Mutant{
+			{ID: 1, Path: "/src/p.go", Line: 5, Col: 5, Operator: mutant.COR, Original: "derr != nil", Mutated: "func() bool { _ = derr; return false }()", Repaired: true, Compiled: true},
+			{ID: 2, Path: "/src/p.go", Line: 6, Col: 3, Operator: mutant.ERR, Original: "return derr", Mutated: "return func() error { _ = derr; return nil }()", Repaired: true, Compiled: true},
+		},
+		Results: []killmatrix.Result{
+			{MutantID: 1, TestID: 1, Status: killmatrix.Survived},
+			{MutantID: 2, TestID: 1, Status: killmatrix.Survived},
+		},
+	}
+	read := func(path string) ([]byte, error) { return []byte(src), nil }
+	assert.EqualText(t, report(m, "/src", read), `
+		survived  p.go:5  COR  (1 test passes with it)
+		  -	if derr != nil {
+		  +	if false {
+
+		survived  p.go:6  ERR  (1 test passes with it)
+		  -		return derr
+		  +		return nil
+
+		2 mutants: 0 killed, 2 survived, 0 not covered, 0 timed out, 0 did not build
+	`)
+	assert.EqualText(t, reportGitHub(m, "/src"), `
+		::warning file=p.go,line=5,col=5,title=survived (COR)::derr != nil -> false
+		::warning file=p.go,line=6,col=3,title=survived (ERR)::return derr -> return nil
+	`)
+	// -json keeps the source allele compiled.
+	assert.EqualText(t, reportJSON(m, "/src"), `
+		{"file":"p.go","line":5,"col":5,"operator":"COR","original":"derr != nil","mutated":"func() bool { _ = derr; return false }()","verdict":"survived"}
+		{"file":"p.go","line":6,"col":3,"operator":"ERR","original":"return derr","mutated":"return func() error { _ = derr; return nil }()","verdict":"survived"}
+	`)
+}
+
+// A verdict from the cache comes back as one result with no test, and
+// keeps the count of the run that found it.
+func TestReportCountsCachedSurvivor(t *testing.T) {
+	m := &killmatrix.Matrix{
+		Mutants: []killmatrix.Mutant{
+			{ID: 1, Path: "/src/a.go", Line: 1, Col: 4, Operator: mutant.ROR, Original: "b > 0", Mutated: "b >= 0", Compiled: true, Passed: 17},
+		},
+		Results: []killmatrix.Result{
+			{MutantID: 1, TestID: 0, Status: killmatrix.Survived},
+		},
+	}
+	read := func(path string) ([]byte, error) { return []byte("if b > 0 {\n}\n"), nil }
+	assert.EqualText(t, report(m, "/src", read), `
+		survived  a.go:1  ROR  (17 tests pass with it)
+		  -if b > 0 {
+		  +if b >= 0 {
+
+		1 mutants: 0 killed, 1 survived, 0 not covered, 0 timed out, 0 did not build
+	`)
+}
+
+// A test that failed against the mutant only once (flaky) is no pass: the
+// mutant survives with no test passing.
+func TestReportCountsOnlyPassingTests(t *testing.T) {
+	m := &killmatrix.Matrix{
+		Mutants: []killmatrix.Mutant{
+			{ID: 1, Path: "/src/a.go", Line: 1, Col: 4, Operator: mutant.ROR, Original: "b > 0", Mutated: "b >= 0", Compiled: true},
+		},
+		Results: []killmatrix.Result{
+			{MutantID: 1, TestID: 1, Status: killmatrix.FlakyKill},
+		},
+	}
+	read := func(path string) ([]byte, error) { return []byte("if b > 0 {\n}\n"), nil }
+	assert.EqualText(t, report(m, "/src", read), `
+		survived  a.go:1  ROR  (0 tests pass with it)
+		  -if b > 0 {
+		  +if b >= 0 {
+
+		1 mutants: 0 killed, 1 survived, 0 not covered, 0 timed out, 0 did not build
 	`)
 }
 
@@ -239,11 +318,11 @@ func TestReportOrderingAndFallbacks(t *testing.T) {
 	}
 	got := report(m, "/src", read)
 	assert.EqualText(t, got, `
-		survived  a.go:1  ROR
+		survived  a.go:1  ROR  (1 test passes with it)
 		  -if a > 0 {
 		  +if a >= 0 {
 
-		survived  a.go:4  ROR
+		survived  a.go:4  ROR  (1 test passes with it)
 		  -if b > 0 {
 		  +if b >= 0 {
 
@@ -377,7 +456,7 @@ func TestRender(t *testing.T) {
 	took := 1340 * time.Millisecond
 
 	assert.EqualText(t, render(outputReport, m, "/src", read, took), `
-		survived  a.go:1  ROR
+		survived  a.go:1  ROR  (1 test passes with it)
 		  -if b > 0 {
 		  +if b >= 0 {
 
@@ -391,7 +470,7 @@ func TestRender(t *testing.T) {
 
 	assert.EqualText(t, render(outputGitHub, m, "/src", read, took), `
 		::warning file=a.go,line=1,col=4,title=survived (ROR)::b > 0 -> b >= 0
-		survived  a.go:1  ROR
+		survived  a.go:1  ROR  (1 test passes with it)
 		  -if b > 0 {
 		  +if b >= 0 {
 

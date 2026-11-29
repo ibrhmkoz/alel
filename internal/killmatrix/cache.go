@@ -14,7 +14,8 @@ import (
 	"github.com/ibrhmkoz/allele/pkg/gotest"
 )
 
-const cacheFormatVersion = "v1"
+// v2 added cachedMutant.Passed.
+const cacheFormatVersion = "v2"
 
 type cacheEntry struct {
 	FullKey   string            `json:"full_key"`
@@ -27,6 +28,8 @@ type cachedMutant struct {
 	Key       string  `json:"key"`
 	Verdict   Verdict `json:"verdict"`
 	KillerTop string  `json:"killer_top,omitempty"`
+	// Passed is how many tests passed against a survivor (Matrix.Passed).
+	Passed int `json:"passed,omitempty"`
 }
 
 type pkgSnapshot struct {
@@ -126,7 +129,7 @@ func buildCacheEntry(snap pkgSnapshot, m *Matrix, reusedKillers map[int]string) 
 			killerOf[res.MutantID] = byTestID[res.TestID]
 		}
 	}
-	verdicts := m.Verdicts()
+	verdicts, passed := m.Verdicts(), m.Passed()
 	out := make([]cachedMutant, len(m.Mutants))
 	for i, mu := range m.Mutants {
 		v := verdicts[mu.ID]
@@ -134,6 +137,7 @@ func buildCacheEntry(snap pkgSnapshot, m *Matrix, reusedKillers map[int]string) 
 			Key:       mutantKey(mu),
 			Verdict:   v,
 			KillerTop: killerOf[mu.ID],
+			Passed:    passed[mu.ID],
 		}
 	}
 	return cacheEntry{

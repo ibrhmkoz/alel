@@ -170,10 +170,6 @@ selection, `-j 1` and extreme runs), verdicts of three services
 
 ## Known limits
 
-- **`-diff` misses untracked files:** it reads `git diff`, so a new file
-  is not mutated until it is added (`git add -N` is enough). `make ci` on
-  a branch with an uncommitted new package passes without testing it.
-
 - **Test granularity:** columns are leaf subtests. Table tests that loop
   without `t.Run` (go-version: 33 top-level tests, 36 leaves) give coarse
   kill sets and few dominators, which makes their scores coarse (§1–2).

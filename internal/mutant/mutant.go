@@ -13,6 +13,7 @@ import (
 	"go/token"
 	"go/types"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"unicode/utf8"
@@ -337,6 +338,10 @@ type finder struct {
 	// x += v are.
 	uses    map[types.Object][]use
 	parents map[ast.Expr]*ast.BinaryExpr
+	// indices holds the index variables of for i := range loops over a
+	// slice, array, string or integer that nothing writes to after the
+	// loop sets them: they are never negative.
+	indices map[types.Object]bool
 }
 
 // use is one use of a local or an import. expr is an expression that
@@ -353,11 +358,48 @@ func (f *finder) indexUses(file *ast.File) {
 	params := map[*types.Var]bool{}
 	selected := map[*ast.Ident]string{} // package ident of pkg.Name → "pkg.Name" when Name is a value
 	f.parents = map[ast.Expr]*ast.BinaryExpr{}
+	f.indices = map[types.Object]bool{}
+	// keys are the keys of loops ranging over indices; only a key the loop
+	// declares is in Defs: for i = range sets a variable declared elsewhere.
+	keys := map[ast.Expr]bool{}
+	written := map[types.Object]bool{}
+	// write notes that e, if it names a variable declared elsewhere, may
+	// change. A name declared here is in Defs, not Uses, and e is not a
+	// name when it is *p or a[i]: the nil key either adds matches no
+	// variable.
+	write := func(e ast.Expr) {
+		id, _ := ast.Unparen(e).(*ast.Ident)
+		written[f.info.Uses[id]] = true
+	}
 	ast.Inspect(file, func(n ast.Node) bool {
 		switch n := n.(type) {
 		case *ast.BinaryExpr:
 			f.parents[n.X], f.parents[n.Y] = n, n
+		case *ast.RangeStmt:
+			if f.indexes(n.X) {
+				keys[n.Key] = true
+			}
+			// for i = range and for _, i = range set i; for i := range
+			// declares it. A key set from indices stays >= 0, but the rule
+			// is kept simple: any range that sets i may make it negative.
+			write(n.Key)
+			write(n.Value)
+		case *ast.Ident:
+			// for _ = range records _ with no object.
+			if obj := f.info.Defs[n]; obj != nil && keys[n] {
+				f.indices[obj] = true
+			}
+		case *ast.IncDecStmt:
+			write(n.X)
+		case *ast.UnaryExpr:
+			// &i lets a write through the pointer go unseen.
+			if n.Op == token.AND {
+				write(n.X)
+			}
 		case *ast.AssignStmt:
+			for _, l := range n.Lhs {
+				write(l)
+			}
 			// x = v and x := v do not use x; x += v and x++ do.
 			if n.Tok != token.ASSIGN && n.Tok != token.DEFINE {
 				break
@@ -392,6 +434,14 @@ func (f *finder) indexUses(file *ast.File) {
 				}
 			}
 		case *ast.SelectorExpr:
+			// i.dec() with func (i *idx) dec() is (&i).dec(), which can write i.
+			if fn, ok := f.info.Uses[n.Sel].(*types.Func); ok {
+				if recv := fn.Signature().Recv(); recv != nil {
+					if _, ptr := recv.Type().(*types.Pointer); ptr {
+						write(n.X)
+					}
+				}
+			}
 			if x, ok := n.X.(*ast.Ident); ok {
 				switch obj := f.info.Uses[n.Sel].(type) {
 				case *types.Func:
@@ -413,6 +463,9 @@ func (f *finder) indexUses(file *ast.File) {
 		}
 		return true
 	})
+	for obj := range written {
+		delete(f.indices, obj)
+	}
 	f.uses = map[types.Object][]use{}
 	for id, obj := range f.info.Uses {
 		if id.Pos() < file.Pos() || id.Pos() >= file.End() {
@@ -486,6 +539,15 @@ func (f *finder) repair(n ast.Node, typ, text string) (string, bool) {
 func blank(exprs []string) string {
 	return strings.Repeat("_, ", len(exprs)-1) + "_ = " + strings.Join(exprs, ", ")
 }
+
+// repaired matches the closure repair wraps around a replacement.
+var repaired = regexp.MustCompile(`func\(\) (?:bool|error) \{ _(?:, _)* = [^;]*; return (true|false|nil) \}\(\)`)
+
+// Readable returns mutated with each closure that keeps a variable used
+// put back to the replacement it wraps: a report shows if false, the
+// change a person reads, where allele compiles
+// if func() bool { _ = derr; return false }().
+func Readable(mutated string) string { return repaired.ReplaceAllString(mutated, "$1") }
 
 var (
 	relational = []token.Token{token.LSS, token.LEQ, token.GTR, token.GEQ, token.EQL, token.NEQ}
@@ -663,29 +725,54 @@ func (f *finder) isSmallest(e ast.Expr) bool {
 }
 
 // atLeast reports whether x can never be below min, a constant 0 or "":
-// every string is >= "", and unsigned values, len and cap are >= 0.
+// every string is >= "", and unsigned values, len, cap, range indices and
+// x & mask with mask >= 0 are >= 0.
 func (f *finder) atLeast(x, min ast.Expr) bool {
 	if f.info.Types[min].Value.Kind() == constant.String {
-		b, ok := f.basic(x)
-		return ok && b.Info()&types.IsString != 0
+		return f.isString(x)
 	}
 	return f.nonnegative(x)
 }
 
 func (f *finder) nonnegative(e ast.Expr) bool {
+	if v := f.info.Types[e].Value; v != nil {
+		return constant.Sign(v) >= 0
+	}
 	if b, ok := f.basic(e); ok && b.Info()&types.IsUnsigned != 0 {
 		return true
 	}
-	call, ok := ast.Unparen(e).(*ast.CallExpr)
-	if !ok {
+	switch e := ast.Unparen(e).(type) {
+	case *ast.Ident:
+		return f.indices[f.info.Uses[e]]
+	case *ast.BinaryExpr:
+		// The sign bit of x & y is set only when both operands have it set:
+		// flags&mask != 0 is flags&mask > 0 for any mask >= 0.
+		return e.Op == token.AND && (f.nonnegative(e.X) || f.nonnegative(e.Y))
+	case *ast.CallExpr:
+		id, _ := ast.Unparen(e.Fun).(*ast.Ident)
+		b, ok := f.info.Uses[id].(*types.Builtin)
+		return ok && (b.Name() == "len" || b.Name() == "cap")
+	}
+	return false
+}
+
+// indexes reports whether ranging over x yields indices, from 0 up: x is a
+// slice, an array or a pointer to one, a string, or an integer. A map's keys,
+// a channel's values and an iterator's can be anything.
+func (f *finder) indexes(x ast.Expr) bool {
+	t := f.info.TypeOf(x)
+	if t == nil {
 		return false
 	}
-	id, ok := ast.Unparen(call.Fun).(*ast.Ident)
-	if !ok {
-		return false
+	if p, ok := t.Underlying().(*types.Pointer); ok {
+		t = p.Elem()
 	}
-	b, ok := f.info.Uses[id].(*types.Builtin)
-	return ok && (b.Name() == "len" || b.Name() == "cap")
+	// Of the basic types, only strings and integers can be ranged over.
+	switch t.Underlying().(type) {
+	case *types.Slice, *types.Array, *types.Basic:
+		return true
+	}
+	return false
 }
 
 func mirror(op token.Token) token.Token {
@@ -802,6 +889,11 @@ func (f *finder) basic(e ast.Expr) (*types.Basic, bool) {
 func (f *finder) ordered(e ast.Expr) bool {
 	b, ok := f.basic(e)
 	return ok && b.Info()&types.IsOrdered != 0
+}
+
+func (f *finder) isString(e ast.Expr) bool {
+	b, ok := f.basic(e)
+	return ok && b.Info()&types.IsString != 0
 }
 
 func (f *finder) isNil(e ast.Expr) bool { return f.info.Types[e].IsNil() }

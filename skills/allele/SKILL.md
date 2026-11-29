@@ -31,8 +31,7 @@ Any test that fails or flakes on the unmutated code is silently dropped from the
 
 - For current branch changes (preferred for PRs; use `merge-base` so newer commits on `main` are excluded):
   ```sh
-  # Stage intent for any new untracked Go files so git diff sees them:
-  git add -N path/to/new_file.go
+  # Untracked (not ignored) .go files count as changed on every line; no git add needed.
   allele -diff "$(git merge-base main HEAD)" ./...
   ```
 - For a specific package:
@@ -77,7 +76,7 @@ Repeat steps 3–4 until `-strict` exits `0`.
 | Verdict | Action |
 |---|---|
 | `killed` | None |
-| `survived` | Classify and close |
+| `survived` | Classify and close; `(N tests pass with it)` says how many tests ran the mutated code and missed it (N > 0: their assertions are too weak; 0: the only tests that ran it are flaky) |
 | `not covered` | Write a test or justify ignoring |
 | `timeout` | Usually an infinite loop; passes `-strict` |
 | `build error` | Counted in summary, not listed; no action |
@@ -90,4 +89,5 @@ Exit codes: `0` = OK, `1` = `-strict` found `survived` or `not covered` mutants,
 - **Ignore covers one line only.** Put `//allele:ignore <reason>` on the mutant's line or alone on the line immediately above it. Passing `-arid` re-enables ignored lines.
 - **Test behavior, not implementation.** Do not add fragile white-box assertions solely to kill a mutant. Ask: *"What real caller-visible bug would this mutant cause?"* and test that scenario.
 - **Bypass cache when external state matters.** The verdict cache tracks Go files, `//go:embed`, `testdata/`, tests, and non-stdlib deps—not env vars, databases, or files outside `testdata/`. Pass `-no-cache` when those affect outcomes.
+- **Reports show repaired mutants plainly.** When a change would leave a variable unused, allele compiles `if func() bool { _ = err; return false }() {`, but the report and `-github` show `if false {`. `-json` keeps the compiled text.
 - **CI notes:** In GitHub Actions, ensure `fetch-depth: 0` (or fetch `origin/main`) when using `-diff origin/main`, and pass `-github` to emit inline PR warnings alongside the report.

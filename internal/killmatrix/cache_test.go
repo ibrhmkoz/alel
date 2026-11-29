@@ -272,3 +272,33 @@ func TestCacheKeepsVerdicts(t *testing.T) {
 		}
 	}
 }
+
+func formatPassed(m *killmatrix.Matrix) string {
+	v, passed := m.Verdicts(), m.Passed()
+	var b strings.Builder
+	for _, mu := range m.Mutants {
+		if v[mu.ID] == killmatrix.VerdictSurvived {
+			fmt.Fprintf(&b, "M%d survived, %d pass\n", mu.ID, passed[mu.ID])
+		}
+	}
+	return b.String()
+}
+
+// A report says how many tests pass with a survivor; an exact cache hit
+// must say the same as the run it replays.
+func TestCacheKeepsPassCounts(t *testing.T) {
+	t.Parallel()
+	dir := copyDiscount(t)
+	r := killmatrix.Runner{Workers: 2, BaselineRuns: 1, TimeoutPad: 500 * time.Millisecond, Schemata: true, Select: true, FailFast: true, CacheDir: t.TempDir()}
+	cold := run(t, r, dir, ".")
+	assert.EqualText(t, formatPassed(cold), `
+		M5 survived, 3 pass
+	`)
+	warm := run(t, r, dir, ".")
+	for _, mu := range warm.Mutants {
+		if mu.BuildMS != 0 {
+			t.Fatalf("M%d built on an exact hit", mu.ID)
+		}
+	}
+	assert.EqualText(t, formatPassed(warm), formatPassed(cold))
+}

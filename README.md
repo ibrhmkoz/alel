@@ -79,7 +79,7 @@ Defaults come from measurements on 10 libraries and 3 services (`make measuremen
 - **One mutant per line:** Picks the mutant fewest tests affect (or an unreached one). Finds more bugs with less noise than running every mutant.
 - **Noise skipped:** Ignores equivalent mutants (like `len(s) == 0` → `<= 0`) and arid code (logging, metrics, tracing, capacity hints, `//allele:ignore`).
 - **Flake check:** A kill counts only if the test passes on original code and fails twice on the mutant.
-- **Build repair:** Adds `_ = x` when deleting a line leaves an unused variable. Cut build errors from 249 to 39.
+- **Build repair:** Adds `_ = x` when deleting a line leaves an unused variable. Cut build errors from 249 to 20.
 
 ## Project layout
 

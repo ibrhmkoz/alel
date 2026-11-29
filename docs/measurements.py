@@ -463,13 +463,13 @@ def _(alt, db, dumbbell, mo, rows, title):
             values ('COR', 1131, 0.135::double), ('SDL', 674, 0.111), ('AOR', 801, 0.022), ('ERR', 242, 0.012), ('ROR', 2041, 0.0)
         ),
         after as (
-            select operator, avg((not compiled)::int) after from mutants group by operator
+            select operator, avg((not compiled)::int) after from mutants semi join summary using (repo) group by operator
         )
         select b.operator, b.n, b.before, a.after,
             printf('%.1f%% → %.1f%%', b.before * 100, a.after * 100) label
         from before b join after a using (operator) order by b.before desc
     """))
-    _failed_after = int(db.sql("select count(*) from mutants where not compiled").fetchall()[0][0])
+    _failed_after = int(db.sql("select count(*) from mutants semi join summary using (repo) where not compiled").fetchall()[0][0])
     _op_chart = dumbbell(
         _ops,
         y="operator",
@@ -495,10 +495,10 @@ def _(alt, db, dumbbell, mo, rows, title):
     _eq = db.sql("""
         select count(*) tagged,
             count(*) filter (where exists (select 1 from results r where r.repo = m.repo and r.mutant_id = m.id and r.status in ('killed', 'timeout'))) killed
-        from mutants m where equivalent <> '' and compiled
+        from mutants m semi join summary using (repo) where equivalent <> '' and compiled
     """).fetchall()[0]
     _surv = int(db.sql("""
-        select count(*) from mutants m where compiled
+        select count(*) from mutants m semi join summary using (repo) where compiled
         and not exists (select 1 from results r where r.repo = m.repo and r.mutant_id = m.id and r.status = 'killed')
     """).fetchall()[0][0])
     _repaired_sum = int(db.sql("select sum(repaired) from summary").fetchall()[0][0])
@@ -1047,7 +1047,8 @@ def _(alt, data, db, mo, one, rows, title):
         select m.repo, m.pkg, m.file, m.line, m.id,
             exists (select 1 from results r where r.repo = m.repo and r.mutant_id = m.id and r.status = 'killed') killed,
             coalesce((select bool_or(not coalesce(s.skipped, false)) from sel_results s where s.repo = m.repo and s.mutant_id = m.id), false) covered
-        from mutants m where m.compiled
+        from mutants m semi join (select distinct repo from ext_mutants) using (repo)
+        where m.compiled
     """)
     _fn = one(db.sql("""
         with f as (
@@ -1067,7 +1068,7 @@ def _(alt, data, db, mo, one, rows, title):
         agg as (
             select case when from_line is null then 'outside any function'
                         when fn_killed then 'body removal fails a test'
-                        when fn_timeout or not fn_compiled then 'body removal timed out or did not build'
+                        when fn_timeout or not fn_compiled then 'timed out or did not build'
                         when fn_covered then 'pseudo-tested function'
                         else 'no test reaches the function' end kind,
                 count(*) mutants, count(*) filter (where killed) killed, count(*) filter (where not killed) survived
@@ -1078,19 +1079,23 @@ def _(alt, data, db, mo, one, rows, title):
             printf('%d (%.0f%%); %d of %d killed', survived, 100.0 * survived / sum(survived) over (), killed, mutants) label
         from agg
     """))
-    _order = ["body removal fails a test", "pseudo-tested function", "no test reaches the function", "body removal timed out or did not build", "outside any function"]
+    _order = ["body removal fails a test", "pseudo-tested function", "no test reaches the function", "timed out or did not build", "outside any function"]
     _max_surv = max(r["survived"] for r in _k)
     _bars = (
         alt.Chart(data(_k))
         .mark_bar()
         .encode(
-            x=alt.X("survived:Q", title="surviving fine-grained mutants", scale=alt.Scale(domain=[0, int(_max_surv * 1.35)])),
+            x=alt.X("survived:Q", title="surviving fine-grained mutants", scale=alt.Scale(domain=[0, int(_max_surv * 1.45)])),
             y=alt.Y("kind:N", sort=_order, title=None),
             color=alt.condition("datum.kind == 'body removal fails a test'", alt.value("#2563eb"), alt.value("#cbd5e1")),
             tooltip=["kind:N", "mutants:Q", "killed:Q", "survived:Q", alt.Tooltip("share:Q", format=".0%")],
         )
     )
-    _text = _bars.mark_text(align="left", dx=6, fontSize=11, color="#374151").encode(text="label:N")
+    _text = alt.Chart(data(_k)).mark_text(align="left", dx=6, fontSize=11, color="#374151").encode(
+        x="survived:Q",
+        y=alt.Y("kind:N", sort=_order),
+        text="label:N",
+    )
     _p = {r["kind"]: r for r in _k}
     _pt = _p["pseudo-tested function"]
     _tot_muts = sum(r["mutants"] for r in _k)

@@ -10,7 +10,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/ibrhmkoz/allele/pkg/xtesting"
+	"github.com/ibrhmkoz/allele/pkg/assert"
 )
 
 func fakeMutant(t *testing.T, name string) string {
@@ -87,7 +87,7 @@ func TestCLI(t *testing.T) {
 			summary = append(summary, fmt.Sprintf("score %s %s reported %v unknown %v stable %v hidden %v", r["bin"], r["repo"], r["reported"], r["unknown"], r["stable"], r["hidden"]))
 		}
 	}
-	xtesting.EqualText(t, strings.Join(summary, "\n"), `
+	assert.EqualText(t, strings.Join(summary, "\n"), `
 		timing hiding rep 1
 		timing good rep 1
 		timing good rep 2
@@ -102,7 +102,7 @@ func TestCLI(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	xtesting.EqualText(t, string(args), strings.Repeat("-no-cache -json -j 1 ./...\n", 3))
+	assert.EqualText(t, string(args), strings.Repeat("-no-cache -json -j 1 ./...\n", 3))
 	good, hiding := ms["good"], ms["hiding"]
 	if !(hiding.M < good.M && good.M > 0 && good.T > 0 && hiding.T > 0) {
 		t.Errorf("good %+v, hiding a gap %+v", good, hiding)
@@ -182,7 +182,7 @@ func TestParseBins(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	xtesting.EqualText(t, bins[0].name+" "+bins[0].path+" "+bins[1].name+" "+bins[1].path, "base /a/mutant new /b/new")
+	assert.EqualText(t, bins[0].name+" "+bins[0].path+" "+bins[1].name+" "+bins[1].path, "base /a/mutant new /b/new")
 	if _, err := parseBins(nil); err == nil {
 		t.Error("no error without a build")
 	}

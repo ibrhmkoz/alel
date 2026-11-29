@@ -6,7 +6,7 @@ import (
 	"testing"
 
 	"github.com/ibrhmkoz/allele/internal/killmatrix"
-	"github.com/ibrhmkoz/allele/pkg/xtesting"
+	"github.com/ibrhmkoz/allele/pkg/assert"
 )
 
 func TestRunnerConfirmsKills(t *testing.T) {
@@ -55,7 +55,7 @@ func TestStrictOK(t *testing.T) {
 
 func TestRunnerSettings(t *testing.T) {
 	r := runner(options{noCache: true}, 8, io.Discard)
-	xtesting.EqualText(t, fmt.Sprintf("workers %d, baseline runs %d, timeout 3× baseline + %v, schemata %v, select %v, infect %v, fail fast %v, confirm %v",
+	assert.EqualText(t, fmt.Sprintf("workers %d, baseline runs %d, timeout 3× baseline + %v, schemata %v, select %v, infect %v, fail fast %v, confirm %v",
 		r.Workers, r.BaselineRuns, r.TimeoutPad, r.Schemata, r.Select, r.Infect, r.FailFast, r.Confirm),
 		"workers 8, baseline runs 1, timeout 3× baseline + 100ms, schemata true, select true, infect true, fail fast true, confirm true")
 }

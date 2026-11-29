@@ -19,7 +19,7 @@ import (
 	"golang.org/x/tools/go/packages"
 
 	"github.com/ibrhmkoz/allele/internal/mutant"
-	"github.com/ibrhmkoz/allele/pkg/xtesting"
+	"github.com/ibrhmkoz/allele/pkg/assert"
 )
 
 // stdImporter caches standard library packages across tests so each test
@@ -392,7 +392,7 @@ func drain(ch chan int, n int) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			xtesting.EqualText(t, listing(find(t, "discount.go", tt.src)), tt.want)
+			assert.EqualText(t, listing(find(t, "discount.go", tt.src)), tt.want)
 		})
 	}
 }
@@ -408,7 +408,7 @@ func Discount(price int, vip bool) int {
 }
 `
 	ms := find(t, "discount.go", src)
-	xtesting.EqualText(t, string(ms[2].Apply([]byte(src))), `
+	assert.EqualText(t, string(ms[2].Apply([]byte(src))), `
 		package p
 
 		func Discount(price int, vip bool) int {
@@ -543,7 +543,7 @@ func check(xs []int, n int) bool {
 	// bytes is used only for a type: a nil pointer to it keeps it used.
 	// slices.Contains is generic: no expression names it without type
 	// arguments, so an import used only for it is not repaired.
-	xtesting.EqualText(t, listing(mutant.Find(fset, f, []byte(src), info)), `
+	assert.EqualText(t, listing(mutant.Find(fset, f, []byte(src), info)), `
 		p.go:11:2 SDL consume(new(bytes.Buffer)) → _ = (*bytes.Buffer)(nil)
 		p.go:12:5 COR slices.Contains(xs, n) → true
 		p.go:12:5 COR slices.Contains(xs, n) → false
@@ -578,7 +578,7 @@ func report(logger any, n int) int {
 	if _, err := (&types.Config{Importer: stdImporter}).Check("p", fset, []*ast.File{f}, info); err != nil {
 		t.Fatal(err)
 	}
-	xtesting.EqualText(t, listing(mutant.Find(fset, f, []byte(src), info)), `
+	assert.EqualText(t, listing(mutant.Find(fset, f, []byte(src), info)), `
 		p.go:8:5 COR logger != nil → true [arid: only arid statements]
 		p.go:8:5 COR logger != nil → false [arid: only arid statements]
 		p.go:8:12 ROR logger != nil → logger == nil [arid: only arid statements]
@@ -643,7 +643,7 @@ func work(l Logger, w io.Writer, n int, debug bool) []int {
 	// Logging, as a statement or behind an if that does nothing else, a
 	// slice's capacity, and a line marked allele:ignore are arid. Writing to
 	// a writer the caller passed is output, not logging.
-	xtesting.EqualText(t, b.String(), `
+	assert.EqualText(t, b.String(), `
 		15 SDL ×1: logging
 		15 AOR ×4: logging
 		16 SDL ×1: logging
@@ -744,7 +744,7 @@ func f(n int, flag bool, l myLogger, sp Span, st streams) int {
 	for _, line := range lines {
 		fmt.Fprintf(&b, "%d %s\n", line, byLine[line])
 	}
-	xtesting.EqualText(t, b.String(), `
+	assert.EqualText(t, b.String(), `
 		25 allele:ignore
 		27 -
 		28 logging
@@ -794,7 +794,7 @@ func record(c Counter, n int) {
 			fmt.Fprintf(&mb, "%d %s\n", m.Pos.Line, cmp.Or(m.Arid, "-"))
 		}
 	}
-	xtesting.EqualText(t, mb.String(), `
+	assert.EqualText(t, mb.String(), `
 		9 metrics
 		10 -
 	`)
@@ -823,7 +823,7 @@ func consume(...float64) {}
 		t.Fatal(err)
 	}
 	for range 20 {
-		xtesting.EqualText(t, listing(mutant.Find(fset, f, []byte(src), info)), `
+		assert.EqualText(t, listing(mutant.Find(fset, f, []byte(src), info)), `
 			p.go:6:2 SDL consume(math.Abs(x), math.Floor(x), math.Ceil(x), math.Sqrt(x), math.Trunc(x)) → _ = math.Abs
 		`)
 	}

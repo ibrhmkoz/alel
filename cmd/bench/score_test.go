@@ -10,7 +10,7 @@ import (
 	"testing"
 
 	"github.com/ibrhmkoz/allele/internal/killmatrix"
-	"github.com/ibrhmkoz/allele/pkg/xtesting"
+	"github.com/ibrhmkoz/allele/pkg/assert"
 )
 
 // refMatrix: module m, package p (at the root) and p/sub. T1 kills M1, T2
@@ -54,14 +54,14 @@ func TestGrade(t *testing.T) {
 		s := ref.grade("m", vs, 5)
 		return fmt.Sprintf("reported %d unknown %d stable %d hidden %d false %d timeout %d build %d", s.Reported, s.Unknown, s.Stable, s.Hidden, s.False, s.Timeout, s.Build)
 	}
-	xtesting.EqualText(t, grade(
+	assert.EqualText(t, grade(
 		reported(1, "p.go", "killed"),
 		reported(2, "p.go", "killed"),
 		reported(3, "sub/s.go", "survived"), // unstable: not counted
 		reported(4, "sub/s.go", "not covered"),
 		reported(5, "p.go", "timeout"),
 	), "reported 5 unknown 0 stable 4 hidden 0 false 0 timeout 0 build 0")
-	xtesting.EqualText(t, grade(
+	assert.EqualText(t, grade(
 		reported(1, "p.go", "survived"),       // false gap
 		reported(2, "p.go", "timeout"),        // kill read as a timeout
 		reported(4, "sub/s.go", "killed"),     // hidden gap
@@ -73,14 +73,14 @@ func TestGrade(t *testing.T) {
 	), "reported 8 unknown 4 stable 4 hidden 1 false 1 timeout 1 build 1")
 	// Packages are told apart by their whole directory; a mutant reported
 	// twice counts once; a verdict mutant does not define hides a gap.
-	xtesting.EqualText(t, grade(
+	assert.EqualText(t, grade(
 		reported(9, "a/util/u.go", "killed"),
 		reported(9, "b/util/u.go", "survived"),
 		reported(9, "b/util/u.go", "survived"),
 		reported(1, "p.go", "dead"),
 	), "reported 4 unknown 1 stable 3 hidden 1 false 0 timeout 0 build 0")
 	// A kill where the reference timed out is no error.
-	xtesting.EqualText(t, grade(reported(5, "p.go", "killed")), "reported 1 unknown 0 stable 1 hidden 0 false 0 timeout 0 build 0")
+	assert.EqualText(t, grade(reported(5, "p.go", "killed")), "reported 1 unknown 0 stable 1 hidden 0 false 0 timeout 0 build 0")
 }
 
 func TestGradeOrder(t *testing.T) {
@@ -103,7 +103,7 @@ func TestGradeOrder(t *testing.T) {
 	}
 	ref := newReference("example.com/m", m, nil)
 	forward := ref.grade("m", vs, 3).D
-	xtesting.EqualText(t, fmt.Sprintf("%.4f", forward), "0.9198")
+	assert.EqualText(t, fmt.Sprintf("%.4f", forward), "0.9198")
 	slices.Reverse(vs)
 	if backward := ref.grade("m", vs, 3).D; backward != forward {
 		t.Errorf("D %v forward, %v backward", forward, backward)
@@ -181,7 +181,7 @@ func TestCounter(t *testing.T) {
 		}
 		b.WriteString("\n")
 	}
-	xtesting.EqualText(t, b.String(), `
+	assert.EqualText(t, b.String(), `
 		        unknown build   killed  timeout gap
 		killed  hidden  build   -       timeout false
 		timeout hidden  build   -       -       false

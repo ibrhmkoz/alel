@@ -11,8 +11,8 @@ import (
 
 	"github.com/ibrhmkoz/allele/internal/killmatrix"
 	"github.com/ibrhmkoz/allele/internal/mutant"
+	"github.com/ibrhmkoz/allele/pkg/assert"
 	"github.com/ibrhmkoz/allele/pkg/unidiff"
-	"github.com/ibrhmkoz/allele/pkg/xtesting"
 )
 
 func at(line int, mutated string, equivalent string) mutant.Mutant {
@@ -38,11 +38,11 @@ func TestChoose(t *testing.T) {
 		}
 		return strings.Join(s, " ")
 	}
-	xtesting.EqualText(t, show(choose(options{}, "/src/p.go", ms)), "a b c e g")
-	xtesting.EqualText(t, show(choose(options{arid: true}, "/src/p.go", ms)), "a b c e g h")
+	assert.EqualText(t, show(choose(options{}, "/src/p.go", ms)), "a b c e g")
+	assert.EqualText(t, show(choose(options{arid: true}, "/src/p.go", ms)), "a b c e g h")
 	diff := unidiff.Parse([]byte("+++ b/p.go\n@@ -4 +4 @@\n@@ -9 +9 @@\n"))
-	xtesting.EqualText(t, show(choose(options{all: true, diff: &diff, diffRoot: "/src"}, "/src/p.go", ms)), "e g")
-	xtesting.EqualText(t, show(choose(options{all: true, diff: &diff, diffRoot: "/src"}, "/src/q.go", ms)), "")
+	assert.EqualText(t, show(choose(options{all: true, diff: &diff, diffRoot: "/src"}, "/src/p.go", ms)), "e g")
+	assert.EqualText(t, show(choose(options{all: true, diff: &diff, diffRoot: "/src"}, "/src/q.go", ms)), "")
 }
 
 func TestReport(t *testing.T) {
@@ -64,7 +64,7 @@ func TestReport(t *testing.T) {
 	}
 	read := func(path string) ([]byte, error) { return []byte(src[path]), nil }
 	got := report(m, "/src", read)
-	xtesting.EqualText(t, got, `
+	assert.EqualText(t, got, `
 		survived  p/version.go:4  ROR
 		  -	if len(v) > 128 {
 		  +	if len(v) >= 128 {
@@ -88,7 +88,7 @@ func TestReportJSON(t *testing.T) {
 			{MutantID: 2, TestID: 1, Status: killmatrix.Killed},
 		},
 	}
-	xtesting.EqualText(t, reportJSON(m, "/src"), `
+	assert.EqualText(t, reportJSON(m, "/src"), `
 		{"file":"p/version.go","line":4,"col":12,"operator":"ROR","original":"len(v) > 128","mutated":"len(v) >= 128","verdict":"survived"}
 		{"file":"p/version.go","line":4,"col":12,"operator":"ROR","original":"len(v) > 128","mutated":"len(v) < 128","verdict":"killed"}
 	`)
@@ -109,25 +109,25 @@ func TestPick(t *testing.T) {
 		c(mutant.COR, "n > 0 && ok", "true", 4, 2),
 		c(mutant.COR, "ok", "false", 4, 4),
 	}
-	xtesting.EqualText(t, show(cs), "ROR n > 0→n < 0")
+	assert.EqualText(t, show(cs), "ROR n > 0→n < 0")
 	// A mutant no test infects shows only when it is an untaken branch.
 	cs[0].Infected = 0
-	xtesting.EqualText(t, show(cs), "ROR n > 0→n < 0")
+	assert.EqualText(t, show(cs), "ROR n > 0→n < 0")
 	cs[2].Infected = 0
-	xtesting.EqualText(t, show(cs), "COR n > 0 && ok→true")
+	assert.EqualText(t, show(cs), "COR n > 0 && ok→true")
 	// Of two untaken branches, the one fewer tests reach.
 	cs[3].Infected, cs[3].Reached = 0, 2
-	xtesting.EqualText(t, show(cs), "COR ok→false")
+	assert.EqualText(t, show(cs), "COR ok→false")
 	// Only a condition forced true or false counts as an untaken branch.
 	cs[3].Operator = mutant.ROR
-	xtesting.EqualText(t, show(cs), "COR n > 0 && ok→true")
+	assert.EqualText(t, show(cs), "COR n > 0 && ok→true")
 	cs[3].Operator = mutant.COR
 	// A nil check forced either way is mostly a defensive path.
 	cs[2].Original, cs[3].Original = "err != nil", "p == nil"
-	xtesting.EqualText(t, show(cs), "ROR n > 0→n < 0")
+	assert.EqualText(t, show(cs), "ROR n > 0→n < 0")
 	// The right side of a short circuit that never runs comes first.
 	cs[3].Reached = 0
-	xtesting.EqualText(t, show(cs), "COR p == nil→false")
+	assert.EqualText(t, show(cs), "COR p == nil→false")
 	cs[1].Reached = -1
 	if a, b := pick(cs), pick(cs); a != b {
 		t.Errorf("hash picked %d then %d", a, b)
@@ -184,7 +184,7 @@ func TestReportOrderingAndFallbacks(t *testing.T) {
 		return []byte("  x++ // stale"), errors.New("not found")
 	}
 	got := report(m, "/src", read)
-	xtesting.EqualText(t, got, `
+	assert.EqualText(t, got, `
 		survived  a.go:1  ROR
 		  -if a > 0 {
 		  +if a >= 0 {

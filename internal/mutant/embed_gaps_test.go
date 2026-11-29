@@ -10,7 +10,7 @@ import (
 	"testing"
 
 	"github.com/ibrhmkoz/allele/internal/mutant"
-	"github.com/ibrhmkoz/allele/pkg/xtesting"
+	"github.com/ibrhmkoz/allele/pkg/assert"
 )
 
 func embedCheck(t testing.TB, src string, makeIDs func(ms []mutant.Mutant) []int) ([]mutant.Mutant, []byte, []bool) {
@@ -44,7 +44,7 @@ func TestEmbedGaps(t *testing.T) {
 		for i, m := range ms {
 			got = append(got, fmt.Sprintf("%s embedded=%v", m.Mutated, emb[i]))
 		}
-		xtesting.EqualText(t, strings.Join(got, "\n"), `
+		assert.EqualText(t, strings.Join(got, "\n"), `
 			x < 0 embedded=false
 			x <= 0 embedded=true
 			x >= 0 embedded=false
@@ -92,7 +92,7 @@ func emptyRes() () { return }
 				got = append(got, fmt.Sprintf("L%d %s %s embedded=%v", m.Pos.Line, m.Operator, m.Original, emb[i]))
 			}
 		}
-		xtesting.EqualText(t, strings.Join(got, "\n"), `
+		assert.EqualText(t, strings.Join(got, "\n"), `
 			L5 ERR return myErr{} embedded=false
 			L8 COR a && b embedded=false
 			L10 SDL <-ch embedded=true
@@ -106,7 +106,7 @@ func emptyRes() () { return }
 		t.Parallel()
 		in := "// Copyright notice\n\n//go:build linux\n\npackage p\n"
 		got := mutant.WithGo121([]byte(in), "/abs/p.go")
-		xtesting.EqualText(t, string(got), `
+		assert.EqualText(t, string(got), `
 			// Copyright notice
 
 			//go:build (linux) && go1.21

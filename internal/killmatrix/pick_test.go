@@ -12,7 +12,7 @@ import (
 	"time"
 
 	"github.com/ibrhmkoz/allele/internal/killmatrix"
-	"github.com/ibrhmkoz/allele/pkg/xtesting"
+	"github.com/ibrhmkoz/allele/pkg/assert"
 )
 
 func TestPick(t *testing.T) {
@@ -33,7 +33,7 @@ func TestPick(t *testing.T) {
 	dir := copyDiscount(t)
 	m := run(t, r, dir, ".")
 	slices.Sort(seen)
-	xtesting.EqualText(t, strings.Join(seen, "--\n"), `
+	assert.EqualText(t, strings.Join(seen, "--\n"), `
 		  4 COR "price > 100 && vip"→"true" reached 3 infected 2
 		  4 COR "price > 100 && vip"→"false" reached 3 infected 1
 		  4 ROR "price > 100"→"price < 100" reached 3 infected 3
@@ -48,13 +48,13 @@ func TestPick(t *testing.T) {
 		  5 AOR "price - 20"→"price / 20" reached 1 infected 1
 		  5 AOR "price - 20"→"price % 20" reached 1 infected 1
 	`)
-	xtesting.EqualText(t, listMutants(m), `
+	assert.EqualText(t, listMutants(m), `
 		4 COR "price > 100 && vip"→"price > 100 || vip" killed
 		5 AOR "price - 20"→"price % 20" killed
 	`)
 	seen = nil
 	again := run(t, r, dir, ".")
-	xtesting.EqualText(t, listMutants(again), listMutants(m))
+	assert.EqualText(t, listMutants(again), listMutants(m))
 	if len(seen) != 0 {
 		t.Errorf("a cache hit picked again: %v", seen)
 	}
@@ -73,7 +73,7 @@ func TestPick(t *testing.T) {
 	if strings.Contains(strings.Join(seen, ""), "reached -1") {
 		t.Errorf("a reused kill left a candidate uncounted:\n%s", strings.Join(seen, "--\n"))
 	}
-	xtesting.EqualText(t, listMutants(third), listMutants(m))
+	assert.EqualText(t, listMutants(third), listMutants(m))
 	for _, res := range third.Results {
 		if res.MS > 0 {
 			t.Errorf("M%d ran again against test %d", res.MutantID, res.TestID)

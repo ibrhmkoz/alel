@@ -5,12 +5,12 @@ Mutation testing for Go. `allele` makes small changes to your code (`>` to `>=`,
 Output shows each gap as a diff, not a score:
 
 ```
-$ allele ./pkg/xtesting ./pkg/unidiff ./pkg/adequacy ./pkg/ndjson
-survived  pkg/xtesting/xtesting.go:112  ROR
+$ allele ./pkg/assert ./pkg/unidiff ./pkg/adequacy ./pkg/ndjson
+survived  pkg/assert/assert.go:112  ROR
   -		if strings.TrimSpace(l) == "" {
   +		if strings.TrimSpace(l) < "" {
 
-survived  pkg/xtesting/xtesting.go:113  SDL
+survived  pkg/assert/assert.go:113  SDL
   -			lines[i] = ""
   +			(deleted)
 
@@ -90,7 +90,7 @@ Defaults come from measurements on 10 libraries and 3 services (`make measuremen
 | `pkg/gotest` | Builds and runs Go test binaries with timeouts and clean teardown |
 | `pkg/adequacy` | Computes dominator mutants, scores, and bug links over kill matrices |
 | `pkg/fingerprint` | Hashes a package's files, embeds, `testdata/`, and deps for caching |
-| `pkg/xtesting` | Text comparison helpers with readable diffs |
+| `pkg/assert` | Text comparison helpers with readable diffs |
 | `internal/mutant` | Finds mutants (`Find`), tags equivalent/arid ones, embeds them (`Embed`) |
 | `internal/killmatrix` | Runs tests against mutants and records verdicts or kill matrices |
 | `cmd/allele` | CLI |

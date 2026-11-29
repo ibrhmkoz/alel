@@ -10,8 +10,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/ibrhmkoz/allele/pkg/assert"
 	"github.com/ibrhmkoz/allele/pkg/fingerprint"
-	"github.com/ibrhmkoz/allele/pkg/xtesting"
 )
 
 var module = map[string]string{
@@ -126,7 +126,7 @@ func load(t *testing.T, edit func(dir string)) fingerprint.Print {
 		t.Fatal(err)
 	}
 	// One print per package, none for the test binaries' main packages.
-	xtesting.EqualText(t, strings.Join(slices.Sorted(maps.Keys(prints)), " "), "example.com/m/cmd/tool example.com/m/data.test example.com/m/dep example.com/m/helper example.com/m/other example.com/m/p example.com/m/zeta.test")
+	assert.EqualText(t, strings.Join(slices.Sorted(maps.Keys(prints)), " "), "example.com/m/cmd/tool example.com/m/data.test example.com/m/dep example.com/m/helper example.com/m/other example.com/m/p example.com/m/zeta.test")
 	return prints["example.com/m/p"]
 }
 
@@ -153,7 +153,7 @@ func changed(a, b fingerprint.Print) string {
 func TestLoad(t *testing.T) {
 	t.Parallel()
 	ref := load(t, nil)
-	xtesting.EqualText(t, strings.Join(slices.Sorted(maps.Keys(ref.Tests)), " "), "ExampleX FuzzY TestA TestB TestZ")
+	assert.EqualText(t, strings.Join(slices.Sorted(maps.Keys(ref.Tests)), " "), "ExampleX FuzzY TestA TestB TestZ")
 	for _, tc := range []struct {
 		name  string
 		files map[string]string
@@ -187,7 +187,7 @@ func TestLoad(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			got := load(t, func(dir string) { write(t, dir, tc.files) })
-			xtesting.EqualText(t, changed(ref, got), tc.want)
+			assert.EqualText(t, changed(ref, got), tc.want)
 		})
 	}
 }
@@ -195,7 +195,7 @@ func TestLoad(t *testing.T) {
 func TestLoadTarget(t *testing.T) {
 	ref := load(t, nil)
 	t.Setenv("GOARCH", map[string]string{"arm64": "amd64"}[runtime.GOARCH]+map[string]string{"amd64": "arm64"}[runtime.GOARCH])
-	xtesting.EqualText(t, changed(ref, load(t, nil)), "shared")
+	assert.EqualText(t, changed(ref, load(t, nil)), "shared")
 }
 
 func TestLoadErrors(t *testing.T) {

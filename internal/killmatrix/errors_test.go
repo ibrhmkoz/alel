@@ -14,7 +14,7 @@ import (
 
 	"github.com/ibrhmkoz/allele/internal/killmatrix"
 	"github.com/ibrhmkoz/allele/internal/mutant"
-	"github.com/ibrhmkoz/allele/pkg/xtesting"
+	"github.com/ibrhmkoz/allele/pkg/assert"
 )
 
 func writeModule(t *testing.T, files map[string]string) string {
@@ -312,12 +312,12 @@ func BadErr(n int) code { return code(strconv.Itoa(n)) }
 				t.Errorf("fallback mutant = %+v, want Schema=false", mu)
 			}
 		}
-		xtesting.EqualText(t, strings.Join(pkgs, "\n"), `
+		assert.EqualText(t, strings.Join(pkgs, "\n"), `
 			edges/apkg
 			edges/fallback
 			edges/retry
 		`)
-		xtesting.EqualText(t, fmt.Sprintf("schema=%v own=%v", retrySchema, retryOwn), "schema=[b.go] own=[a.go]")
+		assert.EqualText(t, fmt.Sprintf("schema=%v own=%v", retrySchema, retryOwn), "schema=[b.go] own=[a.go]")
 		if apkgSchemaBuild > wallMS {
 			t.Errorf("apkg sum(BuildMS)=%.1fms > wall(%.1fms)", apkgSchemaBuild, wallMS)
 		}
@@ -328,7 +328,7 @@ func BadErr(n int) code { return code(strconv.Itoa(n)) }
 				apkgTests = append(apkgTests, tt.Name)
 			}
 		}
-		xtesting.EqualText(t, strings.Join(apkgTests, "\n"), `
+		assert.EqualText(t, strings.Join(apkgTests, "\n"), `
 			TestA
 			TestB
 			TestC
@@ -412,7 +412,7 @@ func TestA(t *testing.T) {}
 		m := &killmatrix.Matrix{
 			Tests: []killmatrix.Test{{ID: 1, Pkg: "p", Name: "TestA", State: killmatrix.OK}},
 		}
-		xtesting.Prints(t, m, `
+		assert.Prints(t, m, `
 			p
 			  T1 TestA
 		`)

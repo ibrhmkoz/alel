@@ -10,7 +10,7 @@ import (
 	"testing"
 
 	"github.com/ibrhmkoz/allele/internal/mutant"
-	"github.com/ibrhmkoz/allele/pkg/xtesting"
+	"github.com/ibrhmkoz/allele/pkg/assert"
 )
 
 func findWithImporter(t testing.TB, name, src string, imp types.Importer) []mutant.Mutant {
@@ -52,7 +52,7 @@ func f(a, b, c int, p *int) bool {
 			lines = append(lines, m.String())
 		}
 	}
-	xtesting.EqualText(t, strings.Join(lines, "\n"), `
+	assert.EqualText(t, strings.Join(lines, "\n"), `
 		prec.go:4:12 AOR a + b + c → (a + b) * c
 		prec.go:5:5 COR a > 0 && … → true
 		prec.go:7:14 ROR nil == p → nil != p
@@ -113,7 +113,7 @@ func f(x int, c foo.Client, m map[int]int) {
 			lines = append(lines, fmt.Sprintf("%d %s %q", m.Pos.Line, m.Operator, m.Arid))
 		}
 	}
-	xtesting.EqualText(t, strings.Join(lines, "\n"), `
+	assert.EqualText(t, strings.Join(lines, "\n"), `
 		11 AOR "only arid statements"
 		12 SDL "logging"
 		14 SDL ""
@@ -169,7 +169,7 @@ func repairs(n int, use func(int), mkErr func() error) error {
 			lines = append(lines, fmt.Sprintf("L%d %s repaired=%v %s", m.Pos.Line, m.Operator, m.Repaired, m.Mutated))
 		}
 	}
-	xtesting.EqualText(t, strings.Join(lines, "\n"), `
+	assert.EqualText(t, strings.Join(lines, "\n"), `
 		L8 COR repaired=false true
 		L16 COR repaired=true func() bool { _ = assigned; return true }()
 		L19 COR repaired=true func() bool { _ = math.MaxInt; return true }()
@@ -202,7 +202,7 @@ func f(x int, s string, xs []int, y int) {
 			lines = append(lines, fmt.Sprintf("L%d %s eq=%q", m.Pos.Line, m.Mutated, m.Equivalent))
 		}
 	}
-	xtesting.EqualText(t, strings.Join(lines, "\n"), `
+	assert.EqualText(t, strings.Join(lines, "\n"), `
 		L5  eq=""
 		L6  eq="blank assignment that cannot panic"
 		L7 x > 0 eq=""

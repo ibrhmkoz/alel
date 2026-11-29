@@ -9,8 +9,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/ibrhmkoz/allele/pkg/assert"
 	"github.com/ibrhmkoz/allele/pkg/gotest"
-	"github.com/ibrhmkoz/allele/pkg/xtesting"
 )
 
 func fixture(t *testing.T) (dir, bin string) {
@@ -97,16 +97,16 @@ func TestRun(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	xtesting.EqualText(t, fmt.Sprint(names), "[TestLong TestOne TestEnv TestPanics TestHangs]")
+	assert.EqualText(t, fmt.Sprint(names), "[TestLong TestOne TestEnv TestPanics TestHangs]")
 
 	r := gotest.Run(ctx, bin, gotest.Options{Dir: dir, Tests: []string{"TestLong"}})
-	xtesting.EqualText(t, show(r, "TestLong/after"), `
+	assert.EqualText(t, show(r, "TestLong/after"), `
 		ok true, timed out false, reported [TestLong/after TestLong]
 		  TestLong/after     pass    started true  reported true  passed true
 	`)
 
 	r = gotest.Run(ctx, bin, gotest.Options{Dir: dir, Tests: []string{"TestOne"}})
-	xtesting.EqualText(t, show(r, "TestOne/passes", "TestOne/fails", "TestOne/skips"), `
+	assert.EqualText(t, show(r, "TestOne/passes", "TestOne/fails", "TestOne/skips"), `
 		ok false, timed out false, reported [TestOne/passes TestOne/fails TestOne/skips TestOne]
 		  TestOne/passes     pass    started true  reported true  passed true
 		  TestOne/fails      fail    started true  reported true  passed false
@@ -114,10 +114,10 @@ func TestRun(t *testing.T) {
 	`)
 
 	r = gotest.Run(ctx, bin, gotest.Options{Dir: dir, Tests: []string{"TestOne"}, Skip: "TestOne/fails"})
-	xtesting.EqualText(t, show(r), "ok true, timed out false, reported [TestOne/passes TestOne/skips TestOne]\n")
+	assert.EqualText(t, show(r), "ok true, timed out false, reported [TestOne/passes TestOne/skips TestOne]\n")
 
 	r = gotest.Run(ctx, bin, gotest.Options{Dir: dir, Tests: []string{"TestEnv"}, Env: []string{"FIXTURE=on"}})
-	xtesting.EqualText(t, show(r, "TestEnv"), `
+	assert.EqualText(t, show(r, "TestEnv"), `
 		ok true, timed out false, reported [TestEnv]
 		  TestEnv            pass    started true  reported true  passed true
 	`)
@@ -125,7 +125,7 @@ func TestRun(t *testing.T) {
 	// A panic ends the binary once the panicking subtest has reported:
 	// its sibling never starts, and unreported, takes the run's outcome.
 	r = gotest.Run(ctx, bin, gotest.Options{Dir: dir, Tests: []string{"TestPanics"}})
-	xtesting.EqualText(t, show(r, "TestPanics/first", "TestPanics/never"), `
+	assert.EqualText(t, show(r, "TestPanics/first", "TestPanics/never"), `
 		ok false, timed out false, reported [TestPanics/first TestPanics]
 		  TestPanics/first   fail    started true  reported true  passed false
 		  TestPanics/never   fail    started false reported false passed false
@@ -136,19 +136,19 @@ func TestRun(t *testing.T) {
 	// never start. Without it, every test runs.
 	both := []string{"TestEnv", "TestOne"}
 	r = gotest.Run(ctx, bin, gotest.Options{Dir: dir, Tests: both, FailFast: true})
-	xtesting.EqualText(t, show(r, "TestEnv"), `
+	assert.EqualText(t, show(r, "TestEnv"), `
 		ok false, timed out false, reported [TestOne/passes TestOne/fails TestOne]
 		  TestEnv            fail    started false reported false passed false
 	`)
 	r = gotest.Run(ctx, bin, gotest.Options{Dir: dir, Tests: both})
-	xtesting.EqualText(t, show(r, "TestEnv"), `
+	assert.EqualText(t, show(r, "TestEnv"), `
 		ok false, timed out false, reported [TestOne/passes TestOne/fails TestOne/skips TestOne TestEnv]
 		  TestEnv            fail    started true  reported true  passed false
 	`)
 
 	start := time.Now()
 	r = gotest.Run(ctx, bin, gotest.Options{Dir: dir, Tests: []string{"TestHangs"}, Limit: 300 * time.Millisecond})
-	xtesting.EqualText(t, show(r, "TestHangs"), `
+	assert.EqualText(t, show(r, "TestHangs"), `
 		ok false, timed out true, reported []
 		  TestHangs          timeout started true  reported false passed false
 	`)
@@ -160,7 +160,7 @@ func TestRun(t *testing.T) {
 	short, cancel := context.WithTimeout(ctx, 300*time.Millisecond)
 	defer cancel()
 	r = gotest.Run(short, bin, gotest.Options{Dir: dir, Tests: []string{"TestHangs"}})
-	xtesting.EqualText(t, show(r), "ok false, timed out false, reported []\n")
+	assert.EqualText(t, show(r), "ok false, timed out false, reported []\n")
 }
 
 func TestBuildOverlay(t *testing.T) {
@@ -199,7 +199,7 @@ func TestBuildOverlay(t *testing.T) {
 
 func TestNames(t *testing.T) {
 	names := []string{"TestA", "TestA/x", "TestA/x/deep", "TestA/y", "TestB"}
-	xtesting.EqualText(t, fmt.Sprint(gotest.Leaves(names), " ", gotest.Top("TestA/x/deep"), " ", gotest.Top("TestB")), "[TestA/x/deep TestA/y TestB] TestA TestB")
+	assert.EqualText(t, fmt.Sprint(gotest.Leaves(names), " ", gotest.Top("TestA/x/deep"), " ", gotest.Top("TestB")), "[TestA/x/deep TestA/y TestB] TestA TestB")
 }
 
 func TestBuildFails(t *testing.T) {

@@ -7,8 +7,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/ibrhmkoz/allele/pkg/assert"
 	"github.com/ibrhmkoz/allele/pkg/unidiff"
-	"github.com/ibrhmkoz/allele/pkg/xtesting"
 )
 
 func TestParse(t *testing.T) {
@@ -32,7 +32,7 @@ diff --git a/a/init.go b/a/init.go
 +var x = 1
 `)
 	d := unidiff.Parse(raw)
-	xtesting.Prints(t, d, `
+	assert.Prints(t, d, `
 		a/init.go: 1, 2, 3
 		p/version.go: 4, 9, 10
 	`)
@@ -43,19 +43,19 @@ diff --git a/a/init.go b/a/init.go
 	if d.Has("p/version.go", 5) || d.Has("gone.go", 1) || d.Has("missing.go", 1) {
 		t.Errorf("Has matched untouched or deleted line: %s", d)
 	}
-	xtesting.EqualText(t, fmt.Sprint(d.Files()), "[a/init.go p/version.go]")
-	xtesting.EqualText(t, fmt.Sprint(d.Lines("p/version.go")), "[4 9 10]")
-	xtesting.EqualText(t, fmt.Sprint(d.Lines("missing.go")), "[]")
+	assert.EqualText(t, fmt.Sprint(d.Files()), "[a/init.go p/version.go]")
+	assert.EqualText(t, fmt.Sprint(d.Lines("p/version.go")), "[4 9 10]")
+	assert.EqualText(t, fmt.Sprint(d.Lines("missing.go")), "[]")
 }
 
 func TestParseEdgeCases(t *testing.T) {
-	xtesting.Prints(t, unidiff.Parse(nil), "")
-	xtesting.Prints(t, unidiff.Parse([]byte("@@ -1 +1 @@\n+x\n")), "")
+	assert.Prints(t, unidiff.Parse(nil), "")
+	assert.Prints(t, unidiff.Parse([]byte("@@ -1 +1 @@\n+x\n")), "")
 
 	// A line longer than bufio.Scanner's 64 KiB default token limit must not
 	// stop later hunks from being parsed.
 	long := fmt.Sprintf("diff --git a/p.go b/p.go\n--- a/p.go\n+++ b/p.go\n@@ -1 +1 @@\n+%s\n@@ -10 +10 @@\n+x\n", strings.Repeat("x", 70*1024))
-	xtesting.Prints(t, unidiff.Parse([]byte(long)), `
+	assert.Prints(t, unidiff.Parse([]byte(long)), `
 		p.go: 1, 10
 	`)
 }
@@ -74,11 +74,11 @@ func TestLines(t *testing.T) {
 -	z
 `)
 	got := slices.Sorted(maps.Keys(unidiff.Lines(raw)))
-	xtesting.EqualText(t, fmt.Sprint(got), "[10 21 22 42 43]")
+	assert.EqualText(t, fmt.Sprint(got), "[10 21 22 42 43]")
 
 	long := fmt.Sprintf("@@ -1 +1 @@\n+%s\n@@ -10 +10 @@\n+x\n", strings.Repeat("x", 70*1024))
 	gotLong := slices.Sorted(maps.Keys(unidiff.Lines([]byte(long))))
-	xtesting.EqualText(t, fmt.Sprint(gotLong), "[1 10]")
+	assert.EqualText(t, fmt.Sprint(gotLong), "[1 10]")
 }
 
 func ExampleParse() {

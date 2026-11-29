@@ -11,8 +11,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/ibrhmkoz/allele/pkg/assert"
 	"github.com/ibrhmkoz/allele/pkg/ndjson"
-	"github.com/ibrhmkoz/allele/pkg/xtesting"
 )
 
 type row struct {
@@ -47,7 +47,7 @@ func TestEncodeDecode(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	xtesting.EqualText(t, showRows(got), showRows(in))
+	assert.EqualText(t, showRows(got), showRows(in))
 
 	empty, err := ndjson.Decode[row](strings.NewReader("  \n"))
 	if err != nil || len(empty) != 0 {
@@ -82,7 +82,7 @@ func TestWriteReadFile(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	xtesting.EqualText(t, string(raw), `
+	assert.EqualText(t, string(raw), `
 		{"name":"first","expr":"a > b","n":1}
 		{"name":"second","expr":"c < d","n":2}
 	`)
@@ -90,7 +90,7 @@ func TestWriteReadFile(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	xtesting.EqualText(t, showRows(got), `
+	assert.EqualText(t, showRows(got), `
 		first a > b 1
 		second c < d 2
 	`)
@@ -108,7 +108,7 @@ func TestWriteReadFile(t *testing.T) {
 		if err != nil {
 			t.Fatalf("ReadFile(%s): %v", p, err)
 		}
-		xtesting.EqualText(t, showRows(got), `
+		assert.EqualText(t, showRows(got), `
 			first a > b 1
 			second c < d 2
 		`)

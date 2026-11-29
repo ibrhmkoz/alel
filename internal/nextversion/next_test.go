@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/ibrhmkoz/allele/pkg/xtesting"
+	"github.com/ibrhmkoz/allele/pkg/assert"
 )
 
 func TestNext(t *testing.T) {
@@ -37,7 +37,7 @@ func TestNext(t *testing.T) {
 		next, ok := next(c.last, c.commits)
 		fmt.Fprintf(&b, "%-36s %q %v\n", c.name, next, ok)
 	}
-	xtesting.EqualText(t, b.String(), `
+	assert.EqualText(t, b.String(), `
 		nothing since the tag                "" false
 		code: patch                          "v0.1.2" true
 		docs only: none                      "" false
@@ -108,7 +108,7 @@ func TestPlan(t *testing.T) {
 	// trailers.
 	commitFile("d.go", "squash (#3)\n\n* one\n\nRelease: none\n\n* two\n\nRelease: minor\n\nCo-Authored-By: x <x@example.com>")
 	step("a squashed minor")
-	xtesting.EqualText(t, b.String(), `
+	assert.EqualText(t, b.String(), `
 		code, no tag yet             "v0.0.1" true <nil>
 		tagged                       "" false <nil>
 		docs since the tag           "" false <nil>

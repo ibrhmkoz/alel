@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/ibrhmkoz/allele/pkg/xtesting"
+	"github.com/ibrhmkoz/allele/pkg/assert"
 )
 
 func TestRevealing(t *testing.T) {
@@ -28,7 +28,7 @@ func TestRevealing(t *testing.T) {
 `))
 	got := revealing(fixed, buggy)
 	slices.Sort(got)
-	xtesting.EqualText(t, fmt.Sprint(got), "[TestPanics/first TestPanics/second TestParse/zero]")
+	assert.EqualText(t, fmt.Sprint(got), "[TestPanics/first TestPanics/second TestParse/zero]")
 	if !fixed.built || !buggy.built {
 		t.Error("runs that reported tests must count as built")
 	}
@@ -59,7 +59,7 @@ func TestWanted(t *testing.T) {
 	} {
 		fmt.Fprintf(&b, "%s %v: %v\n", c.commit, c.prefixes, wanted(c.commit, c.prefixes))
 	}
-	xtesting.EqualText(t, b.String(), `
+	assert.EqualText(t, b.String(), `
 		198ca931c72a4aae []: true
 		198ca931c72a4aae [198ca931c72a]: true
 		198ca931c72a4aae [fa4ea64dd518 198ca9]: true

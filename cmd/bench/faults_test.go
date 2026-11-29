@@ -6,8 +6,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/ibrhmkoz/allele/pkg/assert"
 	"github.com/ibrhmkoz/allele/pkg/ndjson"
-	"github.com/ibrhmkoz/allele/pkg/xtesting"
 )
 
 func TestRevealed(t *testing.T) {
@@ -15,7 +15,7 @@ func TestRevealed(t *testing.T) {
 	for _, c := range [][2]int{{0, 0}, {3, 0}, {3, 1}, {5, 1}, {6, 1}, {10, 1}, {10, 2}, {100, 1}} {
 		fmt.Fprintf(&b, "%d survivors, %d coupled: %.4f\n", c[0], c[1], revealed(c[0], c[1], 5))
 	}
-	xtesting.EqualText(t, b.String(), `
+	assert.EqualText(t, b.String(), `
 		0 survivors, 0 coupled: 0.0000
 		3 survivors, 0 coupled: 0.0000
 		3 survivors, 1 coupled: 1.0000
@@ -55,7 +55,7 @@ func TestReadFaults(t *testing.T) {
 		for _, f := range faults {
 			fmt.Fprintf(&b, "%s %s %d\n", f, f.tree, len(f.coupled))
 		}
-		xtesting.EqualText(t, b.String(), `
+		assert.EqualText(t, b.String(), `
 			r-aaaaaaaaaaaa/. /x/r-aaaaaaaaaaaa 1
 			r-bbbbbbbbbbbb/sub /x/r-bbbbbbbbbbbb 1
 		`)

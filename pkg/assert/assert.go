@@ -1,5 +1,5 @@
-// Package xtesting provides test assertions that report readable diffs.
-package xtesting
+// Package assert provides test assertions that report readable diffs.
+package assert
 
 import (
 	"fmt"
@@ -13,7 +13,7 @@ import (
 // EqualText reports a unified diff when got differs from want. want is
 // dedented; got is not, so a real indentation bug still fails. CRLF, trailing
 // whitespace and blank lines at the start and end are ignored on both sides.
-// Set XTESTING_COLOR=1 for a colored diff.
+// Set ASSERT_COLOR=1 for a colored diff.
 func EqualText(t testing.TB, got, want string) {
 	t.Helper()
 	g := normalize(got)
@@ -21,7 +21,7 @@ func EqualText(t testing.TB, got, want string) {
 	if g == w {
 		return
 	}
-	t.Errorf("text mismatch (-want +got):\n%s", diff(w, g, os.Getenv("XTESTING_COLOR") == "1"))
+	t.Errorf("text mismatch (-want +got):\n%s", diff(w, g, os.Getenv("ASSERT_COLOR") == "1"))
 }
 
 const (

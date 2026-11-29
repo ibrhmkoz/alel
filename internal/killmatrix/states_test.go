@@ -5,8 +5,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/ibrhmkoz/allele/pkg/assert"
 	"github.com/ibrhmkoz/allele/pkg/gotest"
-	"github.com/ibrhmkoz/allele/pkg/xtesting"
 )
 
 func out(names ...string) []byte {
@@ -32,16 +32,16 @@ func showStates(tests []Test) string {
 func TestStates(t *testing.T) {
 	steady := gotest.Parse(out("TestA/x", "TestA/y", "TestA"), true, false)
 	shaky := gotest.Parse(out("TestA/x", "!TestA/y", "!TestA"), false, false)
-	xtesting.EqualText(t, showStates(states("TestA", []gotest.Report{steady, steady})), "TestA/x ok\nTestA/y ok\n")
-	xtesting.EqualText(t, showStates(states("TestA", []gotest.Report{steady, shaky})), "TestA/x ok\nTestA/y flaky\n")
-	xtesting.EqualText(t, showStates(states("TestA", []gotest.Report{shaky, shaky})), "TestA/x ok\nTestA/y failing\n")
+	assert.EqualText(t, showStates(states("TestA", []gotest.Report{steady, steady})), "TestA/x ok\nTestA/y ok\n")
+	assert.EqualText(t, showStates(states("TestA", []gotest.Report{steady, shaky})), "TestA/x ok\nTestA/y flaky\n")
+	assert.EqualText(t, showStates(states("TestA", []gotest.Report{shaky, shaky})), "TestA/x ok\nTestA/y failing\n")
 	// A run that reported nothing stands for the top-level test: passed if
 	// it exited 0, failed if not.
 	silent, crashed := gotest.Parse(nil, true, false), gotest.Parse(nil, false, false)
-	xtesting.EqualText(t, showStates(states("TestA", []gotest.Report{silent, silent})), "TestA ok\n")
-	xtesting.EqualText(t, showStates(states("TestA", []gotest.Report{silent, crashed})), "TestA flaky\n")
+	assert.EqualText(t, showStates(states("TestA", []gotest.Report{silent, silent})), "TestA ok\n")
+	assert.EqualText(t, showStates(states("TestA", []gotest.Report{silent, crashed})), "TestA flaky\n")
 	// A leaf one run missed did not pass in it.
-	xtesting.EqualText(t, showStates(states("TestA", []gotest.Report{steady, silent})), "TestA/x flaky\nTestA/y flaky\n")
+	assert.EqualText(t, showStates(states("TestA", []gotest.Report{steady, silent})), "TestA/x flaky\nTestA/y flaky\n")
 }
 
 func TestTopFailed(t *testing.T) {

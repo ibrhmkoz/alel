@@ -11,7 +11,7 @@ import (
 
 	"github.com/ibrhmkoz/allele/internal/killmatrix"
 	"github.com/ibrhmkoz/allele/internal/mutant"
-	"github.com/ibrhmkoz/allele/pkg/xtesting"
+	"github.com/ibrhmkoz/allele/pkg/assert"
 )
 
 func copyDiscount(t *testing.T) string {
@@ -96,10 +96,10 @@ func TestCacheReusesAndInvalidates(t *testing.T) {
 		M11 killed
 		M12 killed
 	`
-	xtesting.EqualText(t, formatVerdicts(m1), wantInitial)
+	assert.EqualText(t, formatVerdicts(m1), wantInitial)
 
 	m2 := run(t, r, dir, ".")
-	xtesting.EqualText(t, formatVerdicts(m2), wantInitial)
+	assert.EqualText(t, formatVerdicts(m2), wantInitial)
 	for _, mu := range m2.Mutants {
 		if mu.BuildMS != 0 {
 			t.Fatalf("M%d: BuildMS = %v on exact cache hit, want 0", mu.ID, mu.BuildMS)
@@ -257,7 +257,7 @@ func TestCacheChoosesMore(t *testing.T) {
 	few.Choose = func(_ string, _ []mutant.Mutant) []int { return []int{0} }
 	run(t, few, dir, ".")
 	all := run(t, r, dir, ".")
-	xtesting.EqualText(t, formatVerdicts(all), formatVerdicts(fresh))
+	assert.EqualText(t, formatVerdicts(all), formatVerdicts(fresh))
 }
 
 func TestCacheKeepsVerdicts(t *testing.T) {
@@ -265,7 +265,7 @@ func TestCacheKeepsVerdicts(t *testing.T) {
 	r := killmatrix.Runner{Workers: min(4, runtime.NumCPU()), BaselineRuns: 1, TimeoutPad: 500 * time.Millisecond, Schemata: true, Select: true, FailFast: true, CacheDir: t.TempDir()}
 	cold := run(t, r, "testdata", "./discount", "./loop", "./table")
 	warm := run(t, r, "testdata", "./discount", "./loop", "./table")
-	xtesting.EqualText(t, formatVerdicts(warm), formatVerdicts(cold))
+	assert.EqualText(t, formatVerdicts(warm), formatVerdicts(cold))
 	for _, mu := range warm.Mutants {
 		if mu.BuildMS != 0 {
 			t.Errorf("M%d built on an exact hit", mu.ID)

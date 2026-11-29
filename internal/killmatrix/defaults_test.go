@@ -8,7 +8,7 @@ import (
 
 	"github.com/ibrhmkoz/allele/internal/killmatrix"
 	"github.com/ibrhmkoz/allele/internal/mutant"
-	"github.com/ibrhmkoz/allele/pkg/xtesting"
+	"github.com/ibrhmkoz/allele/pkg/assert"
 )
 
 func TestZeroRunnerDefaults(t *testing.T) {
@@ -192,7 +192,7 @@ func TestRecheck3x(t *testing.T) {
 			t.Errorf("TestMedian BaselineMS=%.1fms, want sorted median < 300ms", tt.BaselineMS)
 		}
 	}
-	xtesting.EqualText(t, strings.Join(baseStates, "\n"), `
+	assert.EqualText(t, strings.Join(baseStates, "\n"), `
 		TestCrash failing
 		TestMedian ok
 		TestSubExit0/a flaky
@@ -204,7 +204,7 @@ func TestRecheck3x(t *testing.T) {
 	for _, mu := range m.Mutants {
 		lines = append(lines, fmt.Sprintf("L%d %s", mu.Line, v[mu.ID]))
 	}
-	xtesting.EqualText(t, strings.Join(lines, "\n"), `
+	assert.EqualText(t, strings.Join(lines, "\n"), `
 		L2 survived
 		L3 killed
 		L4 timeout

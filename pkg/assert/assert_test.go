@@ -1,4 +1,4 @@
-package xtesting_test
+package assert_test
 
 import (
 	"fmt"
@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/ibrhmkoz/allele/pkg/xtesting"
+	"github.com/ibrhmkoz/allele/pkg/assert"
 )
 
 type spyTB struct {
@@ -125,7 +125,7 @@ func TestEqualText(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			spy := &spyTB{}
-			xtesting.EqualText(spy, tt.got, tt.want)
+			assert.EqualText(spy, tt.got, tt.want)
 			if equal := len(spy.failures) == 0; equal != tt.equal {
 				t.Errorf("EqualText(%q, %q): equal = %v, want %v", tt.got, tt.want, equal, tt.equal)
 			}
@@ -179,7 +179,7 @@ func (c *cart) String() string {
 
 func TestPrintsReportsMismatch(t *testing.T) {
 	spy := &spyTB{}
-	xtesting.Prints(spy, &cart{}, "[OPEN] 1 item | Total: 120 TL")
+	assert.Prints(spy, &cart{}, "[OPEN] 1 item | Total: 120 TL")
 	if len(spy.failures) != 1 {
 		t.Errorf("Prints of a cart that differs reported %d failures, want 1", len(spy.failures))
 	}
@@ -189,21 +189,21 @@ func TestPrintsCart(t *testing.T) {
 	c := &cart{}
 	c.Add("Coffee", 120)
 	c.Add("Cookie", 45)
-	xtesting.Prints(t, c, `
+	assert.Prints(t, c, `
 		[OPEN] 2 items | Total: 165 TL
 		- Coffee   120 TL
 		- Cookie    45 TL
 	`)
 
 	c.ApplyCoupon("SUMMER20", 20)
-	xtesting.Prints(t, c, `
+	assert.Prints(t, c, `
 		[OPEN] 2 items | Coupon: SUMMER20 (-20%) | Total: 132 TL
 		- Coffee   120 TL
 		- Cookie    45 TL
 	`)
 
 	c.Remove("Cookie")
-	xtesting.Prints(t, c, `
+	assert.Prints(t, c, `
 		[OPEN] 1 item | Coupon: SUMMER20 (-20%) | Total: 96 TL
 		- Coffee   120 TL
 	`)
@@ -229,7 +229,7 @@ func TestEqualTextDiff(t *testing.T) {
 			`,
 		},
 		{
-			name:  "colored with XTESTING_COLOR=1",
+			name:  "colored with ASSERT_COLOR=1",
 			color: "1",
 			msg: `
 				text mismatch (-want +got):
@@ -244,18 +244,18 @@ func TestEqualTextDiff(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			t.Setenv("XTESTING_COLOR", tt.color)
+			t.Setenv("ASSERT_COLOR", tt.color)
 			spy := &spyTB{}
 			got := `- Coffee   120 TL
 - Cookie    50 TL`
-			xtesting.EqualText(spy, got, `
+			assert.EqualText(spy, got, `
 				- Coffee   120 TL
 				- Cookie    45 TL
 			`)
 			if len(spy.failures) != 1 {
 				t.Fatalf("got %d failures, want 1", len(spy.failures))
 			}
-			xtesting.EqualText(t, showColors(spy.failures[0]), tt.msg)
+			assert.EqualText(t, showColors(spy.failures[0]), tt.msg)
 		})
 	}
 }
@@ -269,15 +269,15 @@ func showColors(s string) string {
 }
 
 // TestDemo fails on purpose to show what a failing diff looks like.
-// Run it with XTESTING_DEMO=1 go test ./pkg/xtesting -run TestDemo.
+// Run it with ASSERT_DEMO=1 go test ./pkg/assert -run TestDemo.
 func TestDemo(t *testing.T) {
-	if os.Getenv("XTESTING_DEMO") != "1" {
-		t.Skip("set XTESTING_DEMO=1 to see a failing diff")
+	if os.Getenv("ASSERT_DEMO") != "1" {
+		t.Skip("set ASSERT_DEMO=1 to see a failing diff")
 	}
 	c := &cart{}
 	c.Add("Coffee", 120)
 	c.Add("Cookie", 50)
-	xtesting.Prints(t, c, `
+	assert.Prints(t, c, `
 		[OPEN] 2 items | Total: 165 TL
 		- Coffee   120 TL
 		- Cookie    45 TL

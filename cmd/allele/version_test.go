@@ -5,13 +5,13 @@ import (
 	"runtime/debug"
 	"testing"
 
-	"github.com/ibrhmkoz/allele/pkg/xtesting"
+	"github.com/ibrhmkoz/allele/pkg/assert"
 )
 
 func TestVersionOf(t *testing.T) {
 	installed := &debug.BuildInfo{Main: debug.Module{Version: "v0.1.1"}}
 	local := &debug.BuildInfo{Main: debug.Module{Version: "(devel)"}}
-	xtesting.EqualText(t, fmt.Sprintln(
+	assert.EqualText(t, fmt.Sprintln(
 		versionOf("0.2.0", installed, true),
 		versionOf("", installed, true),
 		versionOf("", local, true),

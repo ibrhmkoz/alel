@@ -9,7 +9,7 @@ import (
 	"testing"
 
 	"github.com/ibrhmkoz/allele/pkg/adequacy"
-	"github.com/ibrhmkoz/allele/pkg/xtesting"
+	"github.com/ibrhmkoz/allele/pkg/assert"
 )
 
 // discount is the kill matrix of the roadmap's Discount example, with
@@ -33,7 +33,7 @@ func discount() *adequacy.Matrix {
 
 func TestDiscount(t *testing.T) {
 	m := discount()
-	xtesting.Prints(t, m, `
+	assert.Prints(t, m, `
 		12 mutants, 11 killable, 2 dominators
 		M2  {0}
 		M7  {2}
@@ -194,7 +194,7 @@ func TestSimulate(t *testing.T) {
 	// dominator of two. A random single test averages a third: T1 and T3
 	// score 0.5, T2 scores 0.
 	got := m.Simulate([]int{8, 9, 10, 11}, 300, rand.New(rand.NewPCG(1, 2)))
-	xtesting.Prints(t, got, `
+	assert.Prints(t, got, `
 		mutants 4/12 · tests 1.00 · score 0.50 · random tests 0.35
 	`)
 }

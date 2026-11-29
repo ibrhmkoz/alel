@@ -11,7 +11,7 @@ import (
 
 	"github.com/ibrhmkoz/allele/internal/killmatrix"
 	"github.com/ibrhmkoz/allele/internal/mutant"
-	"github.com/ibrhmkoz/allele/pkg/xtesting"
+	"github.com/ibrhmkoz/allele/pkg/assert"
 )
 
 // TestRun computes the fixture's matrix with a build per mutant and with
@@ -26,7 +26,7 @@ func TestRun(t *testing.T) {
 			// redundant baseline repeats on these deterministic fixtures.
 			r := killmatrix.Runner{Workers: min(4, runtime.NumCPU()), BaselineRuns: 1, TimeoutPad: 500 * time.Millisecond, Schemata: schemata, Select: mode.sel}
 			m := run(t, r, "testdata", "./discount", "./loop", "./table")
-			xtesting.Prints(t, m, fixtureMatrix)
+			assert.Prints(t, m, fixtureMatrix)
 			if !schemata {
 				return
 			}
@@ -37,7 +37,7 @@ func TestRun(t *testing.T) {
 					own = append(own, fmt.Sprint("M", mu.ID))
 				}
 			}
-			xtesting.EqualText(t, strings.Join(own, " "), "M22")
+			assert.EqualText(t, strings.Join(own, " "), "M22")
 			if !mode.sel {
 				return
 			}
@@ -50,7 +50,7 @@ func TestRun(t *testing.T) {
 					skipped[m.Tests[res.TestID-1].Name]++
 				}
 			}
-			xtesting.EqualText(t, fmt.Sprint(skipped), "map[TestCount:1 TestLast:8]")
+			assert.EqualText(t, fmt.Sprint(skipped), "map[TestCount:1 TestLast:8]")
 		})
 	}
 }
@@ -127,7 +127,7 @@ func TestUnstableNames(t *testing.T) {
 		got = append(got, fmt.Sprintf("%s %s", name, tt.State))
 		ok[tt.ID] = tt.State == killmatrix.OK
 	}
-	xtesting.EqualText(t, strings.Join(got, "\n"), `
+	assert.EqualText(t, strings.Join(got, "\n"), `
 		TestClockName/<clock> flaky
 		TestClockName/<clock> flaky
 		TestClockName/<clock> flaky
@@ -158,7 +158,7 @@ func TestFailFast(t *testing.T) {
 	for _, mu := range m.Mutants {
 		fmt.Fprintf(&b, "%s:%d %s %s → %s: %s\n", mu.File, mu.Line, mu.Operator, mu.Original, mu.Mutated, verdicts[mu.ID])
 	}
-	xtesting.EqualText(t, b.String(), `
+	assert.EqualText(t, b.String(), `
 		discount.go:5 COR price > 100 && vip → true: killed
 		discount.go:6 AOR price - 20 → price + 20: killed
 		loop.go:10 COR i >= n → true: killed
@@ -198,7 +198,7 @@ func TestChooseNone(t *testing.T) {
 	for _, tt := range m.Tests {
 		fmt.Fprintf(&b, "test %s %s\n", filepath.Base(tt.Pkg), tt.Name)
 	}
-	xtesting.EqualText(t, b.String(), `
+	assert.EqualText(t, b.String(), `
 		mutant loop.go:10 COR
 		test loop TestCount
 		test loop TestLast
@@ -224,7 +224,7 @@ func TestFailFastVerdicts(t *testing.T) {
 	for _, mu := range fast.Mutants {
 		fmt.Fprintf(&lines, "M%d %s\n", mu.ID, got[mu.ID])
 	}
-	xtesting.EqualText(t, lines.String(), `
+	assert.EqualText(t, lines.String(), `
 		M1 killed
 		M2 killed
 		M3 killed
@@ -282,7 +282,7 @@ func TestConfirm(t *testing.T) {
 		t.Run(fmt.Sprintf("failfast=%v", failFast), func(t *testing.T) {
 			r := killmatrix.Runner{Workers: runtime.NumCPU(), BaselineRuns: 1, TimeoutPad: 500 * time.Millisecond, Schemata: true, Select: failFast, FailFast: failFast, Confirm: true}
 			m := run(t, r, "testdata", "./flaky")
-			xtesting.Prints(t, m, `
+			assert.Prints(t, m, `
 				fixture/flaky
 				  T1 TestPick
 
@@ -323,7 +323,7 @@ func TestConfirmUnderLoad(t *testing.T) {
 			clean()
 			r := killmatrix.Runner{Workers: 1, BaselineRuns: 1, TimeoutPad: 500 * time.Millisecond, Schemata: true, Select: failFast, FailFast: failFast, Confirm: true}
 			m := run(t, r, "testdata", "./load")
-			xtesting.Prints(t, m, `
+			assert.Prints(t, m, `
 				fixture/load
 				  T1 TestPick
 
@@ -347,7 +347,7 @@ func TestFailFastBatches(t *testing.T) {
 	t.Parallel()
 	full := killmatrix.Runner{Workers: min(4, runtime.NumCPU()), BaselineRuns: 1, TimeoutPad: 500 * time.Millisecond, Schemata: true}
 	ref := run(t, full, "testdata", "./batch")
-	xtesting.Prints(t, ref, batchMatrix)
+	assert.Prints(t, ref, batchMatrix)
 	want := ref.Verdicts()
 	hangs := map[int]bool{}
 	for _, res := range ref.Results {
@@ -411,7 +411,7 @@ func TestBatchLimit(t *testing.T) {
 	t.Parallel()
 	r := killmatrix.Runner{Workers: 2, BaselineRuns: 1, TimeoutPad: time.Millisecond, Schemata: true, Select: true, FailFast: true}
 	m := run(t, r, "testdata", "./slowbatch")
-	xtesting.EqualText(t, formatVerdicts(m), `
+	assert.EqualText(t, formatVerdicts(m), `
 		M1 survived
 		M2 killed
 		M3 killed
@@ -423,7 +423,7 @@ func TestConfirmStall(t *testing.T) {
 	t.Parallel()
 	r := killmatrix.Runner{Workers: 2, BaselineRuns: 1, TimeoutPad: 50 * time.Millisecond, Schemata: true, Select: true, FailFast: true, Confirm: true}
 	m := run(t, r, "testdata", "./stall")
-	xtesting.EqualText(t, formatVerdicts(m), `
+	assert.EqualText(t, formatVerdicts(m), `
 		M1 survived
 		M2 killed
 		M3 killed
@@ -442,7 +442,7 @@ func TestInfect(t *testing.T) {
 	// Which test runs first decides whether batch's M15 reads as killed
 	// or as a timeout (TestFailFastBatches); neither is a gap.
 	detected := func(m *killmatrix.Matrix) string { return strings.ReplaceAll(formatVerdicts(m), " timeout", " killed") }
-	xtesting.EqualText(t, detected(got), detected(want))
+	assert.EqualText(t, detected(got), detected(want))
 	ran := func(m *killmatrix.Matrix, id int) (n int) {
 		for _, res := range m.Results {
 			if (id == 0 || res.MutantID == id) && res.MS > 0 {
@@ -480,7 +480,7 @@ func TestSchemataSideEffects(t *testing.T) {
 	schema := own
 	schema.Schemata, schema.Select, schema.Infect, schema.FailFast = true, true, true, true
 	want := formatVerdicts(run(t, own, "testdata", "./sideeffect"))
-	xtesting.EqualText(t, formatVerdicts(run(t, schema, "testdata", "./sideeffect")), want)
+	assert.EqualText(t, formatVerdicts(run(t, schema, "testdata", "./sideeffect")), want)
 	if !strings.Contains(want, "killed") {
 		t.Errorf("no mutant killed by its own build:\n%s", want)
 	}

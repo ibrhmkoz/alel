@@ -8,7 +8,7 @@ import (
 	"testing"
 
 	"github.com/ibrhmkoz/allele/internal/killmatrix"
-	"github.com/ibrhmkoz/allele/pkg/xtesting"
+	"github.com/ibrhmkoz/allele/pkg/assert"
 )
 
 // TestInfections checks reach and infection counts from the old suite on
@@ -25,7 +25,7 @@ func TestInfections(t *testing.T) {
 		lines = append(lines, fmt.Sprintf("%s reached %d infected %d", k, c[0], c[1]))
 	}
 	slices.Sort(lines)
-	xtesting.EqualText(t, strings.Join(lines, "\n")+"\n", `
+	assert.EqualText(t, strings.Join(lines, "\n")+"\n", `
 		sign.go:3:38 ROR "x > 0"→"x != 0" reached 2 infected 0
 		sign.go:3:38 ROR "x > 0"→"x < 0" reached 2 infected 1
 		sign.go:3:38 ROR "x > 0"→"x <= 0" reached 2 infected 2
@@ -68,7 +68,7 @@ func TestOldSuite(t *testing.T) {
 		run, skip := oldSuite(top, revealing)
 		fmt.Fprintf(&b, "%s run %v skip %q\n", top, run, skip)
 	}
-	xtesting.EqualText(t, b.String(), `
+	assert.EqualText(t, b.String(), `
 		TestNew run false skip ""
 		TestA run true skip "^TestA$/^x_y$|^z$"
 		TestB run true skip "^TestB$/^deep$"
@@ -81,5 +81,5 @@ func TestCountOf(t *testing.T) {
 	counts := map[string][2]int{mutantKey("p.go", 3, 5, "ROR", "a > b", "a >= b"): {4, 1}}
 	other := mu
 	other.Mutated = "a < b"
-	xtesting.EqualText(t, fmt.Sprint(countOf(counts, mu), countOf(counts, other)), "[4 1] [-1 -1]")
+	assert.EqualText(t, fmt.Sprint(countOf(counts, mu), countOf(counts, other)), "[4 1] [-1 -1]")
 }

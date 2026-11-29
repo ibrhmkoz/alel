@@ -18,7 +18,7 @@ import (
 	"golang.org/x/tools/go/packages"
 
 	"github.com/ibrhmkoz/allele/internal/mutant"
-	"github.com/ibrhmkoz/allele/pkg/xtesting"
+	"github.com/ibrhmkoz/allele/pkg/assert"
 )
 
 func sequential(n int) []int {
@@ -52,7 +52,7 @@ func Discount(price int, vip bool) int {
 	out, embedded := mutant.Embed(fset, f, []byte(src), info, sequential(len(ms)))
 	// Ids index the alternatives by operator: [6]int{<, <=, >, >=, ==, !=}
 	// and [5]int{+, -, *, /, %}; 0 marks the original.
-	xtesting.EqualText(t, string(out), `
+	assert.EqualText(t, string(out), `
 		package p
 
 		func Discount(price int, vip bool) int { if _mutOff(1, 12) {
@@ -161,20 +161,20 @@ func half(n float64) float64 { return n / 2 }
 			}
 			ms := mutant.Find(fset, f, []byte(tt.src), info)
 			out, _ := mutant.Embed(fset, f, []byte(tt.src), info, sequential(len(ms)))
-			xtesting.EqualText(t, string(out), tt.want)
+			assert.EqualText(t, string(out), tt.want)
 		})
 	}
 }
 
 func TestWithGo121(t *testing.T) {
-	xtesting.EqualText(t, string(mutant.WithGo121([]byte("// Package p does things.\npackage p\n"), "/src/p/p.go")), `
+	assert.EqualText(t, string(mutant.WithGo121([]byte("// Package p does things.\npackage p\n"), "/src/p/p.go")), `
 		//go:build go1.21
 
 		//line /src/p/p.go:1
 		// Package p does things.
 		package p
 	`)
-	xtesting.EqualText(t, string(mutant.WithGo121([]byte("//go:build linux\n\npackage p\n"), "/src/p/p.go")), `
+	assert.EqualText(t, string(mutant.WithGo121([]byte("//go:build linux\n\npackage p\n"), "/src/p/p.go")), `
 		//go:build (linux) && go1.21
 
 		package p
@@ -346,7 +346,7 @@ func main() {
 		}
 		fmt.Fprintf(&b, "%d %s → %s: %s\n", m.Pos.Line, m.Original, cmp.Or(m.Mutated, "(deleted)"), state)
 	}
-	xtesting.EqualText(t, b.String(), `
+	assert.EqualText(t, b.String(), `
 		9 a < b → a <= b: infected
 		9 a < b → a > b: reached, not infected
 		9 a < b → a >= b: infected
@@ -456,7 +456,7 @@ func g() bool { return true }
 			fmt.Fprintf(&b, "%v %s\n", pure, cond)
 		}
 	}
-	xtesting.EqualText(t, b.String(), `
+	assert.EqualText(t, b.String(), `
 		true _mutOrd(int64(x), 0, _mutGTR, [6]int{8, 9, 0, 10, 11, 12})
 		true _mutOrd(len(xs), 0, _mutGTR, [6]int{15, 16, 0, 17, 18, 19})
 		true _mutOrd(cap(xs), 0, _mutGTR, [6]int{22, 23, 0, 24, 25, 26})
@@ -540,7 +540,7 @@ func main() {
 			cloned = append(cloned, fmt.Sprintf("%s %v", name, strings.Contains(line, "_mutOff(")))
 		}
 	}
-	xtesting.EqualText(t, strings.Join(cloned, "\n"), `
+	assert.EqualText(t, strings.Join(cloned, "\n"), `
 		at true
 		loop false
 		parse false
@@ -581,7 +581,7 @@ func main() {
 	// at(xs, -1) panics in the original copy, i <= len(xs) in the mutated
 	// one: both at line 11.
 	got := strings.Fields(panics(boundary, "1"))[0] + " " + strings.Fields(panics(0, "-1"))[0]
-	xtesting.EqualText(t, got, "main.go:11 main.go:11")
+	assert.EqualText(t, got, "main.go:11 main.go:11")
 
 	// tick's body is one site: deleting calls++ must take effect.
 	run := func(mutantID int) string {
@@ -599,7 +599,7 @@ func main() {
 			deleted = k + 1
 		}
 	}
-	xtesting.EqualText(t, run(0)+run(deleted), `
+	assert.EqualText(t, run(0)+run(deleted), `
 		1 1
 		11 <nil>
 		67 1
@@ -764,5 +764,5 @@ func main() {
 		}
 	}
 	slices.Sort(infected)
-	xtesting.EqualText(t, fmt.Sprint(infected), "[1 2 3 4 6 7 12]")
+	assert.EqualText(t, fmt.Sprint(infected), "[1 2 3 4 6 7 12]")
 }

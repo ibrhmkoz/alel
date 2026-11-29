@@ -1,7 +1,7 @@
 import marimo
 
 __generated_with = "0.25.2"
-app = marimo.App(width="medium", app_title="mutant measurements")
+app = marimo.App(width="medium", app_title="allele measurements")
 
 
 @app.cell
@@ -125,7 +125,7 @@ def _(duckdb, mo):
 @app.cell
 def _(mo, totals):
     mo.md(rf"""
-    # mutant measurements
+    # allele measurements
 
     - **Setup:** M1 Pro 16 GiB (AC power), Go 1.27.3, `killmatrix -j 8` (8 mutants in parallel; §6 compares `-j 1`). Measured 2026-11-23: two full runs (`data/`, `data-rerun/`), schemata (`data-schemata/`, §8), schemata + selection (`data-select/`, §9), and `-j 1` on two repos (`data-j1/`).
     - **Corpus:** 6 pinned repos (`corpus.sh`): glob, go-humanize, go-version, semver, shlex, uuid. {totals.mutants:,} mutants ({totals.compiled:,} compile, {totals.repaired} repaired), {totals.leaves} leaf tests ({totals.excluded} flaky/failing), {totals.results:,} results.
@@ -141,27 +141,42 @@ def _(mo, totals):
 
 
 @app.cell
-def _(alt, dumbbell, mo, span, summary, title):
+def _(alt, mo, pd, span, summary, title):
     _d = summary.sort_values("killable", ascending=False).copy()
-    _d["label"] = _d.apply(lambda r: f"{r.killable} → {r.dominators} ({r.dominators / r.killable:.0%})", axis=1)
-    _chart = dumbbell(
-        _d,
-        y="repo",
-        x0="killable",
-        x1="dominators",
-        names=("killable", "dominators"),
-        colors=("#94a3b8", "#2563eb"),
-        x_title="mutants (log scale)",
-        x_scale=alt.Scale(type="log", domain=[1, 2000], nice=False),
-        sort=_d.repo.tolist(),
-        label="label",
-        tooltip=["repo", "_series", alt.Tooltip("_val:Q", format=".0f"), "mutants", "compiled", "tests", alt.Tooltip("raw_score:Q", format=".2f")],
-    ).properties(
+    _d["dom_share"] = _d.dominators / _d.killable
+    _d["redundant"] = _d.killable - _d.dominators
+    _d["label"] = _d.apply(lambda r: f"{r.dom_share:.0%} ({r.dominators} / {r.killable})", axis=1)
+    _order = _d.repo.tolist()
+    _seg = pd.concat([
+        _d.assign(part="dominators (unique)", x0=0.0, x1=_d.dom_share, count=_d.dominators, share=_d.dom_share),
+        _d.assign(part="redundant", x0=_d.dom_share, x1=1.0, count=_d.redundant, share=1.0 - _d.dom_share),
+    ])
+    _bars = (
+        alt.Chart(_seg)
+        .mark_bar(cornerRadiusEnd=0)
+        .encode(
+            x=alt.X("x0:Q", title="share of killable mutants", axis=alt.Axis(format="%"), scale=alt.Scale(domain=[0, 1])),
+            x2="x1:Q",
+            y=alt.Y("repo:N", sort=_order, title=None),
+            color=alt.Color("part:N", scale=alt.Scale(domain=["dominators (unique)", "redundant"], range=["#2563eb", "#e2e8f0"]), title=None),
+            tooltip=["repo", "part", alt.Tooltip("count:Q", format=".0f"), alt.Tooltip("share:Q", format=".0%"), "killable", alt.Tooltip("raw_score:Q", format=".2f")],
+        )
+    )
+    _lbls = (
+        alt.Chart(_d)
+        .mark_text(align="left", dx=8, fontSize=11, color="#374151")
+        .encode(
+            x=alt.value(540),
+            y=alt.Y("repo:N", sort=_order),
+            text="label:N",
+        )
+    )
+    _chart = (_bars + _lbls).properties(
         width=540,
-        height=230,
+        height=210,
         title=title(
-            f"{span(summary.killable)} killable mutants reduce to {span(summary.dominators)} dominators",
-            f"Killing the dominators kills all killable mutants. Log scale (dots, not bars, avoid log-length distortion). Raw scores: {span(summary.raw_score, '{:.2f}')}.",
+            f"{span((1 - _d.dom_share) * 100)}% of killable mutants are redundant",
+            f"Killing the {span(summary.dominators)} dominators kills all {span(summary.killable)} killable mutants. Raw scores: {span(summary.raw_score, '{:.2f}')}.",
         ),
     )
     mo.vstack(
@@ -178,7 +193,7 @@ def _(alt, dumbbell, mo, span, summary, title):
 
 
 @app.cell
-def _(REPO, alt, mo, pd, strategies, summary, title):
+def _(alt, mo, strategies, summary, title):
     _p = strategies[~strategies.control].merge(
         strategies[strategies.control][["repo", "strategy", "seed", "score"]].rename(columns={"score": "score_random"}),
         on=["repo", "strategy", "seed"],
@@ -195,31 +210,32 @@ def _(REPO, alt, mo, pd, strategies, summary, title):
     )
     _doms = dict(zip(summary.repo, summary.dominators))
     _d["dominators"] = _d.repo.map(_doms)
+    _d["repo_lbl"] = _d.apply(lambda r: f"{r.repo} ({r.dominators})", axis=1)
+    _d["txt"] = _d.delta.map(lambda v: f"{v:+.2f}")
+    _d["sig"] = (_d.lo > 0) | (_d.hi < 0)
     _order = _d.groupby("strategy").delta.mean().sort_values(ascending=False).index.tolist()
+    _repo_order = [f"{r.repo} ({r.dominators})" for r in summary.sort_values("dominators", ascending=False).itertuples()]
+    _x = alt.X("repo_lbl:N", sort=_repo_order, title=None, axis=alt.Axis(orient="top", labelAngle=0, labelPadding=8, domain=False, ticks=False))
     _y = alt.Y("strategy:N", sort=_order, title=None)
-    _off = alt.YOffset("repo:N")
-    _color = alt.Color(
-        "repo:N",
-        scale=REPO,
-        title=None,
-        legend=alt.Legend(orient="top", labelExpr="datum.label + ' (' + " + str(_doms).replace("'", '"') + "[datum.label] + ')'"),
-    )
-    _rules = alt.Chart(_d).mark_rule(strokeWidth=2).encode(x=alt.X("lo:Q", title="dominator score minus that of as many random mutants (95% of 30 seeds)", scale=alt.Scale(domain=[-0.45, 0.25])), x2="hi:Q", y=_y, yOffset=_off, color=_color)
-    _pts = (
+    _cells = (
         alt.Chart(_d)
-        .mark_point(filled=True, size=40)
+        .mark_rect(stroke="white", strokeWidth=2, cornerRadius=3)
         .encode(
-            x="delta:Q",
+            x=_x,
             y=_y,
-            yOffset=_off,
-            color=_color,
+            color=alt.Color(
+                "delta:Q",
+                title="Δ dominator score vs random",
+                scale=alt.Scale(scheme="redblue", domain=[-0.25, 0.25], domainMid=0, clamp=True),
+                legend=alt.Legend(orient="bottom", format="+.2f", gradientLength=220, titleAnchor="middle"),
+            ),
             tooltip=[
                 "repo",
                 "dominators",
                 "strategy",
-                alt.Tooltip("delta:Q", format="+.3f"),
-                alt.Tooltip("lo:Q", format="+.3f"),
-                alt.Tooltip("hi:Q", format="+.3f"),
+                alt.Tooltip("delta:Q", format="+.3f", title="Δ vs random"),
+                alt.Tooltip("lo:Q", format="+.3f", title="95% lo"),
+                alt.Tooltip("hi:Q", format="+.3f", title="95% hi"),
                 alt.Tooltip("score:Q", format=".2f"),
                 alt.Tooltip("score_random:Q", format=".2f", title="random mutants"),
                 alt.Tooltip("cost:Q", format=".0%", title="share of cost"),
@@ -227,19 +243,27 @@ def _(REPO, alt, mo, pd, strategies, summary, title):
             ],
         )
     )
-    _shade = alt.Chart(pd.DataFrame({"x0": [0], "x1": [0.25]})).mark_rect(color="#eff6ff", opacity=0.7).encode(x="x0:Q", x2="x1:Q")
-    _zero = alt.Chart(pd.DataFrame({"x": [0]})).mark_rule(color="#64748b", strokeDash=[3, 3]).encode(x="x:Q")
-    _cue = alt.Chart(pd.DataFrame({"x": [0.01], "t": ["beats random →"]})).mark_text(align="left", y=-8, fontSize=10, color="#2563eb").encode(x="x:Q", text="t:N")
+    _text = (
+        alt.Chart(_d)
+        .mark_text(fontSize=11, fontWeight=600)
+        .encode(
+            x=_x,
+            y=_y,
+            text="txt:N",
+            color=alt.condition("abs(datum.delta) >= 0.14", alt.value("white"), alt.value("#111827")),
+            opacity=alt.condition("datum.sig", alt.value(1.0), alt.value(0.45)),
+        )
+    )
     _opl = _d[_d.strategy == "one per line"]
     _cor = _d[_d.strategy == "COR only"]
     _opl_wins = int((_opl.lo > 0).sum())
     _cor_wins = int((_cor.lo > 0).sum())
-    _chart = (_shade + _zero + _cue + _rules + _pts).properties(
+    _chart = (_cells + _text).properties(
         width=560,
-        height=600,
+        height=390,
         title=title(
             f"One per line beats random in {_opl_wins}/6 repos; COR alone in {_cor_wins}/6",
-            "Dot: 30-seed mean; bar: 95% range. Shaded right beats random. Legend shows dominator count.",
+            "Blue beats random, red loses (30-seed mean Δ dominator score). Faded: 95% range crosses 0 (tie). Hover for range.",
         ),
     )
     _ties = ", ".join(f"{r.repo} ({r.dominators} dominators, {r.lo:+.3f} to {r.hi:+.3f})" for r in _opl[_opl.lo <= 0].itertuples())
@@ -260,32 +284,43 @@ def _(REPO, alt, mo, pd, strategies, summary, title):
 
 
 @app.cell
-def _(alt, mo, strategies, title):
+def _(alt, mo, pd, strategies, title):
     _r = strategies[~strategies.control & (strategies.mutants > 0)].groupby(["repo", "strategy"], as_index=False)[["score", "cost"]].mean()
     _s = _r.groupby("strategy", as_index=False).agg(score=("score", "mean"), lo=("score", "min"), hi=("score", "max"), cost=("cost", "mean"))
     # Dropping one operator, the repaired or the equivalent mutants keeps 78-99% of the cost; section 2 shows them.
-    _s = _s[~_s.strategy.str.startswith("all but") | (_s.strategy == "all but ROR")]
+    _s = _s[~_s.strategy.str.startswith("all but") | (_s.strategy == "all but ROR")].copy()
     _s["picked"] = _s.strategy.isin(["one per line", "COR only"])
-    _base = alt.Chart(_s).encode(x=alt.X("cost:Q", title="mean share of the full run's build and test time", axis=alt.Axis(format="%"), scale=alt.Scale(domain=[0, 1])))
-    _color = alt.condition("datum.picked", alt.value("#2563eb"), alt.value("#94a3b8"))
-    _range = _base.mark_rule(strokeWidth=2, opacity=0.45).encode(y=alt.Y("lo:Q", title="dominator score", scale=alt.Scale(domain=[0, 1])), y2="hi:Q", color=_color)
-    _pts = _base.mark_point(filled=True, size=85, opacity=1).encode(
+    _s["lbl"] = _s.apply(lambda r: f"{r.strategy} ({r.cost:.0%}, {r.score:.2f})", axis=1)
+    _x_enc = alt.X("cost:Q", title="mean share of the full run's build and test time", axis=alt.Axis(format="%"), scale=alt.Scale(domain=[0, 1.02]))
+    _base = alt.Chart(_s).encode(x=_x_enc)
+    _color = alt.condition("datum.picked", alt.value("#2563eb"), alt.value("#64748b"))
+    _range = _base.mark_rule(strokeWidth=1.5, opacity=0.25).encode(y=alt.Y("lo:Q", title="dominator score", scale=alt.Scale(domain=[0, 1.02])), y2="hi:Q", color=_color)
+    _pts = _base.mark_point(filled=True, size=110, opacity=1).encode(
         y="score:Q",
         color=_color,
         tooltip=["strategy", alt.Tooltip("cost:Q", format=".0%"), alt.Tooltip("score:Q", format=".2f"), alt.Tooltip("lo:Q", format=".2f"), alt.Tooltip("hi:Q", format=".2f")],
     )
-    _labels = _base.mark_text(align="left", dx=8, dy=-6, fontSize=11).encode(
+    _lbl_left = alt.Chart(_s[_s.strategy != "all"]).mark_text(align="left", dx=9, dy=-5, fontSize=11).encode(
+        x=_x_enc,
         y="score:Q",
-        text="strategy:N",
+        text="lbl:N",
         color=_color,
     )
+    _lbl_all = alt.Chart(_s[_s.strategy == "all"]).mark_text(align="right", dx=-9, dy=4, fontSize=11, color="#64748b").encode(
+        x=_x_enc,
+        y="score:Q",
+        text="lbl:N",
+    )
+    _cue = alt.Chart(pd.DataFrame({"x": [0.02], "y": [0.97], "t": ["↖ faster & better"]})).mark_text(
+        align="left", fontSize=11, fontWeight=600, color="#2563eb", opacity=0.8
+    ).encode(x="x:Q", y="y:Q", text="t:N")
     _opl = _s[_s.strategy == "one per line"].iloc[0]
-    _chart = (_range + _pts + _labels).properties(
+    _chart = (_range + _pts + _lbl_left + _lbl_all + _cue).properties(
         width=560,
         height=340,
         title=title(
             f"One per line keeps {_opl.score:.2f} of the score at {_opl.cost:.0%} of the cost",
-            "Dot: 6-repo mean; bar: min–max. Blue beats random (§2). Cost includes 8-way build contention.",
+            "Dot: 6-repo mean; faint bar: min–max. Blue beats random (§2). Cost includes 8-way build contention.",
         ),
     )
     mo.vstack([mo.md("## 3. What does each strategy cost?"), _chart])

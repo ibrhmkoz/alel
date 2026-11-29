@@ -5,7 +5,6 @@ description = "Measurement notebook and scripts for allele"
 requires-python = ">=3.11"
 dependencies = [
     "altair>=6.0",
-    "duckdb>=1.0",
+    "duckdb>=2.0",
     "marimo>=0.25",
-    "pandas>=2.0",
 ]

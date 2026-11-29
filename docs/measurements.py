@@ -9,7 +9,6 @@ def _():
     import altair as alt
     import duckdb
     import marimo as mo
-    import pandas as pd
 
     @alt.theme.register("allele", enable=True)
     def _allele_theme():
@@ -54,55 +53,60 @@ def _():
             }
         }
 
+    def rows(rel):
+        cols = rel.columns
+        return [dict(zip(cols, r)) for r in rel.fetchall()]
+
+    def one(rel):
+        return rows(rel)[0]
+
+    def data(items):
+        return alt.Data(values=items)
+
     def title(text, subtitle=""):
         return alt.TitleParams(text, subtitle=subtitle)
 
     def span(values, fmt="{:.0f}"):
         # "a–b" over values, or one value when they agree.
-        lo, hi = fmt.format(min(values)), fmt.format(max(values))
+        vals = list(values)
+        lo, hi = fmt.format(min(vals)), fmt.format(max(vals))
         return lo if lo == hi else f"{lo}–{hi}"
 
-    def dumbbell(df, y, x0, x1, names, colors=("#94a3b8", "#2563eb"), x_title="", x_fmt=None, x_scale=None, sort=None, label=None, tooltip=None):
-        _d = df.copy()
-        _d["_hi"] = _d[[x0, x1]].max(axis=1)
+    def dumbbell(items, y, x0, x1, names, colors=("#94a3b8", "#2563eb"), x_title="", x_fmt=None, x_scale=None, sort=None, label=None, tooltip=None):
+        _d = [{**r, "_hi": max(r[x0], r[x1])} for r in items]
         _axis = alt.Axis(format=x_fmt) if x_fmt else alt.Axis()
         _x_kw = {"title": x_title, "axis": _axis}
         if x_scale is not None:
             _x_kw["scale"] = x_scale
         _y_enc = alt.Y(f"{y}:N", title=None, sort=sort)
-        _link = alt.Chart(_d).mark_rule(strokeWidth=2.5, color="#cbd5e1").encode(
+        _link = alt.Chart(data(_d)).mark_rule(strokeWidth=2.5, color="#cbd5e1").encode(
             x=alt.X(f"{x0}:Q", **_x_kw), x2=f"{x1}:Q", y=_y_enc
         )
-        _long = pd.concat([
-            _d.assign(_series=names[0], _val=_d[x0]),
-            _d.assign(_series=names[1], _val=_d[x1]),
-        ])
-        _pts = alt.Chart(_long).mark_point(filled=True, size=95, opacity=1).encode(
+        _long = [
+            {**r, "_series": names[0], "_val": r[x0]} for r in _d
+        ] + [
+            {**r, "_series": names[1], "_val": r[x1]} for r in _d
+        ]
+        _pts = alt.Chart(data(_long)).mark_point(filled=True, size=95, opacity=1).encode(
             x=alt.X("_val:Q", **_x_kw),
             y=_y_enc,
             color=alt.Color("_series:N", scale=alt.Scale(domain=list(names), range=list(colors)), title=None),
-            tooltip=tooltip or [y, "_series", alt.Tooltip("_val:Q", format=x_fmt or ".2f")],
+            tooltip=tooltip or [f"{y}:N", "_series:N", alt.Tooltip("_val:Q", format=x_fmt or ".2f")],
         )
         _layers = _link + _pts
         if label:
-            _txt = alt.Chart(_d).mark_text(align="left", dx=8, fontSize=11, color="#374151").encode(
+            _txt = alt.Chart(data(_d)).mark_text(align="left", dx=8, fontSize=11, color="#374151").encode(
                 x=alt.X("_hi:Q", **_x_kw), y=_y_enc, text=f"{label}:N"
             )
             _layers = _layers + _txt
         return _layers
 
-    REPOS = ["glob", "go-humanize", "go-version", "semver", "shlex", "uuid"]
-    # Each repository keeps one hue in every chart. Gray marks the reference a chart compares against.
-    REPO = alt.Scale(domain=REPOS, range=["#2563eb", "#ea580c", "#16a34a", "#9333ea", "#92400e", "#dc2626"])
-    PART = alt.Scale(domain=["killable", "dominators"], range=["#94a3b8", "#2563eb"])
     PHASE = alt.Scale(domain=["build", "test runs"], range=["#0d9488", "#94a3b8"])
-    FATE = alt.Scale(domain=["measured", "expected if independent"], range=["#2563eb", "#94a3b8"])
-    RUN = alt.Scale(domain=["before repair", "after repair"], range=["#94a3b8", "#2563eb"])
-    return FATE, PART, PHASE, REPO, RUN, alt, duckdb, dumbbell, mo, pd, span, title
+    return PHASE, alt, data, duckdb, dumbbell, mo, one, rows, span, title
 
 
 @app.cell
-def _(duckdb, mo):
+def _(duckdb, mo, one):
     _dir = mo.notebook_dir()
     db = duckdb.connect()
     for _name, _sub in [("", "data"), ("rerun_", "data-rerun"), ("j1_", "data-j1"), ("sch_", "data-schemata"), ("sel_", "data-select"), ("ext_", "data-extreme"), ("ver_", "data-verdicts")]:
@@ -111,15 +115,15 @@ def _(duckdb, mo):
                 f"create view {_name}{_t} as select split_part(parse_path(filename)[-2], '/', 1) repo, * exclude (filename) "
                 f"from read_json_auto('{_dir}/{_sub}/*/{_t}.ndjson.gz', filename=true)"
             )
-    summary = db.sql(f"select * from '{_dir}/data/summary.ndjson' order by repo").df()
-    strategies = db.sql(f"select * from '{_dir}/data/strategies.ndjson'").df()
-    totals = db.sql("""
+    _ = db.sql(f"create view summary as select * from read_json_auto('{_dir}/data/summary.ndjson')")
+    _ = db.sql(f"create view strategies as select * from read_json_auto('{_dir}/data/strategies.ndjson')")
+    totals = one(db.sql("""
         select (select count(*) from mutants) mutants, (select count(*) from mutants where compiled) compiled,
             (select count(*) from mutants where repaired) repaired, (select count(*) from tests) leaves,
             (select count(*) from tests where state <> 'ok') excluded, (select count(*) from results) results,
             (select count(*) from results where status = 'timeout') timeouts
-    """).df().iloc[0]
-    return db, strategies, summary, totals
+    """))
+    return db, totals
 
 
 @app.cell
@@ -128,8 +132,8 @@ def _(mo, totals):
     # allele measurements
 
     - **Setup:** M1 Pro 16 GiB (AC power), Go 1.27.3, `killmatrix -j 8` (8 mutants in parallel; §6 compares `-j 1`). Measured 2026-11-23: two full runs (`data/`, `data-rerun/`), schemata (`data-schemata/`, §8), schemata + selection (`data-select/`, §9), and `-j 1` on two repos (`data-j1/`).
-    - **Corpus:** 6 pinned repos (`corpus.sh`): glob, go-humanize, go-version, semver, shlex, uuid. {totals.mutants:,} mutants ({totals.compiled:,} compile, {totals.repaired} repaired), {totals.leaves} leaf tests ({totals.excluded} flaky/failing), {totals.results:,} results.
-    - **Kill matrix:** Each mutant builds alone (`go test -c -vet=off -overlay`) and runs each top-level test alone. Columns are leaf subtests (`-test.v=test2json`). Timeout = 3× baseline + 1 s ({totals.timeouts:,} timeouts, not counted as kills). Build errors are excluded from scores.
+    - **Corpus:** 6 pinned repos (`corpus.sh`): glob, go-humanize, go-version, semver, shlex, uuid. {totals['mutants']:,} mutants ({totals['compiled']:,} compile, {totals['repaired']} repaired), {totals['leaves']} leaf tests ({totals['excluded']} flaky/failing), {totals['results']:,} results.
+    - **Kill matrix:** Baseline runs compile one binary per mutant (`go test -c -vet=off -overlay`, without schemata) and invoke each top-level test separately. Columns are leaf subtests (`-test.v=test2json`). Timeout = 3× baseline + 1 s ({totals['timeouts']:,} timeouts, not counted as kills). Build errors are excluded from scores.
     - **Score:** Share of dominator mutants killed (Kurtz et al., FSE 2016). Strategies are simulated on the matrix: add random tests until every kept mutant dies, then score on all mutants. Each strategy is paired with a random control of equal size (200 test sets × 30 seeds).
     - **Terms:**
       - **Schemata:** All mutants of a package compiled into one test binary, toggled at runtime via env var (Untch et al., ISSTA 1993).
@@ -141,29 +145,35 @@ def _(mo, totals):
 
 
 @app.cell
-def _(alt, mo, pd, span, summary, title):
-    _d = summary.sort_values("killable", ascending=False).copy()
-    _d["dom_share"] = _d.dominators / _d.killable
-    _d["redundant"] = _d.killable - _d.dominators
-    _d["label"] = _d.apply(lambda r: f"{r.dom_share:.0%} ({r.dominators} / {r.killable})", axis=1)
-    _order = _d.repo.tolist()
-    _seg = pd.concat([
-        _d.assign(part="dominators (unique)", x0=0.0, x1=_d.dom_share, count=_d.dominators, share=_d.dom_share),
-        _d.assign(part="redundant", x0=_d.dom_share, x1=1.0, count=_d.redundant, share=1.0 - _d.dom_share),
-    ])
+def _(alt, data, db, mo, rows, span, title):
+    _d = rows(db.sql("""
+        select repo, killable, dominators, raw_score,
+            dominators / killable::double dom_share,
+            killable - dominators redundant,
+            printf('%.0f%% (%d / %d)', 100.0 * dominators / killable, dominators, killable) label
+        from summary order by killable desc
+    """))
+    _order = [r["repo"] for r in _d]
+    _seg = [
+        {**r, "part": "dominators (unique)", "x0": 0.0, "x1": r["dom_share"], "count": r["dominators"], "share": r["dom_share"]}
+        for r in _d
+    ] + [
+        {**r, "part": "redundant", "x0": r["dom_share"], "x1": 1.0, "count": r["redundant"], "share": 1.0 - r["dom_share"]}
+        for r in _d
+    ]
     _bars = (
-        alt.Chart(_seg)
+        alt.Chart(data(_seg))
         .mark_bar(cornerRadiusEnd=0)
         .encode(
             x=alt.X("x0:Q", title="share of killable mutants", axis=alt.Axis(format="%"), scale=alt.Scale(domain=[0, 1])),
             x2="x1:Q",
             y=alt.Y("repo:N", sort=_order, title=None),
             color=alt.Color("part:N", scale=alt.Scale(domain=["dominators (unique)", "redundant"], range=["#2563eb", "#e2e8f0"]), title=None),
-            tooltip=["repo", "part", alt.Tooltip("count:Q", format=".0f"), alt.Tooltip("share:Q", format=".0%"), "killable", alt.Tooltip("raw_score:Q", format=".2f")],
+            tooltip=["repo:N", "part:N", alt.Tooltip("count:Q", format=".0f"), alt.Tooltip("share:Q", format=".0%"), "killable:Q", alt.Tooltip("raw_score:Q", format=".2f")],
         )
     )
     _lbls = (
-        alt.Chart(_d)
+        alt.Chart(data(_d))
         .mark_text(align="left", dx=8, fontSize=11, color="#374151")
         .encode(
             x=alt.value(540),
@@ -175,8 +185,8 @@ def _(alt, mo, pd, span, summary, title):
         width=540,
         height=210,
         title=title(
-            f"{span((1 - _d.dom_share) * 100)}% of killable mutants are redundant",
-            f"Killing the {span(summary.dominators)} dominators kills all {span(summary.killable)} killable mutants. Raw scores: {span(summary.raw_score, '{:.2f}')}.",
+            f"{span((1 - r['dom_share']) * 100 for r in _d)}% of killable mutants are redundant",
+            f"Killing the {span(r['dominators'] for r in _d)} dominators kills all {span(r['killable'] for r in _d)} killable mutants. Raw scores: {span((r['raw_score'] for r in _d), '{:.2f}')}.",
         ),
     )
     mo.vstack(
@@ -193,32 +203,43 @@ def _(alt, mo, pd, span, summary, title):
 
 
 @app.cell
-def _(alt, mo, strategies, summary, title):
-    _p = strategies[~strategies.control].merge(
-        strategies[strategies.control][["repo", "strategy", "seed", "score"]].rename(columns={"score": "score_random"}),
-        on=["repo", "strategy", "seed"],
-    )
-    _p["delta"] = _p.score - _p.score_random
-    _d = _p.groupby(["repo", "strategy"], as_index=False).agg(
-        delta=("delta", "mean"),
-        lo=("delta", lambda x: x.quantile(0.025)),
-        hi=("delta", lambda x: x.quantile(0.975)),
-        score=("score", "mean"),
-        score_random=("score_random", "mean"),
-        cost=("cost", "mean"),
-        mutants=("mutants", "mean"),
-    )
-    _doms = dict(zip(summary.repo, summary.dominators))
-    _d["dominators"] = _d.repo.map(_doms)
-    _d["repo_lbl"] = _d.apply(lambda r: f"{r.repo} ({r.dominators})", axis=1)
-    _d["txt"] = _d.delta.map(lambda v: f"{v:+.2f}")
-    _d["sig"] = (_d.lo > 0) | (_d.hi < 0)
-    _order = _d.groupby("strategy").delta.mean().sort_values(ascending=False).index.tolist()
-    _repo_order = [f"{r.repo} ({r.dominators})" for r in summary.sort_values("dominators", ascending=False).itertuples()]
+def _(alt, data, db, mo, rows, title):
+    _d = rows(db.sql("""
+        with paired as (
+            select a.repo, a.strategy, a.seed, a.score, b.score score_random,
+                a.score - b.score delta, a.cost, a.mutants
+            from strategies a
+            join strategies b using (repo, strategy, seed)
+            where not a.control and b.control
+        ),
+        agg as (
+            select p.repo, s.dominators, p.strategy,
+                avg(p.delta) delta,
+                quantile_cont(p.delta, 0.025) lo,
+                quantile_cont(p.delta, 0.975) hi,
+                avg(p.score) score,
+                avg(p.score_random) score_random,
+                avg(p.cost) cost,
+                avg(p.mutants) mutants
+            from paired p join summary s using (repo)
+            group by all
+        )
+        select *,
+            printf('%s (%d)', repo, dominators) repo_lbl,
+            printf('%+.2f', delta) txt,
+            (lo > 0 or hi < 0) sig
+        from agg
+    """))
+    _order = [r["strategy"] for r in rows(db.sql("""
+        select a.strategy from strategies a join strategies b using (repo, strategy, seed)
+        where not a.control and b.control
+        group by a.strategy order by avg(a.score - b.score) desc
+    """))]
+    _repo_order = [r["lbl"] for r in rows(db.sql("select printf('%s (%d)', repo, dominators) lbl from summary order by dominators desc"))]
     _x = alt.X("repo_lbl:N", sort=_repo_order, title=None, axis=alt.Axis(orient="top", labelAngle=0, labelPadding=8, domain=False, ticks=False))
     _y = alt.Y("strategy:N", sort=_order, title=None)
     _cells = (
-        alt.Chart(_d)
+        alt.Chart(data(_d))
         .mark_rect(stroke="white", strokeWidth=2, cornerRadius=3)
         .encode(
             x=_x,
@@ -230,9 +251,9 @@ def _(alt, mo, strategies, summary, title):
                 legend=alt.Legend(orient="bottom", format="+.2f", gradientLength=220, titleAnchor="middle"),
             ),
             tooltip=[
-                "repo",
-                "dominators",
-                "strategy",
+                "repo:N",
+                "dominators:Q",
+                "strategy:N",
                 alt.Tooltip("delta:Q", format="+.3f", title="Δ vs random"),
                 alt.Tooltip("lo:Q", format="+.3f", title="95% lo"),
                 alt.Tooltip("hi:Q", format="+.3f", title="95% hi"),
@@ -244,7 +265,7 @@ def _(alt, mo, strategies, summary, title):
         )
     )
     _text = (
-        alt.Chart(_d)
+        alt.Chart(data(_d))
         .mark_text(fontSize=11, fontWeight=600)
         .encode(
             x=_x,
@@ -254,10 +275,10 @@ def _(alt, mo, strategies, summary, title):
             opacity=alt.condition("datum.sig", alt.value(1.0), alt.value(0.45)),
         )
     )
-    _opl = _d[_d.strategy == "one per line"]
-    _cor = _d[_d.strategy == "COR only"]
-    _opl_wins = int((_opl.lo > 0).sum())
-    _cor_wins = int((_cor.lo > 0).sum())
+    _opl = [r for r in _d if r["strategy"] == "one per line"]
+    _cor = [r for r in _d if r["strategy"] == "COR only"]
+    _opl_wins = sum(r["lo"] > 0 for r in _opl)
+    _cor_wins = sum(r["lo"] > 0 for r in _cor)
     _chart = (_cells + _text).properties(
         width=560,
         height=390,
@@ -266,7 +287,7 @@ def _(alt, mo, strategies, summary, title):
             "Blue beats random, red loses (30-seed mean Δ dominator score). Faded: 95% range crosses 0 (tie). Hover for range.",
         ),
     )
-    _ties = ", ".join(f"{r.repo} ({r.dominators} dominators, {r.lo:+.3f} to {r.hi:+.3f})" for r in _opl[_opl.lo <= 0].itertuples())
+    _ties = ", ".join(f"{r['repo']} ({r['dominators']} dominators, {r['lo']:+.3f} to {r['hi']:+.3f})" for r in sorted(_opl, key=lambda r: r["repo"]) if r["lo"] <= 0)
     mo.vstack(
         [
             mo.md("## 2. Which strategies beat random picks?"),
@@ -284,42 +305,52 @@ def _(alt, mo, strategies, summary, title):
 
 
 @app.cell
-def _(alt, mo, pd, strategies, title):
-    _r = strategies[~strategies.control & (strategies.mutants > 0)].groupby(["repo", "strategy"], as_index=False)[["score", "cost"]].mean()
-    _s = _r.groupby("strategy", as_index=False).agg(score=("score", "mean"), lo=("score", "min"), hi=("score", "max"), cost=("cost", "mean"))
-    # Dropping one operator, the repaired or the equivalent mutants keeps 78-99% of the cost; section 2 shows them.
-    _s = _s[~_s.strategy.str.startswith("all but") | (_s.strategy == "all but ROR")].copy()
-    _s["picked"] = _s.strategy.isin(["one per line", "COR only"])
-    _s["lbl"] = _s.apply(lambda r: f"{r.strategy} ({r.cost:.0%}, {r.score:.2f})", axis=1)
+def _(alt, data, db, mo, rows, title):
+    _s = rows(db.sql("""
+        with per_repo as (
+            select repo, strategy, avg(score) score, avg(cost) cost
+            from strategies where not control and mutants > 0
+            group by all
+        ),
+        agg as (
+            select strategy, avg(score) score, min(score) lo, max(score) hi, avg(cost) cost
+            from per_repo group by strategy
+        )
+        select *,
+            strategy in ('one per line', 'COR only') picked,
+            printf('%s (%.0f%%, %.2f)', strategy, cost * 100, score) lbl
+        from agg
+        where not starts_with(strategy, 'all but') or strategy = 'all but ROR'
+    """))
     _x_enc = alt.X("cost:Q", title="mean share of the full run's build and test time", axis=alt.Axis(format="%"), scale=alt.Scale(domain=[0, 1.02]))
-    _base = alt.Chart(_s).encode(x=_x_enc)
+    _base = alt.Chart(data(_s)).encode(x=_x_enc)
     _color = alt.condition("datum.picked", alt.value("#2563eb"), alt.value("#64748b"))
     _range = _base.mark_rule(strokeWidth=1.5, opacity=0.25).encode(y=alt.Y("lo:Q", title="dominator score", scale=alt.Scale(domain=[0, 1.02])), y2="hi:Q", color=_color)
     _pts = _base.mark_point(filled=True, size=110, opacity=1).encode(
         y="score:Q",
         color=_color,
-        tooltip=["strategy", alt.Tooltip("cost:Q", format=".0%"), alt.Tooltip("score:Q", format=".2f"), alt.Tooltip("lo:Q", format=".2f"), alt.Tooltip("hi:Q", format=".2f")],
+        tooltip=["strategy:N", alt.Tooltip("cost:Q", format=".0%"), alt.Tooltip("score:Q", format=".2f"), alt.Tooltip("lo:Q", format=".2f"), alt.Tooltip("hi:Q", format=".2f")],
     )
-    _lbl_left = alt.Chart(_s[_s.strategy != "all"]).mark_text(align="left", dx=9, dy=-5, fontSize=11).encode(
+    _lbl_left = alt.Chart(data([r for r in _s if r["strategy"] != "all"])).mark_text(align="left", dx=9, dy=-5, fontSize=11).encode(
         x=_x_enc,
         y="score:Q",
         text="lbl:N",
         color=_color,
     )
-    _lbl_all = alt.Chart(_s[_s.strategy == "all"]).mark_text(align="right", dx=-9, dy=4, fontSize=11, color="#64748b").encode(
+    _lbl_all = alt.Chart(data([r for r in _s if r["strategy"] == "all"])).mark_text(align="right", dx=-9, dy=4, fontSize=11, color="#64748b").encode(
         x=_x_enc,
         y="score:Q",
         text="lbl:N",
     )
-    _cue = alt.Chart(pd.DataFrame({"x": [0.02], "y": [0.97], "t": ["↖ faster & better"]})).mark_text(
+    _cue = alt.Chart(data([{"x": 0.02, "y": 0.97, "t": "↖ faster & better"}])).mark_text(
         align="left", fontSize=11, fontWeight=600, color="#2563eb", opacity=0.8
     ).encode(x="x:Q", y="y:Q", text="t:N")
-    _opl = _s[_s.strategy == "one per line"].iloc[0]
+    _opl = next(r for r in _s if r["strategy"] == "one per line")
     _chart = (_range + _pts + _lbl_left + _lbl_all + _cue).properties(
         width=560,
         height=340,
         title=title(
-            f"One per line keeps {_opl.score:.2f} of the score at {_opl.cost:.0%} of the cost",
+            f"One per line keeps {_opl['score']:.2f} of the score at {_opl['cost']:.0%} of the cost",
             "Dot: 6-repo mean; faint bar: min–max. Blue beats random (§2). Cost includes 8-way build contention.",
         ),
     )
@@ -328,7 +359,7 @@ def _(alt, mo, pd, strategies, title):
 
 
 @app.cell
-def _(alt, db, dumbbell, mo, pd, span, title):
+def _(alt, data, db, dumbbell, mo, rows, span, title):
     # k: per compiled mutant, whether the suite killed it, killed it or timed out, and its kill vector.
     _ = db.sql("""
         create or replace temp table k as
@@ -339,7 +370,8 @@ def _(alt, db, dumbbell, mo, pd, span, title):
         from mutants m left join results r on r.repo = m.repo and r.mutant_id = m.id
         where m.compiled group by all
     """)
-    _fate = db.sql("""
+    _ = db.sql("""
+        create or replace temp table fate as
         with lng as (
             select 'all share the fate' def, repo, pkg, file, line, killed o from k
             union all select 'timeouts count as killed', repo, pkg, file, line, killed_or_timeout from k
@@ -348,46 +380,65 @@ def _(alt, db, dumbbell, mo, pd, span, title):
         lines as (select def, repo, pkg, file, line, count(*) n, sum(o::int) s from lng group by all having count(*) >= 2),
         rate as (select def, repo, avg(o::int) p from lng group by all)
         select def, repo, count(*) lines, avg((s = 0 or s = n)::int) measured, avg(pow(p, n) + pow(1 - p, n)) expected, avg(greatest(s, n - s) / n) majority
-        from lines join rate using (def, repo) group by all order by def, repo
-    """).df()
-    _vec = db.sql("""
-        select repo, avg((v = 1)::int) same_vector
-        from (select repo, pkg, file, line, count(distinct vec) v from k group by all having count(*) >= 2) group by repo order by repo
-    """).df()
-    _main = _fate[_fate["def"] == "all share the fate"].sort_values("measured", ascending=False).copy()
-    _main["label"] = _main.apply(lambda r: f"{r.measured:.0%} (chance {r.expected:.0%})", axis=1)
+        from lines join rate using (def, repo) group by all
+    """)
+    _main = rows(db.sql("""
+        select repo, lines, measured, expected, majority,
+            printf('%.0f%% (chance %.0f%%)', measured * 100, expected * 100) label
+        from fate where def = 'all share the fate' order by measured desc
+    """))
     _db = dumbbell(
         _main,
         y="repo",
         x0="expected",
         x1="measured",
-        names=("expected if independent", "measured"),
+        names=("expected by chance", "measured"),
         colors=("#94a3b8", "#2563eb"),
         x_title="lines whose mutants all die or all survive",
         x_fmt="%",
-        x_scale=alt.Scale(domain=[0, 1.05]),
-        sort=_main.repo.tolist(),
+        x_scale=alt.Scale(domain=[0, 1], nice=False),
+        sort=[r["repo"] for r in _main],
         label="label",
-        tooltip=["repo", "_series", "lines", alt.Tooltip("_val:Q", format=".1%")],
+        tooltip=["repo:N", "_series:N", "lines:Q", alt.Tooltip("_val:Q", format=".1%")],
     )
-    _ref = alt.Chart(pd.DataFrame({"x": [0.9], "t": ["Google > 90%"]}))
+    _ref = alt.Chart(data([{"x": 0.9, "t": "Google > 90%"}]))
     _rule = _ref.mark_rule(strokeDash=[4, 4], color="#64748b").encode(x="x:Q")
     _rule_text = _ref.mark_text(align="right", dx=-4, y=-8, fontSize=10, color="#64748b").encode(x="x:Q", text="t:N")
     _chart = (_db + _rule + _rule_text).properties(
         width=540,
         height=220,
         title=title(
-            f"{span(_main.measured * 100)}% of lines share one fate; {span(_main.expected * 100)}% would by chance",
-            "Lines with ≥ 2 compiled mutants. Expected: pⁿ + (1 − p)ⁿ using each repo's kill rate p.",
+            f"{span(r['measured'] * 100 for r in _main)}% of lines share one fate; {span(r['expected'] * 100 for r in _main)}% would by chance",
+            "Lines with ≥ 2 mutants. Gray: rate expected by chance if mutants on a line were independent.",
         ),
     )
-    _table = _fate.pivot(index="repo", columns="def", values="measured")[["all share the fate", "timeouts count as killed", "equivalent-tagged left out"]]
-    _table = _table.join(_vec.set_index("repo")).join(_main.set_index("repo")[["majority", "expected", "lines"]])
-    _table = _table.rename(columns={"same_vector": "same kill vector", "majority": "mean majority fate", "expected": "expected if independent"})
-    _cols = [c for c in _table.columns if c != "lines"]
-    _md = "| repo | lines | " + " | ".join(_cols) + " |\n|---|---:|" + "---:|" * len(_cols) + "\n"
-    for _repo, _row in _table.iterrows():
-        _md += f"| {_repo} | {_row.lines:.0f} | " + " | ".join(f"{_row[c]:.0%}" for c in _cols) + " |\n"
+    _tbl = rows(db.sql("""
+        with vec as (
+            select repo, avg((v = 1)::int) same_vector
+            from (select repo, pkg, file, line, count(distinct vec) v from k group by all having count(*) >= 2)
+            group by repo
+        ),
+        piv as (
+            select repo,
+                any_value(lines) filter (where def = 'all share the fate') lines,
+                any_value(measured) filter (where def = 'all share the fate') all_share,
+                any_value(measured) filter (where def = 'timeouts count as killed') tmo_killed,
+                any_value(measured) filter (where def = 'equivalent-tagged left out') eq_out,
+                any_value(majority) filter (where def = 'all share the fate') majority,
+                any_value(expected) filter (where def = 'all share the fate') expected
+            from fate group by repo
+        )
+        select p.repo, p.lines, p.all_share, p.tmo_killed, p.eq_out, v.same_vector, p.majority, p.expected
+        from piv p join vec v using (repo) order by p.repo
+    """))
+    _md = (
+        "| repo | lines | all share the fate | timeouts count as killed | equivalent-tagged left out | same kill vector | mean majority fate | expected if independent |\n"
+        "|---|---:|---:|---:|---:|---:|---:|---:|\n"
+        + "".join(
+            f"| {r['repo']} | {r['lines']} | {r['all_share']:.0%} | {r['tmo_killed']:.0%} | {r['eq_out']:.0%} | {r['same_vector']:.0%} | {r['majority']:.0%} | {r['expected']:.0%} |\n"
+            for r in _tbl
+        )
+    )
     mo.vstack(
         [
             mo.md("## 4. Do mutants on the same line share their fate?"),
@@ -405,15 +456,19 @@ def _(alt, db, dumbbell, mo, pd, span, title):
 
 
 @app.cell
-def _(alt, db, dumbbell, mo, pd, summary, title):
+def _(alt, db, dumbbell, mo, rows, title):
     # Before repair: the first corpus run (commit 8cb5706), the same mutants without repairs, built with vet.
-    _before = pd.DataFrame(
-        [("COR", 1131, 0.135), ("SDL", 674, 0.111), ("AOR", 801, 0.022), ("ERR", 242, 0.012), ("ROR", 2041, 0.0)],
-        columns=["operator", "n", "before"],
-    )
-    _after = db.sql("select operator, avg((not compiled)::int) after from mutants group by operator").df()
-    _ops = _before.merge(_after, on="operator").sort_values("before", ascending=False)
-    _ops["label"] = _ops.apply(lambda r: f"{r.before:.1%} → {r.after:.1%}", axis=1)
+    _ops = rows(db.sql("""
+        with before(operator, n, before) as (
+            values ('COR', 1131, 0.135::double), ('SDL', 674, 0.111), ('AOR', 801, 0.022), ('ERR', 242, 0.012), ('ROR', 2041, 0.0)
+        ),
+        after as (
+            select operator, avg((not compiled)::int) after from mutants group by operator
+        )
+        select b.operator, b.n, b.before, a.after,
+            printf('%.1f%% → %.1f%%', b.before * 100, a.after * 100) label
+        from before b join after a using (operator) order by b.before desc
+    """))
     _failed_after = int(db.sql("select count(*) from mutants where not compiled").fetchall()[0][0])
     _op_chart = dumbbell(
         _ops,
@@ -425,9 +480,9 @@ def _(alt, db, dumbbell, mo, pd, summary, title):
         x_title="mutants that fail to compile",
         x_fmt="%",
         x_scale=alt.Scale(domain=[0, 0.17]),
-        sort=_ops.operator.tolist(),
+        sort=[r["operator"] for r in _ops],
         label="label",
-        tooltip=["operator", "_series", "n", alt.Tooltip("_val:Q", format=".1%")],
+        tooltip=["operator:N", "_series:N", "n:Q", alt.Tooltip("_val:Q", format=".1%")],
     ).properties(
         width=540,
         height=200,
@@ -446,14 +501,17 @@ def _(alt, db, dumbbell, mo, pd, summary, title):
         select count(*) from mutants m where compiled
         and not exists (select 1 from results r where r.repo = m.repo and r.mutant_id = m.id and r.status = 'killed')
     """).fetchall()[0][0])
-    _gain = summary.assign(gained=summary.dominators - summary.dominators_unrepaired)
-    _gain_txt = ", ".join(f"{r.repo} {r.dominators_unrepaired}→{r.dominators}" for r in _gain[_gain.gained != 0].itertuples())
+    _repaired_sum = int(db.sql("select sum(repaired) from summary").fetchall()[0][0])
+    _gain_txt = ", ".join(
+        f"{r['repo']} {r['dominators']}→{r['dominators_unrepaired']}"
+        for r in rows(db.sql("select repo, dominators, dominators_unrepaired from summary where dominators <> dominators_unrepaired order by repo"))
+    )
     mo.vstack(
         [
             mo.md("## 5. Do build repair and equivalence rules pay off?"),
             _op_chart,
             mo.md(rf"""
-            - **Repair vs drop:** {int(summary.repaired.sum())} mutants needed repair. Dropping them loses dominators ({_gain_txt}) and loses to random (§2).
+            - **Repair vs drop:** {_repaired_sum} mutants needed repair. Dropping them loses dominators ({_gain_txt}) and loses to random (§2).
             - **Still failing:** Constant-overflow AOR (`TByte * 1000` → `-`), ERR returning `nil` for non-nilable types, and type/generic-only imports (type-only imports were fixed later with `(*pkg.T)(nil)`).
             - **Equivalence rule** (non-negative value vs 0: `!=` → `>`, `==` → `<=`): {_eq[0]} tagged, {_eq[1]} killed or timed out. Catches {_eq[0]}/{_surv:,} survivors ({_eq[0] / _surv:.0%}). Cheap, small win.
             """),
@@ -463,8 +521,9 @@ def _(alt, db, dumbbell, mo, pd, summary, title):
 
 
 @app.cell
-def _(PHASE, alt, db, dumbbell, mo, pd, span, title):
-    _cost = db.sql("""
+def _(PHASE, alt, data, db, dumbbell, mo, rows, span, title):
+    _ = db.sql("""
+        create or replace temp table cost6 as
         with runs as (
             select 'j8' jobs, r.repo, r.mutant_id, split_part(t.name, '/', 1) top, any_value(r.ms) ms, bool_or(r.status = 'timeout') tmo
             from results r join tests t on t.repo = r.repo and t.id = r.test_id group by all
@@ -476,44 +535,50 @@ def _(PHASE, alt, db, dumbbell, mo, pd, span, title):
             select 'j8' jobs, repo, sum(build_ms) b from mutants group by all
             union all select 'j1', repo, sum(build_ms) from j1_mutants group by all
         )
-        select jobs, repo, any_value(b) / 1000 build_s, sum(ms) / 1000 run_s, sum(ms) filter (where tmo) / sum(ms) timeout_share
+        select jobs, repo, any_value(b) / 1000.0 build_s, sum(ms) / 1000.0 run_s,
+            (any_value(b) + sum(ms)) / 1000.0 total_s,
+            any_value(b) / (any_value(b) + sum(ms))::double build_share,
+            sum(ms) filter (where tmo) / sum(ms)::double timeout_share
         from runs join builds using (jobs, repo) group by all
-    """).df()
-    _cost["total_s"] = _cost.build_s + _cost.run_s
-    _cost["build_share"] = _cost.build_s / _cost.total_s
-    _j8 = _cost[_cost.jobs == "j8"].sort_values("total_s", ascending=False).copy()
-    _j8["label"] = _j8.apply(lambda r: f"{r.total_s:.0f}s ({r.build_share:.0%} build)", axis=1)
-    _order6 = _j8.repo.tolist()
-    _long = pd.concat([_j8.assign(phase="build", s=_j8.build_s), _j8.assign(phase="test runs", s=_j8.run_s)])
+    """)
+    _j8 = rows(db.sql("select * from cost6 where jobs = 'j8' order by build_share desc"))
+    for _r in _j8:
+        _r["label"] = f"{_r['build_share']:.0%} build · {_r['total_s']:,.0f}s total"
+    _order6 = [r["repo"] for r in _j8]
+    _long = [
+        {**r, "phase": "build", "x0": 0.0, "x1": r["build_share"], "s": r["build_s"], "share": r["build_share"]} for r in _j8
+    ] + [
+        {**r, "phase": "test runs", "x0": r["build_share"], "x1": 1.0, "s": r["run_s"], "share": 1.0 - r["build_share"]} for r in _j8
+    ]
     _bars = (
-        alt.Chart(_long)
-        .mark_bar()
+        alt.Chart(data(_long))
+        .mark_bar(cornerRadiusEnd=0)
         .encode(
-            x=alt.X("s:Q", title="seconds, summed over mutants (8 at once)"),
+            x=alt.X("x0:Q", title="share of total time (summed over mutants, -j 8)", axis=alt.Axis(format="%"), scale=alt.Scale(domain=[0, 1])),
+            x2="x1:Q",
             y=alt.Y("repo:N", sort=_order6, title=None),
             color=alt.Color("phase:N", scale=PHASE, title=None),
-            order=alt.Order("phase:N"),
-            tooltip=["repo", "phase", alt.Tooltip("s:Q", format=".0f")],
+            tooltip=["repo:N", "phase:N", alt.Tooltip("share:Q", format=".0%"), alt.Tooltip("s:Q", format=",.0f", title="seconds")],
         )
     )
-    _tot_lbl = alt.Chart(_j8).mark_text(align="left", dx=6, fontSize=11, color="#374151").encode(
-        x="total_s:Q", y=alt.Y("repo:N", sort=_order6), text="label:N"
+    _tot_lbl = alt.Chart(data(_j8)).mark_text(align="left", dx=8, fontSize=11, color="#374151").encode(
+        x=alt.value(520), y=alt.Y("repo:N", sort=_order6), text="label:N"
     )
     _time_chart = (_bars + _tot_lbl).properties(
         width=520,
-        height=200,
+        height=230,
         title=title(
-            f"Builds take {span(_j8.build_share * 100)}% of naive runner time at -j 8",
-            "One go test -c per mutant; one process per top-level test per mutant.",
+            f"Builds take {span(r['build_share'] * 100 for r in _j8)}% of naive runner time at -j 8",
+            "One go test -c per mutant; one process per top-level test per mutant. Sorted by build share.",
         ),
     )
-    _j1 = _cost[_cost.jobs == "j1"]
-    _both_w = (
-        _cost[_cost.repo.isin(_j1.repo)]
-        .pivot(index="repo", columns="jobs", values="build_share")
-        .reset_index()
-    )
-    _both_w["label"] = _both_w.apply(lambda r: f"{r.j8:.0%} → {r.j1:.0%}", axis=1)
+    _j1 = rows(db.sql("select * from cost6 where jobs = 'j1' order by repo"))
+    _both_w = rows(db.sql("""
+        select a.repo, a.build_share j8, b.build_share j1,
+            printf('%.0f%% → %.0f%%', a.build_share * 100, b.build_share * 100) label
+        from cost6 a join cost6 b using (repo)
+        where a.jobs = 'j8' and b.jobs = 'j1' order by a.repo
+    """))
     _j_chart = dumbbell(
         _both_w,
         y="repo",
@@ -529,7 +594,7 @@ def _(PHASE, alt, db, dumbbell, mo, pd, span, title):
         width=520,
         height=100,
         title=title(
-            f"Without contention, builds are {span(_j1.build_share * 100)}% of time",
+            f"Without contention, builds are {span(r['build_share'] * 100 for r in _j1)}% of time",
             "go-version and shlex rerun with -j 1.",
         ),
     )
@@ -539,7 +604,7 @@ def _(PHASE, alt, db, dumbbell, mo, pd, span, title):
             _time_chart,
             _j_chart,
             mo.md(rf"""
-            - **Timeouts:** Under 0.5% of runs, but {span(_j1.timeout_share * 100)}% of test time at `-j 1` (each waits 3× baseline + 1 s).
+            - **Timeouts:** Under 0.5% of runs, but {span(r['timeout_share'] * 100 for r in _j1)}% of test time at `-j 1` (each waits 3× baseline + 1 s).
             - **Next cuts:** Schemata removes build time; test selection cuts test runs. Both must match this matrix (§7 sets the noise floor).
             """),
         ]
@@ -548,7 +613,7 @@ def _(PHASE, alt, db, dumbbell, mo, pd, span, title):
 
 
 @app.cell
-def _(db, mo):
+def _(db, mo, rows):
     _cells = """
         select m.repo, m.pkg, m.file, m.line, m.col, m.mutated, t.name, r.status
         from {p}mutants m join {p}results r on r.repo = m.repo and r.mutant_id = m.id join {p}tests t on t.repo = r.repo and t.id = r.test_id
@@ -564,12 +629,15 @@ def _(db, mo):
             count(distinct (repo, pkg, file, line, col, mutated)) filter (where a_status <> b_status and 'timeout' not in (a_status, b_status))
         from diff
     """).fetchall()[0]
-    _flips = db.sql("""
+    _flips = rows(db.sql("""
         select repo, file || ':' || line loc, left(mutated, 40) mutated, count(*) cells from diff
         where a_status <> b_status and 'timeout' not in (a_status, b_status) group by all order by cells desc, loc
-    """).df()
+    """))
     _j = db.sql("select count(*), count(*) filter (where a.status <> b.status) from results a join j1_results b using (repo, mutant_id, test_id)").fetchall()[0]
-    _md = "| repo | where | mutant | cells |\n|---|---|---|---:|\n" + "".join(f"| {r.repo} | `{r.loc}` | `{r.mutated}` | {r.cells} |\n" for r in _flips.itertuples())
+    _md = "| repo | where | mutant | cells |\n|---|---|---|---:|\n" + "".join(
+        f"| {r['repo']} | `{r['loc']}` | `{r['mutated'] or '(deleted)'}` | {r['cells']} |\n" for r in _flips
+    )
+    _j_txt = f"all {_j[0]:,} cells (0 diffs)" if _j[1] == 0 else f"all but {_j[1]} of {_j[0]:,} cells"
     mo.vstack(
         [
             mo.md("## 7. How reproducible is the naive matrix?"),
@@ -578,7 +646,7 @@ def _(db, mo):
             """),
             mo.md(_md),
             mo.md(rf"""
-            - `-j 1` and `-j 8` agree on all but {_j[1]} of {_j[0]:,} cells (`go-version`, `shlex`). Parallelism does not change kills there.
+            - `-j 1` and `-j 8` agree on {_j_txt} (`go-version`, `shlex`). Parallelism does not change kills there.
             - **Takeaway for schemata:** Rerun disagreeing cells before calling them bugs.
             - **Likely causes:** `glob` pools arenas with `sync.Pool` (GC timing); `uuid` v6/v7 reads the system clock.
             """),
@@ -588,16 +656,13 @@ def _(db, mo):
 
 
 @app.cell
-def _(alt, db, dumbbell, mo, pd, title):
-    _cells = """
-        select r.repo, r.mutant_id, r.test_id, r.status from {p}results r
-    """
-    _ = db.sql(f"""
+def _(alt, db, dumbbell, mo, one, rows, title):
+    _ = db.sql("""
         create or replace temp table ab as
         select a.repo, a.mutant_id, a.test_id, a.status naive, b.status sch, c.status rerun
-        from ({_cells.format(p="")}) a
-        join ({_cells.format(p="sch_")}) b using (repo, mutant_id, test_id)
-        left join ({_cells.format(p="rerun_")}) c using (repo, mutant_id, test_id)
+        from results a
+        join sch_results b using (repo, mutant_id, test_id)
+        left join rerun_results c using (repo, mutant_id, test_id)
     """)
     _same_ids = db.sql("select count(*) from mutants a join sch_mutants b using (repo, id) where a.mutated <> b.mutated").fetchall()[0][0]
     _kinds = db.sql("""
@@ -609,61 +674,67 @@ def _(alt, db, dumbbell, mo, pd, title):
             count(*) filter (where naive <> rerun) noise
         from ab
     """).fetchall()[0]
-    _other = db.sql("""
+    _other = rows(db.sql("""
         select m.repo, m.file || ':' || m.line loc, m.operator, left(m.mutated, 40) mutated, ab.naive, ab.sch, count(*) cells
         from ab join sch_mutants m on m.repo = ab.repo and m.id = ab.mutant_id
         where naive <> sch and 'timeout' not in (naive, sch) and naive = rerun
         group by all order by cells desc, loc
-    """).df()
+    """))
     _emb = db.sql("select avg(schema::int) from sch_mutants").fetchall()[0][0]
-    _cost = db.sql("""
-        with runs as (
-            select 'build per mutant' setup, r.repo, r.mutant_id, split_part(t.name, '/', 1) top, any_value(r.ms) ms
-            from results r join tests t on t.repo = r.repo and t.id = r.test_id group by all
+    _ = db.sql("""
+        create or replace temp table cost8 as
+        with repos as (select distinct repo from sch_mutants),
+        runs as (
+            select 'naive' setup, r.repo, r.mutant_id, split_part(t.name, '/', 1) top, any_value(r.ms) ms
+            from results r semi join repos using (repo)
+            join tests t on t.repo = r.repo and t.id = r.test_id group by all
             union all
             select 'schemata', r.repo, r.mutant_id, split_part(t.name, '/', 1), any_value(r.ms)
             from sch_results r join sch_tests t on t.repo = r.repo and t.id = r.test_id group by all
         ),
         builds as (
-            select 'build per mutant' setup, repo, sum(build_ms) b from mutants group by all
+            select 'naive' setup, repo, sum(build_ms) b from mutants semi join repos using (repo) group by all
             union all select 'schemata', repo, sum(build_ms) from sch_mutants group by all
         )
-        select setup, repo, any_value(b) / 1000 build_s, sum(ms) / 1000 run_s from runs join builds using (setup, repo) group by all
-    """).df()
-    _tot = _cost.groupby("setup")[["build_s", "run_s"]].sum()
-    _w = _cost.pivot(index="repo", columns="setup", values=["build_s", "run_s"])
-    _b_df = pd.DataFrame({
-        "repo": _w.index,
-        "naive": _w["build_s"]["build per mutant"].values,
-        "schemata": _w["build_s"]["schemata"].values,
-    }).sort_values("naive", ascending=False)
-    _order8 = _b_df.repo.tolist()
-    _r_df = pd.DataFrame({
-        "repo": _w.index,
-        "naive": _w["run_s"]["build per mutant"].values,
-        "schemata": _w["run_s"]["schemata"].values,
-    })
-    _b_df["label"] = _b_df.apply(lambda r: f"{r.naive:.0f}s → {r.schemata:.0f}s", axis=1)
-    _r_df["label"] = _r_df.apply(lambda r: f"{r.naive:.0f}s → {r.schemata:.0f}s", axis=1)
+        select setup, repo, any_value(b) / 1000.0 build_s, sum(ms) / 1000.0 run_s
+        from runs join builds using (setup, repo) group by all
+    """)
+    _fmt_s = lambda v: f"{v:.1f}s" if v < 1 else f"{v:.0f}s"
+    _b_df = rows(db.sql("""
+        select a.repo, a.build_s naive, b.build_s schemata
+        from cost8 a join cost8 b using (repo)
+        where a.setup = 'naive' and b.setup = 'schemata' order by a.build_s desc
+    """))
+    _r_df = rows(db.sql("""
+        select a.repo, a.run_s naive, b.run_s schemata
+        from cost8 a join cost8 b using (repo)
+        where a.setup = 'naive' and b.setup = 'schemata'
+    """))
+    for _r in _b_df:
+        _r["label"] = f"{_fmt_s(_r['naive'])} → {_fmt_s(_r['schemata'])}"
+    for _r in _r_df:
+        _r["label"] = f"{_fmt_s(_r['naive'])} → {_fmt_s(_r['schemata'])}"
+    _order8 = [r["repo"] for r in _b_df]
     _b_panel = dumbbell(
         _b_df, y="repo", x0="naive", x1="schemata",
-        names=("build per mutant", "schemata"), colors=("#94a3b8", "#0d9488"),
+        names=("build per mutant", "schemata"), colors=("#94a3b8", "#2563eb"),
         x_title="build seconds", sort=_order8, label="label",
-    ).properties(width=250, height=210, title="Build time")
+    ).properties(width=250, height=200, title="Build time")
     _r_panel = dumbbell(
         _r_df, y="repo", x0="naive", x1="schemata",
         names=("build per mutant", "schemata"), colors=("#94a3b8", "#2563eb"),
         x_title="test-run seconds", sort=_order8, label="label",
-    ).properties(width=250, height=210, title="Test-run time")
-    _b, _s = _tot.loc["build per mutant"], _tot.loc["schemata"]
+    ).properties(width=250, height=200, title="Test-run time")
+    _b = one(db.sql("select sum(build_s) build_s, sum(run_s) run_s from cost8 where setup = 'naive'"))
+    _s = one(db.sql("select sum(build_s) build_s, sum(run_s) run_s from cost8 where setup = 'schemata'"))
     _chart = alt.hconcat(_b_panel, _r_panel, spacing=28).properties(
         title=title(
-            f"Schemata cuts build time {_b.build_s / _s.build_s:.0f}× ({_b.build_s / 60:.0f} → {_s.build_s / 60:.1f} min)",
-            f"Gray: build per mutant; color: schemata. {_emb:.1%} embedded. Test runs: {_b.run_s / 60:.0f} → {_s.run_s / 60:.0f} min.",
+            f"Schemata cuts build time {_b['build_s'] / _s['build_s']:.0f}× ({_b['build_s'] / 60:.0f} → {_s['build_s'] / 60:.1f} min)",
+            f"Gray: build per mutant; color: schemata. {_emb:.1%} embedded. Test runs: {_b['run_s'] / 60:.0f} → {_s['run_s'] / 60:.0f} min.",
         ),
     )
     _md = "| repo | where | operator | mutant | build per mutant | schemata | cells |\n|---|---|---|---|---|---|---:|\n" + "".join(
-        f"| {r.repo} | `{r.loc}` | {r.operator} | `{r.mutated}` | {r.naive} | {r.sch} | {r.cells} |\n" for r in _other.itertuples()
+        f"| {r['repo']} | `{r['loc']}` | {r['operator']} | `{r['mutated']}` | {r['naive']} | {r['sch']} | {r['cells']} |\n" for r in _other
     )
     mo.vstack(
         [
@@ -671,7 +742,7 @@ def _(alt, db, dumbbell, mo, pd, title):
             mo.md(rf"""
             Schemata matches build-per-mutant on {_kinds[0] - _kinds[1]:,} of {_kinds[0]:,} cells ({1 - _kinds[1] / _kinds[0]:.3%}); mutant IDs match 1-to-1 ({_same_ids} text diffs). Of {_kinds[1]} diffs, {_kinds[2]} are timeouts and {_kinds[3]} also flip between naive reruns. That leaves {_kinds[4]} (vs {_kinds[5]} noise between naive reruns, §7).
             """),
-            mo.md(_md) if len(_other) else mo.md("No other cell differs."),
+            mo.md(_md) if _other else mo.md("No other cell differs."),
             _chart,
             mo.md(r"""
             - **Bug caught:** First run disagreed on `semver/constraints.go:503` and `go-humanize/bytes.go:174`. Text swap of `&&` → `||` broke precedence (`a || b && c`). `Find` now adds parentheses.
@@ -685,7 +756,7 @@ def _(alt, db, dumbbell, mo, pd, title):
 
 
 @app.cell
-def _(alt, db, mo, pd, title):
+def _(alt, data, db, mo, rows, title):
     _ = db.sql("""
         create or replace temp table sel as
         select a.repo, a.mutant_id, a.test_id, a.status naive, s.status sel, coalesce(s.skipped, false) skipped, c.status rerun
@@ -700,52 +771,60 @@ def _(alt, db, mo, pd, title):
             count(*) filter (where naive <> sel and 'timeout' not in (naive, sel) and naive = rerun)
         from sel
     """).fetchall()[0]
-    _runs = db.sql("""
-        with runs as (
+    # Wall clock of one corpus.sh run at -j 8, from its time output.
+    _runs = rows(db.sql("""
+        with repos as (select distinct repo from sel_mutants),
+        wall(setup, wall_min) as (values ('build per mutant', 14.6::double), ('schemata', 5.9), ('schemata + selection', 2.9)),
+        runs as (
             select 'build per mutant' setup, r.repo, r.mutant_id, split_part(t.name, '/', 1) top, any_value(r.ms) ms, false sk
-            from results r join tests t on t.repo = r.repo and t.id = r.test_id group by all
+            from results r semi join repos using (repo)
+            join tests t on t.repo = r.repo and t.id = r.test_id group by all
             union all
             select 'schemata', r.repo, r.mutant_id, split_part(t.name, '/', 1), any_value(r.ms), false
-            from sch_results r join sch_tests t on t.repo = r.repo and t.id = r.test_id group by all
+            from sch_results r semi join repos using (repo)
+            join sch_tests t on t.repo = r.repo and t.id = r.test_id group by all
             union all
             select 'schemata + selection', r.repo, r.mutant_id, split_part(t.name, '/', 1), any_value(r.ms), bool_and(coalesce(r.skipped, false))
             from sel_results r join sel_tests t on t.repo = r.repo and t.id = r.test_id group by all
         ),
         builds as (
-            select 'build per mutant' setup, sum(build_ms) b from mutants
-            union all select 'schemata', sum(build_ms) from sch_mutants
+            select 'build per mutant' setup, sum(build_ms) b from mutants semi join repos using (repo)
+            union all select 'schemata', sum(build_ms) from sch_mutants semi join repos using (repo)
             union all select 'schemata + selection', sum(build_ms) from sel_mutants
         )
-        select setup, count(*) filter (where not sk) processes, sum(ms) filter (where not sk) / 60000 run_min, any_value(b) / 60000 build_min
-        from runs join builds using (setup) group by setup
-    """).df()
-    # Wall clock of one corpus.sh run at -j 8, from its time output.
-    _wall = {"build per mutant": 14.6, "schemata": 5.9, "schemata + selection": 2.9}
-    _runs["wall_min"] = _runs.setup.map(_wall)
+        select w.setup, w.wall_min,
+            count(*) filter (where not sk) processes,
+            sum(ms) filter (where not sk) / 60000.0 run_min,
+            any_value(b) / 60000.0 build_min
+        from runs join builds using (setup) join wall w using (setup)
+        group by w.setup, w.wall_min
+    """))
     _order = ["build per mutant", "schemata", "schemata + selection"]
+    _base = next(r["wall_min"] for r in _runs if r["setup"] == "build per mutant")
+    for _r in _runs:
+        _r["label"] = f"{_r['wall_min']:.1f} min" + ("" if _r["setup"] == "build per mutant" else f" ({_base / _r['wall_min']:.1f}× faster)")
     _bars = (
-        alt.Chart(_runs)
+        alt.Chart(data(_runs))
         .mark_bar()
         .encode(
             x=alt.X("wall_min:Q", title="minutes for the whole corpus, -j 8", scale=alt.Scale(domain=[0, 17])),
             y=alt.Y("setup:N", sort=_order, title=None),
             color=alt.Color("setup:N", scale=alt.Scale(domain=_order, range=["#cbd5e1", "#60a5fa", "#2563eb"]), legend=None),
-            tooltip=["setup", alt.Tooltip("wall_min:Q", format=".1f"), "processes", alt.Tooltip("run_min:Q", format=".0f", title="test-run minutes"), alt.Tooltip("build_min:Q", format=".1f", title="build minutes")],
+            tooltip=["setup:N", alt.Tooltip("wall_min:Q", format=".1f"), "processes:Q", alt.Tooltip("run_min:Q", format=".0f", title="test-run minutes"), alt.Tooltip("build_min:Q", format=".1f", title="build minutes")],
         )
     )
-    _base = _wall["build per mutant"]
-    _runs["label"] = _runs.apply(lambda r: f"{r.wall_min:.1f} min" + ("" if r.setup == "build per mutant" else f" ({_base / r.wall_min:.1f}× faster)"), axis=1)
-    _text = alt.Chart(_runs).mark_text(align="left", dx=6, fontSize=11, color="#111827").encode(
+    _text = alt.Chart(data(_runs)).mark_text(align="left", dx=6, fontSize=11, color="#111827").encode(
         x="wall_min:Q",
         y=alt.Y("setup:N", sort=_order),
         text="label:N",
     )
-    _proc = dict(zip(_runs.setup, _runs.processes))
+    _proc = {r["setup"]: r["processes"] for r in _runs}
+    _sel_wall = next(r["wall_min"] for r in _runs if r["setup"] == "schemata + selection")
     _chart = (_bars + _text).properties(
         width=520,
         height=130,
         title=title(
-            f"Schemata + test selection runs {_base / _wall['schemata + selection']:.0f}× faster",
+            f"Schemata + test selection runs {_base / _sel_wall:.0f}× faster",
             f"Test processes: {_proc['build per mutant']:,} → {_proc['schemata + selection']:,}. Same matrix (below).",
         ),
     )
@@ -765,19 +844,25 @@ def _(alt, db, mo, pd, title):
 
 
 @app.cell
-def _(alt, db, dumbbell, mo, pd, title):
+def _(alt, data, db, dumbbell, mo, one, rows, title):
     _dir = mo.notebook_dir() / "data-faults"
-    _f = db.sql(f"select * from read_json_auto('{_dir}/*.ndjson', union_by_name=true)").df()
-    _ok = _f[_f.status == "ok"].copy()
-    _ctl = _ok[_ok.chance >= 0]
-    _rows = pd.DataFrame(
-        [
-            ("the fix's lines", _ctl.chance_on_fix.mean(), (_ok.coupled_on_fix > 0).mean(), len(_ok)),
-            ("any line", _ctl.chance.mean(), (_ok.coupled > 0).mean(), len(_ok)),
-        ],
-        columns=["where", "random", "revealing", "faults"],
-    )
-    _rows["label"] = _rows.apply(lambda r: f"{r.random:.0%} → {r.revealing:.0%}", axis=1)
+    _ = db.sql(f"create or replace temp view faults10 as select * from read_json_auto('{_dir}/*.ndjson', union_by_name=true)")
+    _rows = rows(db.sql("""
+        with ok as (select * from faults10 where status = 'ok')
+        select 'the fix''s lines' "where",
+            avg(chance_on_fix) filter (where chance >= 0) random,
+            avg((coupled_on_fix > 0)::int) revealing,
+            count(*) faults
+        from ok
+        union all
+        select 'any line',
+            avg(chance) filter (where chance >= 0),
+            avg((coupled > 0)::int),
+            count(*)
+        from ok
+    """))
+    for _r in _rows:
+        _r["label"] = f"{_r['random']:.0%} → {_r['revealing']:.0%}"
     _db = dumbbell(
         _rows,
         y="where",
@@ -787,40 +872,54 @@ def _(alt, db, dumbbell, mo, pd, title):
         colors=("#94a3b8", "#2563eb"),
         x_title="bugs coupled to a mutant",
         x_fmt="%",
-        x_scale=alt.Scale(domain=[0, 1.05]),
+        x_scale=alt.Scale(domain=[0, 1], nice=False),
         sort=["the fix's lines", "any line"],
         label="label",
-        tooltip=["where", "_series", alt.Tooltip("_val:Q", format=".1%"), "faults"],
+        tooltip=["where:N", "_series:N", alt.Tooltip("_val:Q", format=".1%"), "faults:Q"],
     )
-    _ref = alt.Chart(pd.DataFrame({"x": [0.70], "t": ["Google 70%, Just et al. 73%"]}))
+    _ref = alt.Chart(data([{"x": 0.70, "t": "Google 70%, Just et al. 73%"}]))
     _rule = _ref.mark_rule(strokeDash=[4, 4], color="#64748b").encode(x="x:Q")
     _rule_text = _ref.mark_text(align="left", dx=4, y=-8, fontSize=10, color="#64748b").encode(x="x:Q", text="t:N")
-    _fix = _rows.set_index("where")
+    _fix = {r["where"]: r for r in _rows}
+    _on_fix = _fix["the fix's lines"]
+    _meta = one(db.sql("""
+        select count(*) filter (where status = 'ok') n_ok,
+            count(distinct commit) n_commits,
+            count(*) filter (where status = 'ok' and coupled > 0) n_coupled
+        from faults10
+    """))
     _chart = (_db + _rule + _rule_text).properties(
         width=540,
         height=130,
         title=title(
-            f"{_fix.loc['the fix' + chr(39) + 's lines', 'revealing']:.0%} of real bugs link to a mutant on fix lines (random tests: {_fix.loc['the fix' + chr(39) + 's lines', 'random']:.0%})",
-            f"{len(_ok)} bugs from {_f.commit.nunique()} commits in 6 repos. Random: 200 equal-sized non-revealing test sets.",
+            f"{_on_fix['revealing']:.0%} of real bugs link to a mutant on fix lines (random tests: {_on_fix['random']:.0%})",
+            f"{_meta['n_ok']} bugs from {_meta['n_commits']} commits in 6 repos. Random: 200 equal-sized non-revealing test sets.",
         ),
     )
-    _ops = db.sql(f"""
-        select op, count(*) filter (where n > 0) "with", count(*) filter (where n > 0 and n = coupled) "only"
-        from (
-            select coupled, unnest(['ROR', 'COR', 'AOR', 'SDL', 'ERR']) op,
-                unnest([coalesce(coupled_operators.ROR, 0), coalesce(coupled_operators.COR, 0), coalesce(coupled_operators.AOR, 0),
-                        coalesce(coupled_operators.SDL, 0), coalesce(coupled_operators.ERR, 0)]) n
-            from read_json_auto('{_dir}/*.ndjson', union_by_name=true) where status = 'ok'
-        ) group by op
-    """).df().set_index("op")
-    _status = _f.status.value_counts()
-    _funnel = ", ".join(f"{n} {st}" for st, n in _status.items())
-    _table = _ok.sort_values(["repo", "coupled_on_fix"])[["repo", "commit", "subject", "revealing", "on_fix", "coupled_on_fix", "chance_on_fix", "coupled", "chance"]].copy()
-    _table["commit"] = _table.commit.str[:10]
-    _table["subject"] = _table.subject.str[:50]
-    _table["revealing"] = _table.revealing.map(len)
+    _ops = {
+        r["op"]: r
+        for r in rows(db.sql("""
+            select op, count(*) filter (where n > 0) "with", count(*) filter (where n > 0 and n = coupled) "only"
+            from (
+                select coupled, unnest(['ROR', 'COR', 'AOR', 'SDL', 'ERR']) op,
+                    unnest([coalesce(coupled_operators.ROR, 0), coalesce(coupled_operators.COR, 0), coalesce(coupled_operators.AOR, 0),
+                            coalesce(coupled_operators.SDL, 0), coalesce(coupled_operators.ERR, 0)]) n
+                from faults10 where status = 'ok'
+            ) group by op
+        """))
+    }
+    _funnel = ", ".join(
+        f"{r['n']} {r['status']}"
+        for r in rows(db.sql("select status, count(*) n from faults10 group by status order by n desc"))
+    )
+    _tbl = rows(db.sql("""
+        select repo, left(commit, 10) commit, left(subject, 50) subject, len(revealing) revealing,
+            on_fix, coupled_on_fix, chance_on_fix, coupled, chance
+        from faults10 where status = 'ok' order by repo, coupled_on_fix
+    """))
     _md = "| repo | commit | subject | revealing tests | mutants on fix | coupled on fix | chance on fix | coupled | chance |\n|---|---|---|---:|---:|---:|---:|---:|---:|\n" + "".join(
-        f"| {r.repo} | `{r.commit}` | {r.subject} | {r.revealing} | {r.on_fix} | {r.coupled_on_fix} | {r.chance_on_fix:.0%} | {r.coupled} | {r.chance:.0%} |\n" for r in _table.itertuples()
+        f"| {r['repo']} | `{r['commit']}` | {r['subject']} | {r['revealing']} | {r['on_fix']} | {r['coupled_on_fix']} | {r['chance_on_fix']:.0%} | {r['coupled']} | {r['chance']:.0%} |\n"
+        for r in _tbl
     )
     mo.vstack(
         [
@@ -829,9 +928,9 @@ def _(alt, db, dumbbell, mo, pd, title):
             mo.md(rf"""
             - **Protocol:** Pick fix/bug commits touching code and tests in one package. A revealing test passes on the fix and fails before it. A bug is coupled if a mutant on the fixed code is killed only by revealing tests (`adequacy.Matrix.Coupled`, Just et al. FSE 2014).
             - **Candidates:** {_funnel}. Fixes that change an API cannot run new tests on old code.
-            - **Why fix lines matter:** On any line, {_fix.loc['any line', 'random']:.0%} of random tests look coupled. On fix lines, random tests almost never do. That gap is the real signal.
-            - **Limits:** Small sample ({len(_ok)} bugs); API-changing fixes are excluded; two-package commits count twice.
-            - **ERR operator** (`err != nil`, `return err`): {_ops.loc['ERR', 'with']} of {int((_ok.coupled > 0).sum())} coupled bugs include ERR, {_ops.loc['ERR', 'only']} by ERR alone (COR: {_ops.loc['COR', 'with']}/{_ops.loc['COR', 'only']}; ROR: {_ops.loc['ROR', 'with']}/{_ops.loc['ROR', 'only']}). Cheap and clear, though other operators cover the same bugs here.
+            - **Why fix lines matter:** On any line, {_fix['any line']['random']:.0%} of random tests look coupled. On fix lines, random tests almost never do. That gap is the real signal.
+            - **Limits:** Small sample ({_meta['n_ok']} bugs); API-changing fixes are excluded; two-package commits count twice.
+            - **ERR operator** (`err != nil`, `return err`): {_ops['ERR']['with']} of {_meta['n_coupled']} coupled bugs include ERR, {_ops['ERR']['only']} by ERR alone (COR: {_ops['COR']['with']}/{_ops['COR']['only']}; ROR: {_ops['ROR']['with']}/{_ops['ROR']['only']}). Cheap and clear, though other operators cover the same bugs here.
             """),
             mo.accordion({"Every fault": mo.md(_md)}),
         ]
@@ -840,44 +939,62 @@ def _(alt, db, dumbbell, mo, pd, title):
 
 
 @app.cell
-def _(alt, db, mo, pd, title):
+def _(alt, data, db, mo, one, rows, title):
     _dir = mo.notebook_dir() / "labels"
-    _l = db.sql(f"""
+    _ = db.sql(f"""
+        create or replace temp view labels11 as
         select s.key, s.repo, s.operator, s.original, s.mutated, c.label claude, g.label gemini, a.label final, a.how
         from read_json_auto('{_dir}/sample.ndjson') s
         join read_json_auto('{_dir}/claude.ndjson') c using (key)
         join read_json_auto('{_dir}/gemini.ndjson') g using (key)
         join read_json_auto('{_dir}/adjudicated.ndjson') a using (key)
-    """).df()
+    """)
     _cats = ["useful", "equivalent", "unproductive"]
-    _n = len(_l)
-    _po = (_l.claude == _l.gemini).mean()
-    _pe = sum((_l.claude == c).mean() * (_l.gemini == c).mean() for c in _cats)
+    _counts = rows(db.sql("""
+        with lng as (
+            select 'Claude' rater, claude label from labels11
+            union all select 'Gemini 4 Neon', gemini from labels11
+            union all select 'adjudicated', final from labels11
+        ),
+        c as (
+            select rater, label, count(*) size,
+                count(*) / sum(count(*)) over (partition by rater)::double share,
+                case label when 'useful' then 0 when 'equivalent' then 1 else 2 end ord
+            from lng group by rater, label
+        ),
+        pos as (
+            select *, sum(share) over (partition by rater order by ord) x1 from c
+        )
+        select rater, label, size, share, x1 - share x0, x1, x1 - share / 2 mid,
+            if(share >= 0.08, printf('%.0f%%', share * 100), '') pct
+        from pos order by rater, ord
+    """))
+    _st = one(db.sql("""
+        select count(*) n,
+            avg((claude = gemini)::int) po,
+            avg((claude = 'useful')::int) * avg((gemini = 'useful')::int)
+            + avg((claude = 'equivalent')::int) * avg((gemini = 'equivalent')::int)
+            + avg((claude = 'unproductive')::int) * avg((gemini = 'unproductive')::int) pe,
+            count(*) filter (where final = 'useful') useful,
+            count(*) filter (where final = 'equivalent') equivalent,
+            count(*) filter (where final = 'unproductive') unproductive
+        from labels11
+    """))
+    _n, _po, _pe = _st["n"], _st["po"], _st["pe"]
     _kappa = (_po - _pe) / (1 - _pe)
-    _long = pd.concat(
-        [_l.assign(rater=r, label=_l[col]) for r, col in [("Claude", "claude"), ("Gemini 4 Neon", "gemini"), ("adjudicated", "final")]]
-    )
-    _counts = _long.groupby(["rater", "label"], as_index=False).size()
-    _counts["share"] = _counts["size"] / _n
-    _counts["ord"] = _counts.label.map({"useful": 0, "equivalent": 1, "unproductive": 2})
-    _counts = _counts.sort_values(["rater", "ord"])
-    _counts["x1"] = _counts.groupby("rater")["share"].cumsum()
-    _counts["x0"] = _counts["x1"] - _counts["share"]
-    _counts["mid"] = (_counts["x0"] + _counts["x1"]) / 2
-    _counts["pct"] = _counts.share.map(lambda s: f"{s:.0%}" if s >= 0.08 else "")
     _bars = (
-        alt.Chart(_counts)
+        alt.Chart(data(_counts))
         .mark_bar(cornerRadiusEnd=0)
         .encode(
             x=alt.X("x0:Q", title="share of 50 surviving mutants", axis=alt.Axis(format="%"), scale=alt.Scale(domain=[0, 1])),
             x2="x1:Q",
             y=alt.Y("rater:N", sort=["adjudicated", "Gemini 4 Neon", "Claude"], title=None),
             color=alt.Color("label:N", scale=alt.Scale(domain=_cats, range=["#2563eb", "#cbd5e1", "#f59e0b"]), title=None),
-            tooltip=["rater", "label", "size", alt.Tooltip("share:Q", format=".0%")],
+            tooltip=["rater:N", "label:N", "size:Q", alt.Tooltip("share:Q", format=".0%")],
         )
     )
     _lbls = (
-        alt.Chart(_counts)
+        alt.Chart(data(_counts))
         .mark_text(fontSize=11, fontWeight=600)
         .encode(
             x="mid:Q",
@@ -886,20 +1003,19 @@ def _(alt, db, mo, pd, title):
             color=alt.condition("datum.label == 'useful'", alt.value("white"), alt.value("#111827")),
         )
     )
-    _final = _l.final.value_counts()
     _chart = (_bars + _lbls).properties(
         width=540,
         height=120,
         title=title(
-            f"{_final.get('useful', 0) / _n:.0%} of survivors are real test gaps; {_final.get('equivalent', 0) / _n:.0%} are equivalent",
+            f"{_st['useful'] / _n:.0%} of survivors are real test gaps; {_st['equivalent'] / _n:.0%} are equivalent",
             f"50 survivors (5 from shlex, 9 per other repo). Two blind raters agreed on {_po:.0%} (κ = {_kappa:.2f}); diffs settled by running.",
         ),
     )
-    _dis = _l[_l.claude != _l.gemini]
+    _dis = rows(db.sql("select * from labels11 where claude <> gemini"))
     _md = "| mutant | change | Claude | Gemini | settled as | by |\n|---|---|---|---|---|---|\n" + "".join(
-        f"| {r.key} | `{r.original[:30]}` → `{(r.mutated or '(deleted)')[:30]}` | {r.claude} | {r.gemini} | **{r.final}** | {r.how.removeprefix('run: ')} |\n" for r in _dis.itertuples()
+        f"| {r['key']} | `{r['original'][:30]}` → `{(r['mutated'] or '(deleted)')[:30]}` | {r['claude']} | {r['gemini']} | **{r['final']}** | {r['how'].removeprefix('run: ')} |\n"
+        for r in _dis
     )
-    _eq = _l[_l.final == "equivalent"]
     mo.vstack(
         [
             mo.md("## 11. What are the surviving mutants?"),
@@ -907,8 +1023,8 @@ def _(alt, db, mo, pd, title):
             mo.md(rf"""
             - **Raters:** Claude and Gemini 4 Neon labeled 50 survivors blind (`labels/prompt.md`): *useful* (worth a test), *equivalent* (same behavior for all inputs), *unproductive* (behavior changes, not worth testing).
             - **Disagreements:** All {len(_dis)} were settled by fuzzing original vs mutant (150k–200k inputs each). Gemini was right in all {len(_dis)}.
-            - **Cheap rules for the {len(_eq)} equivalents:** Non-negative vs 0 catches 2. `!= ""` → `> ""` catches 4 (72 across the corpus, 0 killed). Deleting `_ = a[15]` catches 1. The remaining 12 need deeper reasoning.
-            - **Unproductive ({_final.get('unproductive', 0)}/{_n}):** Rare in pure libraries. Service code with logging/metrics needs arid filtering (§13).
+            - **Cheap rules for the {_st['equivalent']} equivalents:** Non-negative vs 0 catches 2. `!= ""` → `> ""` catches 4 (72 across the corpus, 0 killed). Deleting `_ = a[15]` catches 1. The remaining 12 need deeper reasoning.
+            - **Unproductive ({_st['unproductive']}/{_n}):** Rare in pure libraries. Service code with logging/metrics needs arid filtering (§13).
             """),
             mo.accordion({"Disagreements and how they were settled": mo.md(_md)}),
         ]
@@ -917,7 +1033,7 @@ def _(alt, db, mo, pd, title):
 
 
 @app.cell
-def _(alt, db, mo, title):
+def _(alt, data, db, mo, one, rows, title):
     _ = db.sql("""
         create or replace temp table fx as
         select e.repo, e.pkg, e.file, e.line from_line,
@@ -933,48 +1049,57 @@ def _(alt, db, mo, title):
             coalesce((select bool_or(not coalesce(s.skipped, false)) from sel_results s where s.repo = m.repo and s.mutant_id = m.id), false) covered
         from mutants m where m.compiled
     """)
-    _fn = db.sql("""
-        select x.*, (select bool_or(covered) from fine f where f.repo = x.repo and f.pkg = x.pkg and f.file = x.file and f.line between x.from_line and x.to_line) covered
-        from fx x
-    """).df()
-    _k = db.sql("""
+    _fn = one(db.sql("""
+        with f as (
+            select x.*, coalesce((select bool_or(covered) from fine f where f.repo = x.repo and f.pkg = x.pkg and f.file = x.file and f.line between x.from_line and x.to_line), false) covered
+            from fx x
+        )
+        select count(*) total,
+            count(*) filter (where not killed and not timeout and compiled and covered) pseudo
+        from f
+    """))
+    _k = rows(db.sql("""
         with j as (
             select f.*, x.from_line, x.killed fn_killed, x.timeout fn_timeout, x.compiled fn_compiled,
                 (select bool_or(covered) from fine g where g.repo = x.repo and g.pkg = x.pkg and g.file = x.file and g.line between x.from_line and x.to_line) fn_covered
             from fine f left join fx x on x.repo = f.repo and x.pkg = f.pkg and x.file = f.file and f.line between x.from_line and x.to_line
+        ),
+        agg as (
+            select case when from_line is null then 'outside any function'
+                        when fn_killed then 'body removal fails a test'
+                        when fn_timeout or not fn_compiled then 'body removal timed out or did not build'
+                        when fn_covered then 'pseudo-tested function'
+                        else 'no test reaches the function' end kind,
+                count(*) mutants, count(*) filter (where killed) killed, count(*) filter (where not killed) survived
+            from j group by all
         )
-        select case when from_line is null then 'outside any function'
-                    when fn_killed then 'body removal fails a test'
-                    when fn_timeout or not fn_compiled then 'body removal timed out or did not build'
-                    when fn_covered then 'pseudo-tested function'
-                    else 'no test reaches the function' end kind,
-            count(*) mutants, count(*) filter (where killed) killed, count(*) filter (where not killed) survived
-        from j group by all
-    """).df()
-    _surv = _k.survived.sum()
-    _k["share"] = _k.survived / _surv
-    _k["label"] = _k.apply(lambda r: f"{r.survived} ({r.share:.0%}); {r.killed} of {r.mutants} killed", axis=1)
+        select kind, mutants, killed, survived,
+            survived / sum(survived) over ()::double share,
+            printf('%d (%.0f%%); %d of %d killed', survived, 100.0 * survived / sum(survived) over (), killed, mutants) label
+        from agg
+    """))
     _order = ["body removal fails a test", "pseudo-tested function", "no test reaches the function", "body removal timed out or did not build", "outside any function"]
+    _max_surv = max(r["survived"] for r in _k)
     _bars = (
-        alt.Chart(_k)
+        alt.Chart(data(_k))
         .mark_bar()
         .encode(
-            x=alt.X("survived:Q", title="surviving fine-grained mutants", scale=alt.Scale(domain=[0, int(_k.survived.max() * 1.35)])),
+            x=alt.X("survived:Q", title="surviving fine-grained mutants", scale=alt.Scale(domain=[0, int(_max_surv * 1.35)])),
             y=alt.Y("kind:N", sort=_order, title=None),
             color=alt.condition("datum.kind == 'body removal fails a test'", alt.value("#2563eb"), alt.value("#cbd5e1")),
-            tooltip=["kind", "mutants", "killed", "survived", alt.Tooltip("share:Q", format=".0%")],
+            tooltip=["kind:N", "mutants:Q", "killed:Q", "survived:Q", alt.Tooltip("share:Q", format=".0%")],
         )
     )
     _text = _bars.mark_text(align="left", dx=6, fontSize=11, color="#374151").encode(text="label:N")
-    _p = _k.set_index("kind")
-    _pt = _p.loc["pseudo-tested function"]
-    _alive = (~_fn.killed & ~_fn.timeout & _fn.compiled)
+    _p = {r["kind"]: r for r in _k}
+    _pt = _p["pseudo-tested function"]
+    _tot_muts = sum(r["mutants"] for r in _k)
     _chart = (_bars + _text).properties(
         width=480,
         height=190,
         title=title(
-            f"{_p.loc['body removal fails a test'].share:.0%} of survivors sit in functions where body removal fails a test",
-            f"{len(_fn)} functions, 1 body-removal mutant each. Pseudo-tested: tests run the function but pass without its body.",
+            f"{_p['body removal fails a test']['share']:.0%} of survivors sit in functions where body removal fails a test",
+            f"{_fn['total']} functions, 1 body-removal mutant each. Pseudo-tested: tests run the function but pass without its body.",
         ),
     )
     mo.vstack(
@@ -982,8 +1107,8 @@ def _(alt, db, mo, title):
             mo.md("## 12. Does extreme mutation find the same gaps?"),
             _chart,
             mo.md(rf"""
-            - **Pseudo-tested:** {int((_alive & _fn.covered.fillna(False)).sum())} of {len(_fn)} functions. Ran in 83 s at `-j 8` ({len(_fn)} mutants vs {_k.mutants.sum():,}).
-            - **Not a prefilter:** {_pt.killed} of {_pt.mutants} fine mutants in pseudo-tested functions are still killed (body removal returns zero values tests accept; finer mutants return wrong values or panic). Skipping them saves only {_pt.mutants / _k.mutants.sum():.0%}.
+            - **Pseudo-tested:** {_fn['pseudo']} of {_fn['total']} functions. Ran in 83 s at `-j 8` ({_fn['total']} mutants vs {_tot_muts:,}).
+            - **Not a prefilter:** {_pt['killed']} of {_pt['mutants']} fine mutants in pseudo-tested functions are still killed (body removal returns zero values tests accept; finer mutants return wrong values or panic). Skipping them saves only {_pt['mutants'] / _tot_muts:.0%}.
             - **Most gaps are elsewhere:** Most survivors sit in functions where body removal already fails (matches Maton et al. 2024 for Java).
             - **Decision:** Dropped. Fine-grained runs already catch pseudo-tested functions.
             """),
@@ -993,40 +1118,56 @@ def _(alt, db, mo, title):
 
 
 @app.cell
-def _(alt, db, mo, pd, title):
+def _(alt, data, db, mo, one, rows, title):
     _dir = mo.notebook_dir() / "labels"
-    _l = db.sql(f"""
-        select s.key, s.repo, s.arid, c.label claude, g.label gemini, a.label final, a.how
+    _ = db.sql(f"""
+        create or replace temp view arid13 as
+        select s.key, s.repo, if(s.arid <> '', 'tagged arid', 'not tagged') grp,
+            c.label claude, g.label gemini, a.label final, a.how
         from read_json_auto('{_dir}/arid-sample.ndjson') s
         join read_json_auto('{_dir}/arid-claude.ndjson') c using (key)
         join read_json_auto('{_dir}/arid-gemini.ndjson') g using (key)
         join read_json_auto('{_dir}/arid-adjudicated.ndjson') a using (key)
-    """).df()
-    _l["group"] = _l.arid.map(lambda a: "tagged arid" if a else "not tagged")
+    """)
     _cats = ["useful", "equivalent", "unproductive"]
-    _po = (_l.claude == _l.gemini).mean()
-    _pe = sum((_l.claude == c).mean() * (_l.gemini == c).mean() for c in _cats)
-    _counts = _l.groupby(["group", "final"], as_index=False).size()
-    _counts["share"] = _counts["size"] / _counts.groupby("group")["size"].transform("sum")
-    _counts["ord"] = _counts.final.map({"useful": 0, "equivalent": 1, "unproductive": 2})
-    _counts = _counts.sort_values(["group", "ord"])
-    _counts["x1"] = _counts.groupby("group")["share"].cumsum()
-    _counts["x0"] = _counts["x1"] - _counts["share"]
-    _counts["mid"] = (_counts["x0"] + _counts["x1"]) / 2
-    _counts["pct"] = _counts.share.map(lambda s: f"{s:.0%}" if s >= 0.08 else "")
+    _counts = rows(db.sql("""
+        with c as (
+            select grp "group", final, count(*) size,
+                count(*) / sum(count(*)) over (partition by grp)::double share,
+                case final when 'useful' then 0 when 'equivalent' then 1 else 2 end ord
+            from arid13 group by grp, final
+        ),
+        pos as (
+            select *, sum(share) over (partition by "group" order by ord) x1 from c
+        )
+        select "group", final, size, share, x1 - share x0, x1, x1 - share / 2 mid,
+            if(share >= 0.08, printf('%.0f%%', share * 100), '') pct
+        from pos order by "group", ord
+    """))
+    _st = one(db.sql("""
+        select avg((claude = gemini)::int) po,
+            avg((claude = 'useful')::int) * avg((gemini = 'useful')::int)
+            + avg((claude = 'equivalent')::int) * avg((gemini = 'equivalent')::int)
+            + avg((claude = 'unproductive')::int) * avg((gemini = 'unproductive')::int) pe,
+            count(*) filter (where grp = 'tagged arid') n_t,
+            count(*) filter (where grp = 'tagged arid' and final = 'unproductive') t_unprod,
+            count(*) filter (where grp = 'not tagged') n_u,
+            avg((final = 'useful')::int) filter (where grp = 'not tagged') u_useful
+        from arid13
+    """))
     _bars = (
-        alt.Chart(_counts)
+        alt.Chart(data(_counts))
         .mark_bar(cornerRadiusEnd=0)
         .encode(
             x=alt.X("x0:Q", title="share of sampled surviving mutants", axis=alt.Axis(format="%"), scale=alt.Scale(domain=[0, 1])),
             x2="x1:Q",
             y=alt.Y("group:N", sort=["tagged arid", "not tagged"], title=None),
             color=alt.Color("final:N", scale=alt.Scale(domain=_cats, range=["#2563eb", "#cbd5e1", "#f59e0b"]), title=None),
-            tooltip=["group", "final", "size", alt.Tooltip("share:Q", format=".0%")],
+            tooltip=["group:N", "final:N", "size:Q", alt.Tooltip("share:Q", format=".0%")],
         )
     )
     _lbls = (
-        alt.Chart(_counts)
+        alt.Chart(data(_counts))
         .mark_text(fontSize=11, fontWeight=600)
         .encode(
             x="mid:Q",
@@ -1035,32 +1176,31 @@ def _(alt, db, mo, pd, title):
             color=alt.condition("datum.final == 'useful'", alt.value("white"), alt.value("#111827")),
         )
     )
-    _t = _l[_l.group == "tagged arid"]
-    _u = _l[_l.group == "not tagged"]
     _chart = (_bars + _lbls).properties(
         width=520,
         height=95,
         title=title(
-            f"All {int((_t.final == 'unproductive').sum())}/{len(_t)} arid-tagged survivors are noise; {(_u.final == 'useful').mean():.0%} of untagged are useful",
-            f"go-retryablehttp and robfig/cron. Two blind raters agreed on {_po:.0%} (κ = {(_po - _pe) / (1 - _pe):.2f}).",
+            f"All {_st['t_unprod']}/{_st['n_t']} arid-tagged survivors are noise; {_st['u_useful']:.0%} of untagged are useful",
+            f"go-retryablehttp and robfig/cron. Two blind raters agreed on {_st['po']:.0%} (κ = {(_st['po'] - _st['pe']) / (1 - _st['pe']):.2f}).",
         ),
     )
-    _v = db.sql("""
+    _v = rows(db.sql("""
         with agg as (
             select m.repo, m.id, bool_or(r.status = 'killed') k, count(r.status) n
             from ver_mutants m left join ver_results r on r.repo = m.repo and r.mutant_id = m.id group by all
-        )
+        ),
+        flaky as (select repo, count(*) flaky from ver_results where status = 'flaky' group by repo)
         select m.repo, count(*) mutants, count(*) filter (where m.arid <> '') arid,
             count(*) filter (where m.arid <> '' and a.k) arid_killed,
             count(*) filter (where m.compiled and not coalesce(a.k, false) and a.n > 0) survived,
-            count(*) filter (where m.arid <> '' and m.compiled and not coalesce(a.k, false) and a.n > 0) arid_survived
-        from ver_mutants m join agg a using (repo, id) group by m.repo order by m.repo
-    """).df()
-    _flaky = db.sql("select repo, count(*) flaky from ver_results where status = 'flaky' group by repo").df()
-    _v = _v.merge(_flaky, on="repo", how="left").fillna({"flaky": 0})
-    _rows = "".join(f"| {r.repo} | {r.mutants} | {r.arid} | {r.arid_killed} | {r.survived} | {r.arid_survived} | {int(r.flaky)} |\n" for r in _v.itertuples())
-    _md = "| repo | mutants | arid | arid, killed | survived | arid, survived | runs ruled flaky |\n|---|---:|---:|---:|---:|---:|---:|\n" + _rows
-    _miss = _u[_u.final == "unproductive"]
+            count(*) filter (where m.arid <> '' and m.compiled and not coalesce(a.k, false) and a.n > 0) arid_survived,
+            coalesce(any_value(f.flaky), 0) flaky
+        from ver_mutants m join agg a using (repo, id) left join flaky f using (repo)
+        group by m.repo order by m.repo
+    """))
+    _rows_md = "".join(f"| {r['repo']} | {r['mutants']} | {r['arid']} | {r['arid_killed']} | {r['survived']} | {r['arid_survived']} | {r['flaky']} |\n" for r in _v)
+    _md = "| repo | mutants | arid | arid, killed | survived | arid, survived | runs ruled flaky |\n|---|---:|---:|---:|---:|---:|---:|\n" + _rows_md
+    _miss = [r["key"] for r in rows(db.sql("select key from arid13 where grp = 'not tagged' and final = 'unproductive'"))]
     mo.vstack(
         [
             mo.md("## 13. Do arid rules hide only noise?"),
@@ -1069,7 +1209,7 @@ def _(alt, db, mo, pd, title):
             mo.md(rf"""
             - **Repos:** 3 service libraries with loggers: `go-retryablehttp`, `robfig/cron`, `hashicorp/yamux`. Slow suites (25–40 s), so we used schemata + selection + fail-fast.
             - **Arid rules (`Mutant.Arid`):** Logging calls (never Fatal/Panic), metrics, tracing, `if`/`switch` blocks doing only those, slice/map capacity hints, and `//allele:ignore`.
-            - **Precision / recall:** 100% precision (both blind raters called every tagged survivor noise). {len(_miss)}/{len(_u)} untagged survivors were noise too ({", ".join(_miss.key)}).
+            - **Precision / recall:** 100% precision (both blind raters called every tagged survivor noise). {len(_miss)}/{_st['n_u']} untagged survivors were noise too ({", ".join(_miss)}).
             - **Tested logs:** Some tests assert on log lines and kill those arid mutants. Skipping them loses nothing, since killed mutants are never reported.
             - **Flake check:** Under `-j 8`, timing tests failed randomly and hid real gaps. Now a kill must fail twice on the mutant and pass on the original (`Runner.Confirm`). Last column counts rejected flaky runs.
             - **Decision:** Skip arid mutants by default (`-arid` includes them).
@@ -1080,30 +1220,32 @@ def _(alt, db, mo, pd, title):
 
 
 @app.cell
-def _(alt, db, dumbbell, mo, title):
+def _(alt, db, dumbbell, mo, rows, title):
     _docs = mo.notebook_dir()
     _wild = "coalesce((to_json(coupled_on_fix_operators)->>'LIT')::int, 0) + coalesce((to_json(coupled_on_fix_operators)->>'CPY')::int, 0) + coalesce((to_json(coupled_on_fix_operators)->>'PNC')::int, 0)"
-    _f = db.sql(f"""
+    _f = rows(db.sql(f"""
         with f as (
             select 'corpus (operators derived here)' grp, *, {_wild} wild from read_json_auto('{_docs}/data-faults-wild/*.ndjson', union_by_name=true) where status = 'ok'
             union all by name
             select 'held out (five other repositories)' grp, *, {_wild} wild from read_json_auto('{_docs}/data-faults-heldout/*.ndjson', union_by_name=true) where status = 'ok'
+        ),
+        agg as (
+            select grp, count(*) faults,
+                count(*) filter (where coupled_on_fix - wild > 0) old_ops,
+                count(*) filter (where coupled_on_fix > 0) with_wild,
+                avg(chance_on_fix) filter (where chance_on_fix >= 0) chance
+            from f group by grp
         )
-        select grp, count(*) faults,
-            count(*) filter (where coupled_on_fix - wild > 0) old_ops,
-            count(*) filter (where coupled_on_fix > 0) with_wild,
-            avg(chance_on_fix) filter (where chance_on_fix >= 0) chance
-        from f group by grp
-    """).df()
-    _gained = db.sql(f"""
+        select *, old_ops / faults::double old_share, with_wild / faults::double new_share,
+            if(old_ops <> with_wild, printf('%.0f%% → %.0f%%', 100.0 * old_ops / faults, 100.0 * with_wild / faults), printf('%.0f%% (no gain)', 100.0 * old_ops / faults)) label
+        from agg
+    """))
+    _gained = rows(db.sql(f"""
         select repo, left(subject, 60) subject, to_json(coupled_on_fix_operators) ops
         from read_json_auto('{_docs}/data-faults-wild/*.ndjson', union_by_name=true)
         where status = 'ok' and coupled_on_fix > 0 and coupled_on_fix = {_wild}
-    """).df()
-    _f["old_share"] = _f.old_ops / _f.faults
-    _f["new_share"] = _f.with_wild / _f.faults
-    _f["label"] = _f.apply(lambda r: f"{r.old_share:.0%} → {r.new_share:.0%}" if r.old_ops != r.with_wild else f"{r.old_share:.0%} (no gain)", axis=1)
-    _h = _f.set_index("grp").loc["held out (five other repositories)"]
+    """))
+    _h = next(r for r in _f if r["grp"] == "held out (five other repositories)")
     _chart = dumbbell(
         _f,
         y="grp",
@@ -1113,19 +1255,21 @@ def _(alt, db, dumbbell, mo, title):
         colors=("#94a3b8", "#2563eb"),
         x_title="real bugs coupled to a mutant on fix lines",
         x_fmt="%",
-        x_scale=alt.Scale(domain=[0, 1.05]),
+        x_scale=alt.Scale(domain=[0, 1], nice=False),
         sort=["corpus (operators derived here)", "held out (five other repositories)"],
         label="label",
-        tooltip=["grp", "_series", "faults", alt.Tooltip("_val:Q", format=".1%")],
+        tooltip=["grp:N", "_series:N", "faults:Q", alt.Tooltip("_val:Q", format=".1%")],
     ).properties(
         width=520,
         height=115,
         title=title(
-            f"Fix-derived operators add 0 held-out bugs ({int(_h.old_ops)}/{int(_h.faults)} either way)",
+            f"Fix-derived operators add 0 held-out bugs ({_h['old_ops']}/{_h['faults']} either way)",
             "LIT (string/regexp literals), CPY (defensive copies), PNC (panic instead of returning error).",
         ),
     )
-    _md = "| repo | fix | operator that couples it |\n|---|---|---|\n" + "".join(f"| {r.repo} | {r.subject} | `{r.ops}` |\n" for r in _gained.itertuples())
+    _md = "| repo | fix | operator that couples it |\n|---|---|---|\n" + "".join(
+        f"| {r['repo']} | {r['subject']} | `{r['ops']}` |\n" for r in _gained
+    )
     mo.vstack(
         [
             mo.md("## 14. Do operators inverted from real fixes help?"),
@@ -1144,20 +1288,24 @@ def _(alt, db, dumbbell, mo, title):
 
 
 @app.cell
-def _(alt, db, dumbbell, mo, title):
+def _(alt, db, dumbbell, mo, one, rows, title):
     _dir = mo.notebook_dir() / "data-fast-failfast"
-    _t = db.sql(f"select * from read_json_auto('{_dir}/timings.ndjson')").df()
-    _agg = _t.groupby(["cmd", "repo", "mode"], as_index=False).agg(
-        med=("wall_s", "median"),
-        lo=("wall_s", "min"),
-        hi=("wall_s", "max"),
-    )
-    _all = _agg[_agg.cmd == "killmatrix_all"].copy()
-    _w = _all.pivot(index="repo", columns="mode", values="med").reset_index().sort_values("before", ascending=False)
-    _w["label"] = _w.apply(lambda r: f"{r.before:.1f}s → {r.after:.1f}s ({r.before / r.after:.1f}×)", axis=1)
-    _tot = _all.groupby("mode").med.sum()
-    _def = _agg[_agg.cmd == "mutant_default"].groupby("mode").med.sum()
-    _sem = _all[_all.repo == "semver"].set_index("mode").med
+    _ = db.sql(f"""
+        create or replace temp view ff15 as
+        select cmd, repo, mode, median(wall_s) med
+        from read_json_auto('{_dir}/timings.ndjson') group by all
+    """)
+    _w = rows(db.sql("""
+        select repo,
+            any_value(med) filter (where mode = 'before') before,
+            any_value(med) filter (where mode = 'after') after,
+            printf('%.1fs → %.1fs (%.1f×)', any_value(med) filter (where mode = 'before'), any_value(med) filter (where mode = 'after'),
+                any_value(med) filter (where mode = 'before') / any_value(med) filter (where mode = 'after')) label
+        from ff15 where cmd = 'killmatrix_all' group by repo order by before desc
+    """))
+    _tot = one(db.sql("select sum(med) filter (where mode = 'before') before, sum(med) filter (where mode = 'after') after from ff15 where cmd = 'killmatrix_all'"))
+    _def = one(db.sql("select sum(med) filter (where mode = 'before') before, sum(med) filter (where mode = 'after') after from ff15 where cmd = 'mutant_default'"))
+    _sem = next(r for r in _w if r["repo"] == "semver")
     _chart = dumbbell(
         _w,
         y="repo",
@@ -1166,10 +1314,10 @@ def _(alt, db, dumbbell, mo, title):
         names=("before", "after"),
         colors=("#94a3b8", "#2563eb"),
         x_title="median wall seconds over 3 interleaved runs (-j 8)",
-        x_scale=alt.Scale(domain=[0, float(_w.before.max() * 1.3)]),
-        sort=_w.repo.tolist(),
+        x_scale=alt.Scale(domain=[0, max(r["before"] for r in _w) * 1.3]),
+        sort=[r["repo"] for r in _w],
         label="label",
-        tooltip=["repo", "_series", alt.Tooltip("_val:Q", format=".2f")],
+        tooltip=["repo:N", "_series:N", alt.Tooltip("_val:Q", format=".2f")],
     ).properties(
         width=540,
         height=210,
@@ -1220,20 +1368,24 @@ def _(alt, db, dumbbell, mo, title):
 
 
 @app.cell
-def _(alt, db, dumbbell, mo, title):
+def _(alt, db, dumbbell, mo, one, rows, title):
     _dir = mo.notebook_dir() / "data-speed"
-    _t = db.sql(f"select * from read_json_auto('{_dir}/timings.ndjson')").df()
-    _agg = _t.groupby(["cmd", "repo", "mode"], as_index=False).agg(
-        med=("wall_s", "median"),
-        lo=("wall_s", "min"),
-        hi=("wall_s", "max"),
-    )
-    _all = _agg[_agg.cmd == "killmatrix_all"].copy()
-    _w = _all.pivot(index="repo", columns="mode", values="med").reset_index().sort_values("before", ascending=False)
-    _w["label"] = _w.apply(lambda r: f"{r.before:.1f}s → {r.after:.1f}s ({r.before / r.after:.1f}×)", axis=1)
-    _tot = _all.groupby("mode").med.sum()
-    _def = _agg[_agg.cmd == "mutant_default"].groupby("mode").med.sum()
-    _gv = _all[_all.repo == "go-version"].set_index("mode").med
+    _ = db.sql(f"""
+        create or replace temp view sp16 as
+        select cmd, repo, mode, median(wall_s) med
+        from read_json_auto('{_dir}/timings.ndjson') group by all
+    """)
+    _w = rows(db.sql("""
+        select repo,
+            any_value(med) filter (where mode = 'before') before,
+            any_value(med) filter (where mode = 'after') after,
+            printf('%.1fs → %.1fs (%.1f×)', any_value(med) filter (where mode = 'before'), any_value(med) filter (where mode = 'after'),
+                any_value(med) filter (where mode = 'before') / any_value(med) filter (where mode = 'after')) label
+        from sp16 where cmd = 'killmatrix_all' group by repo order by before desc
+    """))
+    _tot = one(db.sql("select sum(med) filter (where mode = 'before') before, sum(med) filter (where mode = 'after') after from sp16 where cmd = 'killmatrix_all'"))
+    _def = one(db.sql("select sum(med) filter (where mode = 'before') before, sum(med) filter (where mode = 'after') after from sp16 where cmd = 'mutant_default'"))
+    _gv = next(r for r in _w if r["repo"] == "go-version")
     _chart = dumbbell(
         _w,
         y="repo",
@@ -1242,10 +1394,10 @@ def _(alt, db, dumbbell, mo, title):
         names=("before", "after"),
         colors=("#94a3b8", "#2563eb"),
         x_title="median wall seconds over 3 interleaved runs (-j 8)",
-        x_scale=alt.Scale(domain=[0, float(_w.before.max() * 1.3)]),
-        sort=_w.repo.tolist(),
+        x_scale=alt.Scale(domain=[0, max(r["before"] for r in _w) * 1.3]),
+        sort=[r["repo"] for r in _w],
         label="label",
-        tooltip=["repo", "_series", alt.Tooltip("_val:Q", format=".2f")],
+        tooltip=["repo:N", "_series:N", alt.Tooltip("_val:Q", format=".2f")],
     ).properties(
         width=540,
         height=210,
@@ -1297,12 +1449,13 @@ def _(alt, db, dumbbell, mo, title):
 
 
 @app.cell
-def _(alt, db, mo, pd, title):
+def _(alt, data, db, mo, one, rows, title):
     _docs = mo.notebook_dir()
     # One event per (top-level test, mutant) that failed against the mutant:
     # killed if the failure was confirmed, flaky if Confirm threw it out.
     # Mutant ids stand in for run order, which -j 8 only roughly follows.
-    _sim = db.sql(f"""
+    _ = db.sql(f"""
+        create or replace temp table sim17 as
         with r as (
             select split_part(filename, '/', -2) repo, * from read_json_auto('{_docs}/data-verdicts/*/results.ndjson.gz', filename=true)
             where status in ('killed', 'flaky')
@@ -1325,30 +1478,30 @@ def _(alt, db, mo, pd, title):
             count(distinct (repo, mutant_id)) filter (where trusted and status = 'flaky' and (repo, mutant_id) in (select (repo, mutant_id) from only_flaky)) wrong,
             (select count(*) from only_flaky) flaky_mutants
         from x group by n order by n
-    """).df()
-    _long = pd.concat(
-        [
-            _sim.assign(what="kills still confirmed (cost)", share=_sim.confirmed),
-            _sim.assign(what="flaky-only mutants called killed (gaps hidden)", share=_sim.wrong / _sim.flaky_mutants),
-        ]
-    )
+    """)
+    _long = rows(db.sql("""
+        with l as (
+            select n, 'kills still confirmed (cost)' what, confirmed share from sim17
+            union all
+            select n, 'flaky-only mutants called killed (gaps hidden)', wrong / flaky_mutants from sim17
+        )
+        select *, printf('%.0f%% %s', share * 100, what) tag, n = max(n) over () last from l
+    """))
     _scale17 = alt.Scale(domain=["kills still confirmed (cost)", "flaky-only mutants called killed (gaps hidden)"], range=["#2563eb", "#dc2626"])
     _lines = (
-        alt.Chart(_long)
+        alt.Chart(data(_long))
         .mark_line(strokeWidth=2.5, point=alt.OverlayMarkDef(size=55))
         .encode(
             x=alt.X("n:O", title="trust a test after N clean confirmations in a row", axis=alt.Axis(labelAngle=0)),
             y=alt.Y("share:Q", title=None, axis=alt.Axis(format="%"), scale=alt.Scale(domain=[0, 1])),
             color=alt.Color("what:N", legend=None, scale=_scale17),
-            tooltip=["n", "what", alt.Tooltip("share:Q", format=".1%")],
+            tooltip=["n:O", "what:N", alt.Tooltip("share:Q", format=".1%")],
         )
     )
-    _end = _long[_long.n == _long.n.max()].copy()
-    _end["tag"] = _end.apply(lambda r: f"{r.share:.0%} {r.what}", axis=1)
-    _end_lbl = alt.Chart(_end).mark_text(align="left", dx=8, fontSize=11, fontWeight=600).encode(
+    _end_lbl = alt.Chart(data([r for r in _long if r["last"]])).mark_text(align="left", dx=8, fontSize=11, fontWeight=600).encode(
         x="n:O", y="share:Q", text="tag:N", color=alt.Color("what:N", legend=None, scale=_scale17)
     )
-    _n10 = alt.Chart(pd.DataFrame({"n": [10]})).mark_rule(strokeDash=[3, 3], color="#94a3b8").encode(x="n:O")
+    _n10 = alt.Chart(data([{"n": 10}])).mark_rule(strokeDash=[3, 3], color="#94a3b8").encode(x="n:O")
     _chart = (_n10 + _lines + _end_lbl).properties(
         width=400,
         height=220,
@@ -1357,14 +1510,14 @@ def _(alt, db, mo, pd, title):
             "Simulated on 3 services' confirmed verdicts (§13). Dashed line: N = 10.",
         ),
     )
-    _10 = _sim.set_index("n").loc[10]
+    _10 = one(db.sql("from sim17 where n = 10"))
     mo.vstack(
         [
             mo.md("## 17. Can we stop confirming reliable tests?"),
             _chart,
             mo.md(rf"""
             - **Idea:** Confirming a kill adds 2 runs (mutant again, then original). Stop confirming a test after N clean kills in a row.
-            - **Result:** Flakiness comes from CPU load, not specific tests. `yamux` timing tests confirm cleanly many times, then flake under load. At N = 10, {_10.confirmed:.0%} of kills still get confirmed, yet {int(_10.wrong)}/{int(_10.flaky_mutants)} flaky-only mutants turn into fake kills.
+            - **Result:** Flakiness comes from CPU load, not specific tests. `yamux` timing tests confirm cleanly many times, then flake under load. At N = 10, {_10['confirmed']:.0%} of kills still get confirmed, yet {_10['wrong']}/{_10['flaky_mutants']} flaky-only mutants turn into fake kills.
             - **Decision:** Dropped. Every kill is confirmed.
             """),
         ]
@@ -1373,29 +1526,34 @@ def _(alt, db, mo, pd, title):
 
 
 @app.cell
-def _(alt, db, mo, pd, title):
+def _(alt, data, db, mo, rows, title):
     _docs = mo.notebook_dir()
     # One row per build and run of cmd/bench: M, and the errors behind F.
-    _m = db.sql(f"""
+    _ = db.sql(f"""
+        create or replace temp table pad18 as
         with r as (select split_part(split_part(filename, '/', -1), '.', 1) run, * from read_json_auto('{_docs}/data-bench/pad-*.ndjson', filename=true, union_by_name=true))
         select run, bin,
             case bin when 'main' then 1000 when 'pad500' then 500 when 'pad250' then 250 when 'pad100' then 100 when 'pr21' then 100 else 1 end pad_ms,
-            max(m) m, max(t) t, sum(hidden) hidden, sum(timeout) timeout
+            max(m) m, max(t) t, sum(hidden)::int hidden, sum(timeout)::int timeout
         from r group by all having max(m) is not null order by run, pad_ms
-    """).df()
-    _lib = _m[~_m.run.isin(["pad-services", "pad-final"])]
-    _fin = _m[_m.run == "pad-final"].set_index("bin")
+    """)
+    _lib = rows(db.sql("from pad18 where run not in ('pad-services', 'pad-final')"))
+    _by_bin = lambda run: {r["bin"]: r for r in rows(db.sql("from pad18 where run = $run", params={"run": run}))}
+    _fin = _by_bin("pad-final")
+    _svc = _by_bin("pad-services")
+    _q = _by_bin("pad-quiet-2")
+    _base = _by_bin("pad-quiet-1")["main"]
     _lines = (
-        alt.Chart(_lib)
+        alt.Chart(data(_lib))
         .mark_line(strokeWidth=2.2, point=alt.OverlayMarkDef(size=55))
         .encode(
             x=alt.X("pad_ms:Q", title="timeout pad over 3× a test's baseline (ms, log)", scale=alt.Scale(type="log", domain=[1, 1000])),
             y=alt.Y("m:Q", title="M", scale=alt.Scale(domain=[1.5, 1.8])),
             color=alt.Color("run:N", title=None, scale=alt.Scale(range=["#2563eb", "#0d9488", "#ea580c"])),
-            tooltip=["run", "bin", alt.Tooltip("m:Q", format=".3f"), alt.Tooltip("t:Q", format=".1f", title="T (s)"), "hidden", "timeout"],
+            tooltip=["run:N", "bin:N", alt.Tooltip("m:Q", format=".3f"), alt.Tooltip("t:Q", format=".1f", title="T (s)"), "hidden:Q", "timeout:Q"],
         )
     )
-    _pick = alt.Chart(pd.DataFrame({"x": [100], "t": ["chosen: 100 ms"]}))
+    _pick = alt.Chart(data([{"x": 100, "t": "chosen: 100 ms"}]))
     _pick_rule = _pick.mark_rule(strokeDash=[4, 4], color="#2563eb").encode(x="x:Q")
     _pick_lbl = _pick.mark_text(align="left", dx=5, y=10, fontSize=10, fontWeight=600, color="#2563eb").encode(x="x:Q", text="t:N")
     _chart = (_pick_rule + _pick_lbl + _lines).properties(
@@ -1406,9 +1564,6 @@ def _(alt, db, mo, pd, title):
             "6 libraries, -j 8, worst of 3 reps. pad-stress ran beside 4 busy loops. 1 ms causes false timeouts.",
         ),
     )
-    _svc = _m[_m.run == "pad-services"].set_index("bin")
-    _q = _lib[_lib.run == "pad-quiet-2"].set_index("bin")
-    _base = _lib[(_lib.run == "pad-quiet-1") & (_lib.bin == "main")].iloc[0]
     mo.vstack(
         [
             mo.md("## 18. What timeout pad works best?"),
@@ -1416,9 +1571,9 @@ def _(alt, db, mo, pd, title):
             mo.md(rf"""
             - **Metric:** `M = D · F · ((876 + 2) / (T + 2))^0.18` from `cmd/bench` (combines detection, fidelity, and speed).
             - **Why pad matters:** Timeout = 3× baseline + pad (was 1 s). Fast tests pay the pad twice on every hang because `Confirm` reruns timeouts.
-            - **Result:** Cutting pad from 1 s to 100 ms drops T `{_base.t:.1f} → {_q.loc['pad100'].t:.1f} s` and lifts M `{_base.m:.3f} → {_q.loc['pad100'].m:.3f}` with 0 extra errors (even under load). At 1 ms, {int(_q.loc['pad1'].hidden)} gaps hide behind false timeouts.
-            - **Held out (`cron`, `retryablehttp`):** 100 ms hides 0 gaps ({int(_svc.loc['pad100'].hidden)} hidden, {int(_svc.loc['pad100'].timeout)} kills→timeouts vs {int(_svc.loc['main'].timeout)} at 1 s).
-            - **Guards:** Batch timeout now sums test baselines (not max), and timeout confirmation gets 3× the limit. Final build: M `{_fin.loc['pr21'].m:.3f}` vs `{_fin.loc['main'].m:.3f}` (T `{_fin.loc['pr21'].t:.1f}` vs `{_fin.loc['main'].t:.1f} s`), 0 extra errors.
+            - **Result:** Cutting pad from 1 s to 100 ms drops T `{_base['t']:.1f} → {_q['pad100']['t']:.1f} s` and lifts M `{_base['m']:.3f} → {_q['pad100']['m']:.3f}` with 0 extra errors (even under load). At 1 ms, {_q['pad1']['hidden']} gaps hide behind false timeouts.
+            - **Held out (`cron`, `retryablehttp`):** 100 ms hides 0 gaps ({_svc['pad100']['hidden']} hidden, {_svc['pad100']['timeout']} kills→timeouts vs {_svc['main']['timeout']} at 1 s).
+            - **Guards:** Batch timeout now sums test baselines (not max), and timeout confirmation gets 3× the limit. Final build: M `{_fin['pr21']['m']:.3f}` vs `{_fin['main']['m']:.3f}` (T `{_fin['pr21']['t']:.1f}` vs `{_fin['main']['t']:.1f} s`), 0 extra errors.
             - **Decision:** `allele` uses 100 ms pad; `killmatrix` keeps 1 s for reference runs.
             """),
         ]
@@ -1427,15 +1582,16 @@ def _(alt, db, mo, pd, title):
 
 
 @app.cell
-def _(alt, db, dumbbell, mo, title):
-    _docs = mo.notebook_dir()
-    _r = db.sql(f"""
-        select bin, repo, median(wall_s) t from read_json_auto('{_docs}/data-bench/infect.ndjson', union_by_name=true)
-        where wall_s is not null group by all
-    """).df()
-    _w = _r.pivot(index="repo", columns="bin", values="t").reset_index().sort_values("main", ascending=False)
-    _w["label"] = _w.apply(lambda r: f"{r.main:.1f}s → {r.infect:.1f}s", axis=1)
-    _m = db.sql(f"select bin, m, t, f from read_json_auto('{_docs}/data-bench/infect.ndjson', union_by_name=true) where m is not null").df().set_index("bin")
+def _(alt, db, dumbbell, mo, rows, title):
+    _src = f"read_json_auto('{mo.notebook_dir()}/data-bench/infect.ndjson', union_by_name=true)"
+    _w = rows(db.sql(f"""
+        with p as (
+            pivot (select bin, repo, wall_s from {_src} where wall_s is not null)
+            on bin in ('main', 'infect') using median(wall_s) group by repo
+        )
+        select *, printf('%.1fs → %.1fs', main, infect) label from p order by main desc
+    """))
+    _m = {r["bin"]: r for r in rows(db.sql(f"select bin, m, t, f from {_src} where m is not null"))}
     _chart = dumbbell(
         _w,
         y="repo",
@@ -1444,15 +1600,15 @@ def _(alt, db, dumbbell, mo, title):
         names=("main", "infect"),
         colors=("#94a3b8", "#2563eb"),
         x_title="median wall time over 5 reps (s)",
-        x_scale=alt.Scale(domain=[0, float(_w.main.max() * 1.25)]),
-        sort=_w.repo.tolist(),
+        x_scale=alt.Scale(domain=[0, max(r["main"] for r in _w) * 1.25]),
+        sort=[r["repo"] for r in _w],
         label="label",
-        tooltip=["repo", "_series", alt.Tooltip("_val:Q", format=".2f")],
+        tooltip=["repo:N", "_series:N", alt.Tooltip("_val:Q", format=".2f")],
     ).properties(
         width=520,
         height=200,
         title=title(
-            f"Skipping non-infecting tests: M {_m.loc['main'].m:.3f} → {_m.loc['infect'].m:.3f}",
+            f"Skipping non-infecting tests: M {_m['main']['m']:.3f} → {_m['infect']['m']:.3f}",
             "6 libraries, -j 8, 5 reps. Main win is uuid, where survivors skip a 1 s test.",
         ),
     )
@@ -1462,7 +1618,7 @@ def _(alt, db, dumbbell, mo, title):
             _chart,
             mo.md(rf"""
             - **How it works:** A mutant affects a test only if it computes a different value (weak mutation; Howden 1982, Just et al. ISSTA 2014). Baseline helpers already see both operands and log which mutants differ. Tests that never infect a mutant are skipped. Statements, op-assigns, div-by-zero, short-circuited sides, and skipped calls/receives (`if s.Scan()` → `true`) always count as infected.
-            - **Result:** T `{_m.loc['main'].t:.1f} → {_m.loc['infect'].t:.1f} s`, F unchanged (`{_m.loc['infect'].f:.4f}`). Gain is modest (+1.1–1.5% M) because most survivors do infect state, they just fail to fail an assertion.
+            - **Result:** T `{_m['main']['t']:.1f} → {_m['infect']['t']:.1f} s`, F unchanged (`{_m['infect']['f']:.4f}`). Gain is modest (+1.1–1.5% M) because most survivors do infect state, they just fail to fail an assertion.
             - **Risk:** A wrong skip (e.g. clock-dependent) can only cause a false gap, never hide a real one.
             - **Decision:** Enabled by default (`Infect`).
             """),
@@ -1472,15 +1628,16 @@ def _(alt, db, dumbbell, mo, title):
 
 
 @app.cell
-def _(alt, db, dumbbell, mo, title):
-    _docs = mo.notebook_dir()
-    _r = db.sql(f"""
-        select bin, repo, median(wall_s) t from read_json_auto('{_docs}/data-bench/v2-clone.ndjson', union_by_name=true)
-        where wall_s is not null group by all
-    """).df()
-    _w = _r.pivot(index="repo", columns="bin", values="t").reset_index().sort_values("main", ascending=False)
-    _w["label"] = _w.apply(lambda r: f"{r.main:.1f}s → {r.clone:.1f}s", axis=1)
-    _m = db.sql(f"select bin, m, t, f from read_json_auto('{_docs}/data-bench/v2-clone.ndjson', union_by_name=true) where m is not null").df().set_index("bin")
+def _(alt, db, dumbbell, mo, rows, title):
+    _src = f"read_json_auto('{mo.notebook_dir()}/data-bench/v2-clone.ndjson', union_by_name=true)"
+    _w = rows(db.sql(f"""
+        with p as (
+            pivot (select bin, repo, wall_s from {_src} where wall_s is not null)
+            on bin in ('main', 'clone') using median(wall_s) group by repo
+        )
+        select *, printf('%.1fs → %.1fs', main, clone) label from p order by main desc
+    """))
+    _m = {r["bin"]: r for r in rows(db.sql(f"select bin, m, t, f from {_src} where m is not null"))}
     _chart = dumbbell(
         _w,
         y="repo",
@@ -1489,15 +1646,15 @@ def _(alt, db, dumbbell, mo, title):
         names=("main", "clone"),
         colors=("#94a3b8", "#2563eb"),
         x_title="median wall time over 3 reps (s)",
-        x_scale=alt.Scale(domain=[0, float(_w.main.max() * 1.25)]),
-        sort=_w.repo.tolist(),
+        x_scale=alt.Scale(domain=[0, max(r["main"] for r in _w) * 1.25]),
+        sort=[r["repo"] for r in _w],
         label="label",
-        tooltip=["repo", "_series", alt.Tooltip("_val:Q", format=".2f")],
+        tooltip=["repo:N", "_series:N", alt.Tooltip("_val:Q", format=".2f")],
     ).properties(
         width=520,
         height=270,
         title=title(
-            f"Running unmutated functions as written: M v2 {_m.loc['main'].m:.3f} → {_m.loc['clone'].m:.3f}",
+            f"Running unmutated functions as written: M v2 {_m['main']['m']:.3f} → {_m['clone']['m']:.3f}",
             "10 libraries (M v2), -j 8, 3 reps. Hot loops in sjson and decimal benefit most.",
         ),
     )
@@ -1508,7 +1665,7 @@ def _(alt, db, dumbbell, mo, title):
             mo.md(rf"""
             - **Problem:** Even with no mutant active, the schema binary ran `sjson`'s fuzz test 4.5× slower. Helper calls block inlining and bounds-check elimination.
             - **Fix:** `Embed` clones each mutated function: `if _mutOff(lo, hi) {{ <original> }} else {{ <with helpers> }}`. Only the active mutant's function (or baseline) enters the helper path. Functions with labels or top-level `:=` reusing params/receivers/results are not cloned.
-            - **Result:** T `{_m.loc['main'].t:.1f} → {_m.loc['clone'].t:.1f} s`, F unchanged (`{_m.loc['clone'].f:.4f}`). `sjson`: 45 → 27 s, same verdicts.
+            - **Result:** T `{_m['main']['t']:.1f} → {_m['clone']['t']:.1f} s`, F unchanged (`{_m['clone']['f']:.4f}`). `sjson`: 45 → 27 s, same verdicts.
             - **Decision:** Enabled in `Embed`.
             """),
         ]
@@ -1517,43 +1674,49 @@ def _(alt, db, dumbbell, mo, title):
 
 
 @app.cell
-def _(alt, db, mo, pd, title):
+def _(alt, data, db, mo, rows, title):
     _docs = mo.notebook_dir()
-    _j = db.sql(f"""
-        select s.split, s.rule, s.j, s.dj, s.dj_se, s.r5, s.reached_line_hit, d.d, d.corpus_survivors
+    _order = ["R2b", "hash", "uninfected first", "fewest infected (>0)", "tiered", "most infected"]
+    _ = db.sql(f"""
+        create or replace temp table sel21 as
+        select s.split, s.rule, s.j, s.dj, s.dj_se, s.r5, s.reached_line_hit, d.d, d.corpus_survivors,
+            s.dj - 2 * s.dj_se lo, s.dj + 2 * s.dj_se hi
         from read_json_auto('{_docs}/data-selection/selection.ndjson') s
         left join read_json_auto('{_docs}/data-selection/selection-d.ndjson') d using (rule)
-    """).df()
-    _sp = _j[_j.split != "all"].assign(lo=lambda x: x.dj - 2 * x.dj_se, hi=lambda x: x.dj + 2 * x.dj_se)
-    _xhi = max(0.15, float(_sp.hi.max()) + 0.02)
-    _base = alt.Chart(_sp).encode(
-        y=alt.Y("rule:N", title=None, sort=["R2b", "hash", "uninfected first", "fewest infected (>0)", "tiered", "most infected"]),
+    """)
+    _sp = rows(db.sql("from sel21 where split <> 'all'"))
+    _xhi = max(0.15, max(r["hi"] for r in _sp) + 0.02)
+    _base = alt.Chart(data(_sp)).encode(
+        y=alt.Y("rule:N", title=None, sort=_order),
         yOffset=alt.YOffset("split:N"),
         color=alt.Color("split:N", title=None, scale=alt.Scale(range=["#2563eb", "#ea580c"])),
     )
-    _shade = alt.Chart(pd.DataFrame({"x0": [0], "x1": [_xhi]})).mark_rect(color="#eff6ff", opacity=0.7).encode(x="x0:Q", x2="x1:Q")
-    _zero = alt.Chart(pd.DataFrame({"x": [0]})).mark_rule(color="#64748b", strokeDash=[3, 3]).encode(x="x:Q")
-    _cue = alt.Chart(pd.DataFrame({"x": [0.005], "t": ["beats hash →"]})).mark_text(align="left", y=-8, fontSize=10, color="#2563eb").encode(x="x:Q", text="t:N")
+    _shade = alt.Chart(data([{"x0": 0, "x1": _xhi}])).mark_rect(color="#eff6ff", opacity=0.7).encode(x="x0:Q", x2="x1:Q")
+    _zero = alt.Chart(data([{"x": 0}])).mark_rule(color="#64748b", strokeDash=[3, 3]).encode(x="x:Q")
+    _cue = alt.Chart(data([{"x": 0.005, "t": "beats hash →"}])).mark_text(align="left", y=-8, fontSize=10, color="#2563eb").encode(x="x:Q", text="t:N")
     _chart = (
-        (_shade + _zero + _cue + _base.mark_rule(strokeWidth=2).encode(x=alt.X("lo:Q", title="ΔJ against hash, ± 2 SE (paired over faults)"), x2="hi:Q") + _base.mark_point(filled=True, size=65).encode(x="dj:Q", tooltip=["split", "rule", alt.Tooltip("dj:Q", format="+.3f"), alt.Tooltip("dj_se:Q", format=".3f")]))
+        (_shade + _zero + _cue + _base.mark_rule(strokeWidth=2).encode(x=alt.X("lo:Q", title="ΔJ against hash, ± 2 SE (paired over faults)"), x2="hi:Q") + _base.mark_point(filled=True, size=65).encode(x="dj:Q", tooltip=["split:N", "rule:N", alt.Tooltip("dj:Q", format="+.3f"), alt.Tooltip("dj_se:Q", format=".3f")]))
         .properties(width=520, height=240, title=title(
             "Only R2b gains J on both tuning and held-out bugs",
             "79 real bugs (44 tuning, 35 held-out), one mutant per line, tested with pre-fix suites.",
         ))
     )
-    _a = _j[_j.split == "all"].set_index("rule")
-    _t = _a[["d", "corpus_survivors", "j", "r5", "reached_line_hit"]].rename(columns={"d": "D (corpus)", "corpus_survivors": "survivors (corpus)", "j": "J", "r5": "R5", "reached_line_hit": "reached-line hit"}).round(3)
+    _a = {r["rule"]: r for r in rows(db.sql("from sel21 where split = 'all'"))}
+    _t = rows(db.sql("""
+        select rule, round(d, 3) "D (corpus)", corpus_survivors "survivors (corpus)", round(j, 3) "J", round(r5, 3) "R5", round(reached_line_hit, 3) "reached-line hit"
+        from sel21 where split = 'all' order by list_position($order, rule)
+    """, params={"order": _order}))
     mo.vstack(
         [
             mo.md("## 21. Which mutant should each line keep?"),
             _chart,
-            mo.ui.table(_t.reset_index(), selection=None),
+            mo.ui.table(_t, selection=None),
             mo.md(rf"""
             - **Question:** Each line keeps one mutant. Should we pick using baseline reach and infection counts instead of a fixed hash?
             - **Data:** `cmd/faults -detail` logged per-mutant fault coupling and old-suite reach/infection across 79 real fixes (`data-faults/detail.ndjson.gz`; scored by `docs/faultsel.py`).
-            - **One-sided metrics mislead:** D misses untested code ("fewest infected" raises D to {_a.loc['fewest infected (>0)'].d:.3f} but catches fewer real bugs). R5 rewards hiding survivors ("most infected" beats hash). Hit rate ignores noise ("uninfected first" adds +56% survivors).
+            - **One-sided metrics mislead:** D misses untested code ("fewest infected" raises D to {_a['fewest infected (>0)']['d']:.3f} but catches fewer real bugs). R5 rewards hiding survivors ("most infected" beats hash). Hit rate ignores noise ("uninfected first" adds +56% survivors).
             - **Youden's J** weights hits and noisy lines equally (λ = 1), so neither hiding everything nor showing everything wins. At n=79, J resolves differences of ~8–10 points.
-            - **R2b** (prefer unreached site → uninfected non-nil `if` → fewest infected > 0) gains J on both splits (+{_a.loc['R2b'].dj:.3f} ± {_a.loc['R2b'].dj_se:.3f} overall), with D {_a.loc['R2b'].d:.3f} vs hash {_a.loc['hash'].d:.3f} and fewer survivors. Caveat: held-out gain alone is within noise.
+            - **R2b** (prefer unreached site → uninfected non-nil `if` → fewest infected > 0) gains J on both splits (+{_a['R2b']['dj']:.3f} ± {_a['R2b']['dj_se']:.3f} overall), with D {_a['R2b']['d']:.3f} vs hash {_a['hash']['d']:.3f} and fewer survivors. Caveat: held-out gain alone is within noise.
             - **Decision:** Keep M v2 as the main metric; use R2b as the selection candidate, checked with M v2 and J.
             """),
         ]

@@ -31,7 +31,7 @@ brew install ibrhmkoz/tap/allele
 # Go
 go install github.com/ibrhmkoz/allele/cmd/allele@latest
 
-# Agent skill (Claude Code, Antigravity, Cursor, Codex)
+# Agent skill only (Claude Code, Antigravity, Cursor, Codex — install the CLI above too)
 npx skills add ibrhmkoz/allele
 ```
 

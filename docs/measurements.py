@@ -132,7 +132,7 @@ def _(mo, totals):
     # allele measurements
 
     - **Setup:** M1 Pro 16 GiB (AC power), Go 1.27.3, `killmatrix -j 8` (8 mutants in parallel; §6 compares `-j 1`). Measured 2026-11-23: two full runs (`data/`, `data-rerun/`), schemata (`data-schemata/`, §8), schemata + selection (`data-select/`, §9), and `-j 1` on two repos (`data-j1/`).
-    - **Corpus:** 6 pinned repos (`corpus.sh`): glob, go-humanize, go-version, semver, shlex, uuid. {totals['mutants']:,} mutants ({totals['compiled']:,} compile, {totals['repaired']} repaired), {totals['leaves']} leaf tests ({totals['excluded']} flaky/failing), {totals['results']:,} results.
+    - **Corpus:** 13 pinned repos (`corpus.sh`). 10 libraries with full kill matrices in `data/`: 6 original (glob, go-humanize, go-version, semver, shlex, uuid) plus 4 added for M v2 (bloom, decimal, sjson, xstrings); charts name the set they use. 3 services with verdicts only, no matrix (go-retryablehttp, robfig/cron, hashicorp/yamux; §13, §17, §18). Across the 10 libraries: {totals['mutants']:,} mutants ({totals['compiled']:,} compile, {totals['repaired']} repaired), {totals['leaves']} leaf tests ({totals['excluded']} flaky/failing), {totals['results']:,} results.
     - **Kill matrix:** Baseline runs compile one binary per mutant (`go test -c -vet=off -overlay`, without schemata) and invoke each top-level test separately. Columns are leaf subtests (`-test.v=test2json`). Timeout = 3× baseline + 1 s ({totals['timeouts']:,} timeouts, not counted as kills). Build errors are excluded from scores.
     - **Score:** Share of dominator mutants killed (Kurtz et al., FSE 2016). Strategies are simulated on the matrix: add random tests until every kept mutant dies, then score on all mutants. Each strategy is paired with a random control of equal size (200 test sets × 30 seeds).
     - **Terms:**
@@ -140,6 +140,30 @@ def _(mo, totals):
       - **Dominator:** A minimal mutant subset. Killing them kills every other killable mutant (removes duplicate credit).
       - **Coupled:** A real bug linked to a mutant that only the fix's new tests kill.
       - **Arid:** Code nobody tests directly (logging, metrics, tracing, capacity hints, `//allele:ignore`).
+    """)
+    return
+
+
+@app.cell
+def _(mo):
+    mo.md(r"""
+    ## Summary: what worked vs what was dropped
+
+    | Idea | § | Outcome | Why |
+    |---|---|---|---|
+    | One mutant per line, picked by R2b | 4, 21 | **Kept** (default; `-all` runs every mutant) | Mutants on a line mostly share a fate; R2b shows a bug-coupled mutant on more fault lines than a hash pick, with fewer survivors |
+    | Build repair | 5 | **Kept** | Dropping mutants that fail to build loses dominators |
+    | Equivalence rules | 5 | **Kept** | Cheap: tags survivors that no test could kill |
+    | Schemata | 8 | **Kept** | One binary per package; matrix matches build-per-mutant except on flaky lines |
+    | Function-level test selection | 9 | **Kept** | Skips tests that never reach the mutant's function; site-level missed real kills |
+    | Arid filtering | 13 | **Kept** (`-arid` turns it off) | 100% precision: every tagged survivor was noise |
+    | Batching fast tests + stop on timeout | 15, 16 | **Kept** | Fewer process starts; a timed-out mutant cannot survive |
+    | 100 ms timeout pad | 18 | **Kept** | Faster and higher M than 1 s, with no extra errors under load |
+    | Infect (skip tests that never infect) | 19 | **Kept** | Modest gain, same F |
+    | Function cloning (unmutated code runs without helpers) | 20 | **Kept** | Hot loops run as written: `sjson` 45 → 27 s, same verdicts |
+    | Extreme mutation | 12 | Dropped | Fine-grained runs already catch pseudo-tested functions |
+    | Wild-caught operators | 14 | Dropped | Kept at tag `experiment/wild-caught` |
+    | Skipping Confirm for reliable tests | 17 | Dropped | Flakiness follows CPU load, not tests; every kill is still confirmed |
     """)
     return
 

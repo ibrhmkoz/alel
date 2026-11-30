@@ -62,13 +62,19 @@ From the laptop, in this repo:
 ```sh
 make vm NAME=feat-xyz      # VM from the snapshot; run from Rex, a new tab opens on it in ~/allele
 make vm NAME=feat-xyz      # again on a running VM: just another tab
+make vm-agent NAME=feat-xyz TASK='implement item 3 of docs/backlog.md'   # Claude Code on it
+make vm-agent NAME=feat-xyz AGENT=agy TASK='review PR #18'               # or agy (Gemini)
 make vm-ls                 # your VMs and snapshots
 make vm-rm NAME=feat-xyz   # VM and Rex host gone; fine if already gone
 ```
 
-The recipes call [`scripts/devbox`](../scripts/devbox) (`new`, `rm`, `ls`, `refresh`), which also runs on its own: `scripts/devbox new feat-xyz`.
+The recipes call [`scripts/devbox`](../scripts/devbox) (`new`, `agent`, `rm`, `ls`, `refresh`), which also runs on its own: `scripts/devbox new feat-xyz`.
 
 `make vm` runs `boxd machine new feat-xyz --from-snapshot allele-base --delete-after 7d`, waits for ssh, adds the VM to your Rex hosts with a session in `~/allele` (so the Rex app on your phone reaches it too) and, when run from a Rex terminal, opens a tab with an ssh shell there; elsewhere, `boxd connect feat-xyz`. `--delete-after` destroys a forgotten VM a week later, whatever state it is in; push work before then, set another with `make vm NAME=feat-xyz VM_TTL=2d`, or move it with `boxd machine config set feat-xyz delete-after <duration>`.
+
+`make vm` also copies the laptop's `~/.claude/CLAUDE.md`, if there is one, to `~/.claude/rules/laptop-CLAUDE.md` on the VM. Claude Code reads both that file and boxd's own `~/.claude/CLAUDE.md`, which is a link to boxd's `AGENTS.md`, so don't write to the link.
+
+`make vm-agent` starts the agent interactively, not headless, in the VM's Rex session as its own tab. The Rex app shows it under host `feat-xyz.boxd` (Switch Host), on the laptop or the phone, and you can type to it there. The task goes in as the agent's first message. Claude Code runs with `--permission-mode bypassPermissions` and agy with `--dangerously-skip-permissions`: the VM is throwaway, and the agent would otherwise wait for an approval nobody sees.
 
 On the VM:
 
@@ -100,4 +106,6 @@ The snapshot's caches go stale as `main` moves; `make ci` still works, just slow
 make vm-refresh
 ```
 
-It makes `allele-base` from the snapshot (with a 1h TTL, in case a step fails), pulls `main` and reruns the bootstrap there, saves a new snapshot version and removes the VM again; about a minute. It needs a free machine slot, and refuses to start while an `allele-base` VM runs.
+It makes `allele-base` from the snapshot (with a 1h TTL, in case a step fails), pulls `main` and reruns the bootstrap there, then [`scripts/devbox-agents.sh`](../scripts/devbox-agents.sh), saves a new snapshot version and removes the VM again; about a minute. It needs a free machine slot, and refuses to start while an `allele-base` VM runs.
+
+`devbox-agents.sh` marks the first-run screens of Claude Code (onboarding, trust for `~/allele`, the bypass-permissions warning) and agy (terms, trust for `~/allele`) as done, so agents on new VMs start straight on their task. Skipping agy's screen means you accept the Antigravity CLI terms and its interaction-data collection, as pressing Done there does; agy's settings let you opt out. The script also deletes the sign-ins boxd's integrations write on every boot (`~/.claude/.credentials.json`, agy's OAuth token), so the snapshot holds none.

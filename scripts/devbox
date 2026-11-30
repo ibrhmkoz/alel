@@ -3,6 +3,8 @@
 # snapshot; see docs/devbox.md. Rex reaches each as host NAME.boxd.
 #
 #   scripts/devbox new NAME   VM from the snapshot (idempotent: on a running VM, another tab)
+#   scripts/devbox agent NAME claude|agy [TASK]
+#                             the agent in the VM's Rex session, given TASK
 #   scripts/devbox rm NAME    VM and Rex host gone (fine if already gone)
 #   scripts/devbox ls         VMs and snapshots
 #   scripts/devbox refresh    snapshot brought up to date with main
@@ -46,6 +48,7 @@ cmd_new() {
 		create "$name" --from-snapshot "$VM_BASE" --delete-after "$VM_TTL"
 	fi
 	wait_ssh "$name"
+	copy_rules "$name"
 
 	if ! has_rex; then
 		echo "rex not on PATH: skipped Rex host, session and tab; run: boxd connect $name"
@@ -63,6 +66,51 @@ cmd_new() {
 	else
 		echo "Rex session $name waits on host $host; or run: boxd connect $name"
 	fi
+}
+
+# The VM's ~/.claude/CLAUDE.md is a link to boxd's own AGENTS.md, so the
+# laptop's instructions go in as a rules file beside it.
+copy_rules() {
+	[ -f "$HOME/.claude/CLAUDE.md" ] || return 0
+	ssh "$1.boxd" 'mkdir -p ~/.claude/rules && cat > ~/.claude/rules/laptop-CLAUDE.md' <"$HOME/.claude/CLAUDE.md"
+}
+
+# An interactive agent, not a headless one: anyone on the VM's Rex
+# session (laptop or phone) watches it and can type to it. The snapshot
+# skips the agents' first-run screens (scripts/devbox-agents.sh).
+cmd_agent() {
+	[ $# -le 3 ] || usage
+	local name=${1:-} harness=${2:-} task=${3:-}
+	[ -n "$name" ] && [ -n "$harness" ] || usage
+	local cmd
+	case $harness in
+	claude) cmd='claude --permission-mode bypassPermissions' ;;
+	agy) cmd='agy --dangerously-skip-permissions' ;;
+	*) usage ;;
+	esac
+	has_rex || {
+		echo "rex not on PATH" >&2
+		exit 1
+	}
+	local host=$name.boxd
+	rex_has_host "$host" || {
+		echo "$host: no Rex host; run: scripts/devbox new $name" >&2
+		exit 1
+	}
+	if [ -n "$task" ]; then
+		# The task goes in as a file: quoting it through rex, ssh and two
+		# shells would break on its quotes.
+		local file
+		file=$(printf '%s' "$task" | ssh "$host" 'f=$(mktemp /tmp/task.XXXXXX) && cat > "$f" && echo "$f"')
+		# agy takes the task after -i; claude after --, so a task that
+		# starts with a dash is not read as an option.
+		if [ "$harness" = agy ]; then cmd="$cmd -i"; else cmd="$cmd --"; fi
+		cmd="$cmd \"\$(cat $file)\""
+	fi
+	rex -S "$host" session ls | awk '{print $1}' | grep -qx "$name" ||
+		rex -S "$host" new "$name" -c /home/boxd/allele >/dev/null
+	rex -S "$host" run -s "$name" -c /home/boxd/allele --label "$harness" -- bash -lc "$cmd"
+	echo "$harness runs in Rex session $name on host $host"
 }
 
 cmd_rm() {
@@ -96,13 +144,13 @@ cmd_refresh() {
 	fi
 	create "$VM_BASE" --from-snapshot "$VM_BASE" --delete-after 1h
 	wait_ssh "$VM_BASE"
-	ssh "$VM_BASE.boxd" 'bash -lc "cd ~/allele && git pull -q --ff-only && scripts/devbox-bootstrap.sh"'
+	ssh "$VM_BASE.boxd" 'bash -lc "cd ~/allele && git pull -q --ff-only && scripts/devbox-bootstrap.sh && scripts/devbox-agents.sh"'
 	boxd snapshots save "$VM_BASE" "$VM_BASE"
 	boxd machine rm -y "$VM_BASE"
 }
 
 case ${1:-} in
-new | rm | ls | refresh)
+new | agent | rm | ls | refresh)
 	cmd=$1
 	shift
 	"cmd_$cmd" "$@"

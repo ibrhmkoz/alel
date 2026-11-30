@@ -1,4 +1,4 @@
-.PHONY: ci check lint vet golangci test mutate measurements next-version snapshot vm vm-rm vm-ls vm-refresh
+.PHONY: ci check lint vet golangci test mutate measurements next-version snapshot vm vm-agent vm-rm vm-ls vm-refresh
 
 # Make 4 keeps each parallel job's output together; macOS ships 3.81.
 SYNC := $(if $(filter 4.% 5.%,$(MAKE_VERSION)),--output-sync=target)
@@ -60,6 +60,15 @@ DEVBOX = @VM_BASE=$(VM_BASE) VM_TTL=$(VM_TTL) scripts/devbox
 
 vm:
 	$(DEVBOX) new $(NAME)
+
+# TASK reaches the recipe untouched: $(value) stops make expanding its
+# $ and $(...), and the environment stops the shell running its
+# backticks, as it would with TASK spliced into the recipe.
+VM_TASK := $(value TASK)
+export VM_TASK
+unexport TASK
+vm-agent:
+	$(DEVBOX) agent $(NAME) $(or $(AGENT),claude) "$$VM_TASK"
 
 vm-rm:
 	$(DEVBOX) rm $(NAME)

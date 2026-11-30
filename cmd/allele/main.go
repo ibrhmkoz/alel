@@ -36,7 +36,7 @@ import (
 
 func main() {
 	var o options
-	flag.BoolVar(&o.all, "all", false, "run every mutant on a line, not one")
+	flag.BoolVar(&o.all, "all", false, "run every mutant on a line, not the one default mode picks") //allele:ignore flag wiring; the help text is not tested
 	flag.BoolVar(&o.arid, "arid", false, "also run mutants in logging, metrics, capacity hints and lines marked allele:ignore")
 	base := flag.String("diff", "", "only mutate lines changed since this git revision, working tree included")
 	jobs := flag.Int("j", runtime.NumCPU(), "mutants to run at once")
@@ -93,6 +93,10 @@ func usage(w io.Writer, fs *flag.FlagSet) {
 	fs.SetOutput(w)
 	fs.PrintDefaults()
 	_, _ = fmt.Fprint(w, `
+Default mode keeps one mutant per line, the one a test is least likely to
+catch, so it can pass while -all still finds survivors on the same line.
+The summary says how many candidates the default left out.
+
 Operators:
   ROR  relational: > becomes <, <=, >=, == or !=
   COR  conditions: && and || swap, an if condition becomes true or false

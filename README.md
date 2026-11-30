@@ -14,7 +14,7 @@ survived  pkg/assert/assert.go:113  SDL  (17 tests pass with it)
   -			lines[i] = ""
   +			(deleted)
 
-114 mutants: 105 killed, 5 survived, 0 not covered, 4 timed out, 0 did not build
+114 mutants (of 323 candidates; use -all for all): 105 killed, 5 survived, 0 not covered, 4 timed out, 0 did not build
 in 8.7s
 ```
 
@@ -43,7 +43,7 @@ Prebuilt binaries for macOS, Linux, and Windows are on [Releases](https://github
 |---|---|
 | `allele ./...` | Test every package, one mutant per line |
 | `allele -diff main ./...` | Only mutate lines changed since `main` (includes uncommitted edits and untracked `.go` files) |
-| `allele -all ./...` | Run every mutant on a line, not just one |
+| `allele -all ./...` | Run every mutant on a line, not just one. A default pass can leave survivors `-all` finds on the same line; the summary reads `46 mutants (of 94 candidates; use -all for all)` |
 | `allele -arid ./...` | Include logging, metrics, capacity hints, and ignored lines |
 | `allele -strict ./...` | Exit 1 if any mutant survives or is not covered (for CI) |
 | `allele -json ./...` | Print one JSON object per mutant, all verdicts included |

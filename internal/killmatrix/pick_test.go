@@ -52,9 +52,15 @@ func TestPick(t *testing.T) {
 		4 COR "price > 100 && vip"→"price > 100 || vip" killed
 		5 AOR "price - 20"→"price % 20" killed
 	`)
+	if m.Candidates != 12 {
+		t.Errorf("Candidates = %d, want 12 offered to Pick", m.Candidates)
+	}
 	seen = nil
 	again := run(t, r, dir, ".")
 	assert.EqualText(t, listMutants(again), listMutants(m))
+	if again.Candidates != 12 {
+		t.Errorf("exact cache hit: Candidates = %d, want 12", again.Candidates)
+	}
 	if len(seen) != 0 {
 		t.Errorf("a cache hit picked again: %v", seen)
 	}
@@ -74,6 +80,9 @@ func TestPick(t *testing.T) {
 		t.Errorf("a reused kill left a candidate uncounted:\n%s", strings.Join(seen, "--\n"))
 	}
 	assert.EqualText(t, listMutants(third), listMutants(m))
+	if third.Candidates != 12 {
+		t.Errorf("all-reused cache hit: Candidates = %d, want 12", third.Candidates)
+	}
 	for _, res := range third.Results {
 		if res.MS > 0 {
 			t.Errorf("M%d ran again against test %d", res.MutantID, res.TestID)
@@ -84,8 +93,9 @@ func TestPick(t *testing.T) {
 	// ones Pick kept.
 	all := r
 	all.Pick = nil
-	if n := len(run(t, all, dir, ".").Mutants); n != 12 {
-		t.Errorf("-all after Pick: %d mutants, want 12", n)
+	allM := run(t, all, dir, ".")
+	if len(allM.Mutants) != 12 || allM.Candidates != 12 {
+		t.Errorf("-all after Pick: %d mutants of %d candidates, want 12 of 12", len(allM.Mutants), allM.Candidates)
 	}
 
 	seen = nil
@@ -121,6 +131,9 @@ func TestPickPackages(t *testing.T) {
 	all.Pick = nil
 	patterns := []string{"./discount", "./loop", "./table"}
 	got, every := run(t, r, "testdata", patterns...), run(t, all, "testdata", patterns...)
+	if got.Candidates != len(every.Mutants) {
+		t.Errorf("Candidates = %d across packages, want %d", got.Candidates, len(every.Mutants))
+	}
 	want := map[string]killmatrix.Verdict{}
 	v := every.Verdicts()
 	for _, mu := range every.Mutants {

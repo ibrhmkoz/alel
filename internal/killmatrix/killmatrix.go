@@ -477,6 +477,7 @@ func (r Runner) runPackage(ctx context.Context, m *Matrix, pkg *packages.Package
 				byKey[cm.Key] = cm
 			}
 			if entry.FullKey == snap.fullKey {
+				m.Candidates += len(mutants)
 				// With Pick the cache holds only the mutants it kept; the
 				// other candidates never ran.
 				mutants = keep(m, firstMutant, func(mu Mutant) bool { _, ok := byKey[mutantKey(mu)]; return ok })
@@ -501,6 +502,7 @@ func (r Runner) runPackage(ctx context.Context, m *Matrix, pkg *packages.Package
 					}
 				}
 				if !slices.Contains(reused, false) {
+					m.Candidates += len(mutants)
 					for _, rs := range reusedResults {
 						m.Results = append(m.Results, rs...)
 					}

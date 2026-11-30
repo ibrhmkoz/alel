@@ -142,6 +142,9 @@ func TestVIPAt100(t *testing.T) {
 		t.Fatal(err)
 	}
 	m3b := run(t, r, dir, ".")
+	if m3b.Candidates != 12 {
+		t.Errorf("all-reused L2 hit: Candidates = %d, want 12", m3b.Candidates)
+	}
 	for _, mu := range m3b.Mutants {
 		if v := m3b.Verdicts()[mu.ID]; v != killmatrix.VerdictKilled {
 			t.Errorf("M%d: got %s on all-reused L2 hit, want killed", mu.ID, v)

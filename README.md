@@ -14,7 +14,7 @@ survived  pkg/assert/assert.go:113  SDL  (17 tests pass with it)
   -			lines[i] = ""
   +			(deleted)
 
-114 mutants: 105 killed, 5 survived, 0 not covered, 4 timed out, 0 did not build
+114 mutants (of 323 candidates; use -all for all): 105 killed, 5 survived, 0 not covered, 4 timed out, 0 did not build
 in 8.7s
 ```
 

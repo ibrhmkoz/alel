@@ -17,6 +17,7 @@ On the VM (Ubuntu 24.04, user `boxd`):
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/ibrhmkoz/allele/main/scripts/devbox-bootstrap.sh | bash
+~/allele/scripts/devbox-agents.sh   # agents skip their first-run screens; see Refreshing the base
 git config --global user.name  "Your Name"
 git config --global user.email "you@example.com"
 exit

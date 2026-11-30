@@ -79,6 +79,7 @@ copy_rules() {
 # session (laptop or phone) watches it and can type to it. The snapshot
 # skips the agents' first-run screens (scripts/devbox-agents.sh).
 cmd_agent() {
+	[ $# -le 3 ] || usage
 	local name=${1:-} harness=${2:-} task=${3:-}
 	[ -n "$name" ] && [ -n "$harness" ] || usage
 	local cmd
@@ -100,9 +101,10 @@ cmd_agent() {
 		# The task goes in as a file: quoting it through rex, ssh and two
 		# shells would break on its quotes.
 		local file
-		file=/tmp/task-$harness-$(date +%s).txt
-		printf '%s' "$task" | ssh "$host" "cat > $file"
-		[ "$harness" = agy ] && cmd="$cmd -i" || true
+		file=$(printf '%s' "$task" | ssh "$host" 'f=$(mktemp /tmp/task.XXXXXX) && cat > "$f" && echo "$f"')
+		# agy takes the task after -i; claude after --, so a task that
+		# starts with a dash is not read as an option.
+		if [ "$harness" = agy ]; then cmd="$cmd -i"; else cmd="$cmd --"; fi
 		cmd="$cmd \"\$(cat $file)\""
 	fi
 	rex -S "$host" session ls | awk '{print $1}' | grep -qx "$name" ||

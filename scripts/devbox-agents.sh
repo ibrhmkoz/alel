@@ -17,7 +17,7 @@ repo=${1:-$HOME/allele}
 python3 - "$repo" <<'EOF'
 import json, os, sys
 
-repo = sys.argv[1]
+repo = os.path.realpath(os.path.expanduser(sys.argv[1]))
 home = os.path.expanduser("~")
 
 def update(path, change):

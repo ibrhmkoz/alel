@@ -61,10 +61,14 @@ DEVBOX = @VM_BASE=$(VM_BASE) VM_TTL=$(VM_TTL) scripts/devbox
 vm:
 	$(DEVBOX) new $(NAME)
 
-# TASK reaches the recipe through the environment: spliced in as
-# "$(TASK)", the shell would run the backticks and $(...) inside it.
+# TASK reaches the recipe untouched: $(value) stops make expanding its
+# $ and $(...), and the environment stops the shell running its
+# backticks, as it would with TASK spliced into the recipe.
+VM_TASK := $(value TASK)
+export VM_TASK
+unexport TASK
 vm-agent:
-	$(DEVBOX) agent $(NAME) $(or $(AGENT),claude) "$$TASK"
+	$(DEVBOX) agent $(NAME) $(or $(AGENT),claude) "$$VM_TASK"
 
 vm-rm:
 	$(DEVBOX) rm $(NAME)

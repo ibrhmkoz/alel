@@ -140,7 +140,7 @@ func report(m *killmatrix.Matrix, root string, read func(path string) ([]byte, e
 		case killmatrix.VerdictNotCovered:
 			b.WriteString("  (no test runs this function)")
 		case killmatrix.VerdictSurvived:
-			fmt.Fprintf(&b, "  (%d %s with it)", n, tests)
+			fmt.Fprintf(&b, "  (%d %s with it%s)", n, tests, reachingNames(reaching(m, mu.ID)))
 		case killmatrix.VerdictTimeout:
 			b.WriteString("  (no test failed in time; -strict passes it)")
 		}
@@ -343,4 +343,18 @@ func lineChange(lines []string, mu killmatrix.Mutant) (before, after string) {
 		}
 		at = i
 	}
+}
+
+// reachingNames is ": TestA, TestB, +1 more" for the tests that reach a
+// survivor, or nothing when none is known.
+func reachingNames(names []string) string {
+	if len(names) == 0 {
+		return ""
+	}
+	const shown = 3
+	s := ": " + strings.Join(names[:min(len(names), shown)], ", ")
+	if len(names) > shown {
+		s += fmt.Sprintf(", +%d more", len(names)-shown)
+	}
+	return s
 }

@@ -48,6 +48,7 @@ func main() {
 	asGitHub := flag.Bool("github", false, "also print a GitHub Actions warning for each mutant the report lists")
 	applyTo := flag.String("apply", "", "write mutant `file:line[:n]` (nth on the line, default 1) into the working tree to debug it, and print the undo command")
 	force := flag.Bool("force", false, "with -apply, accept a file with uncommitted changes")
+	explainAt := flag.String("explain", "", "list the tests that reach file:line and how each fares against every mutant on it")
 	showVersion := flag.Bool("version", false, "print the version and exit")
 	flag.Usage = func() { usage(flag.CommandLine.Output(), flag.CommandLine) } //allele:ignore flag wiring; usage is tested
 	flag.Parse()
@@ -78,6 +79,13 @@ func main() {
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
 	defer stop()
+	if *explainAt != "" { //allele:ignore flag wiring; explain is tested
+		if err := runExplain(ctx, o, *jobs, *verbose, *explainAt, flag.Args()); err != nil { //allele:ignore flag wiring
+			fmt.Fprintln(os.Stderr, "allele:", err) //allele:ignore flag wiring
+			os.Exit(2)                              //allele:ignore flag wiring
+		}
+		return //allele:ignore flag wiring
+	}
 	ok, err := run(ctx, o, *base, *jobs, *verbose, out, patterns)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "allele:", err)

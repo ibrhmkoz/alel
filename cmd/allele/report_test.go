@@ -610,3 +610,33 @@ func TestRenderSkippedOtherOutputs(t *testing.T) {
 		in 1.3s
 	`)
 }
+
+func TestReportNamesTestsReachingASurvivor(t *testing.T) {
+	m := &killmatrix.Matrix{
+		Mutants: []killmatrix.Mutant{
+			{ID: 1, Path: "/src/p.go", Line: 2, Col: 3, Operator: mutant.ROR, Original: "a > b", Mutated: "a >= b", Compiled: true},
+			{ID: 2, Path: "/src/p.go", Line: 3, Col: 3, Operator: mutant.ROR, Original: "a < b", Mutated: "a <= b", Compiled: true},
+		},
+		Tests: []killmatrix.Test{{ID: 1, Name: "TestA"}, {ID: 2, Name: "TestB"}, {ID: 3, Name: "TestC"}, {ID: 4, Name: "TestD"}},
+		Results: []killmatrix.Result{
+			{MutantID: 1, TestID: 1, Status: killmatrix.Survived},
+			{MutantID: 1, TestID: 2, Status: killmatrix.Survived},
+			{MutantID: 1, TestID: 3, Status: killmatrix.Survived},
+			{MutantID: 1, TestID: 4, Status: killmatrix.Survived},
+			{MutantID: 2, TestID: 1, Status: killmatrix.Survived},
+			{MutantID: 2, TestID: 2, Status: killmatrix.Survived, Skipped: true},
+		},
+	}
+	read := func(string) ([]byte, error) { return []byte("package p\nx a > b\ny a < b\n"), nil }
+	assert.EqualText(t, report(m, "/src", read), `
+		survived  p.go:2  ROR  (4 tests pass with it: TestA, TestB, TestC, +1 more)
+		  -x a > b
+		  +x a >= b
+
+		survived  p.go:3  ROR  (1 test passes with it: TestA)
+		  -y a < b
+		  +y a <= b
+
+		2 mutants: 0 killed, 2 survived, 0 not covered, 0 timed out, 0 did not build
+	`)
+}

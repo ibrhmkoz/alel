@@ -48,8 +48,10 @@ export PATH="$HOME/.local/bin:$PATH"
 if [ "$(mise --version 2>/dev/null | cut -d' ' -f1)" != "$MISE_VERSION" ]; then
 	curl -fsSL https://mise.run | MISE_VERSION="v$MISE_VERSION" sh
 fi
-# Shims on PATH before .bashrc's interactive guard serve `ssh host cmd`
-# and agents; `mise activate` at the end serves interactive shells.
+# Shims on PATH before .bashrc's interactive guard serve login shells
+# (Rex commands, `bash -lc`); `mise activate` at the end serves
+# interactive ones. boxd runs `ssh host cmd` with /bin/sh and a fixed
+# PATH, reading no rc file, so such commands need `bash -lc`.
 # shellcheck disable=SC2016 # these lines go into .bashrc unexpanded.
 shims='export PATH="$HOME/.local/bin:$HOME/.local/share/mise/shims:$PATH" # mise'
 # shellcheck disable=SC2016
@@ -76,7 +78,9 @@ log "toolchain (mise.lock)"
 mise trust
 mise install --locked
 
-# make ci fills the module, build, test and allele caches the snapshot keeps.
+# make ci fills the module and build caches the snapshot keeps. Go's
+# test cache only matches a later run with the same PATH, and each kind
+# of shell has its own, so a new VM's first make ci reruns the tests.
 log "cache warm-up"
 mise exec -- go mod download
 mise exec -- make ci

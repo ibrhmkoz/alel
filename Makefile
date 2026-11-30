@@ -64,13 +64,19 @@ wait_ssh = @for i in $$(seq 30); do ssh -o BatchMode=yes -o ConnectTimeout=5 $(1
 	echo "$(1).boxd: no ssh after 60s"; exit 1
 has_vm = boxd machine list | awk '{print $$1}' | grep -qx $(1)
 
+# Idempotent: on a VM that already runs, it only adds what is missing and
+# opens another tab.
 vm:
 	$(need_name)
-	boxd machine new $(NAME) --from-snapshot $(VM_BASE) --delete-after $(VM_TTL) </dev/null
+	@if $(call has_vm,$(NAME)); then echo "$(NAME): already runs"; \
+	else set -x; boxd machine new $(NAME) --from-snapshot $(VM_BASE) --delete-after $(VM_TTL) </dev/null; fi
 	$(call wait_ssh,$(NAME))
 	@rex hosts list | awk '{print $$1}' | grep -qx $(NAME).boxd || rex hosts add $(NAME).boxd ssh://$(NAME).boxd
-	rex -S $(NAME).boxd new $(NAME) -c /home/boxd/allele
-	@echo "Open session $(NAME) on host $(NAME).boxd in Rex, or run: boxd connect $(NAME)"
+	@rex -S $(NAME).boxd session ls | awk '{print $$1}' | grep -qx $(NAME) || rex -S $(NAME).boxd new $(NAME) -c /home/boxd/allele >/dev/null
+# Run from Rex, a new tab opens an ssh shell in ~/allele (the Rex app can't be
+# told to show the VM's session); the session above waits for other devices.
+	@if [ -n "$$REX_BLOCK" ]; then rex window new $(NAME) -- ssh -t $(NAME).boxd 'cd ~/allele && exec bash -l' >/dev/null; \
+	else echo "Rex session $(NAME) waits on host $(NAME).boxd; or run: boxd connect $(NAME)"; fi
 
 # Removing a VM that is already gone succeeds.
 vm-rm:

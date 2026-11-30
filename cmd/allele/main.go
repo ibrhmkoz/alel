@@ -57,8 +57,15 @@ func main() {
 		return                                    //allele:ignore flag wiring
 	}
 	if *applyTo != "" { //allele:ignore flag wiring; applyCommand is tested
-		cwd, _ := os.Getwd()                                                                     //allele:ignore
-		os.Exit(applyCommand(context.Background(), cwd, *applyTo, *force, os.Stdout, os.Stderr)) //allele:ignore
+		cwd, err := os.Getwd()                                                //allele:ignore
+		ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt) //allele:ignore
+		if err != nil {                                                       //allele:ignore
+			fmt.Fprintln(os.Stderr, "allele:", err) //allele:ignore
+			os.Exit(2)                              //allele:ignore
+		}
+		code := applyCommand(ctx, cwd, *applyTo, *force, os.Stdout, os.Stderr) //allele:ignore
+		stop()                                                                 //allele:ignore
+		os.Exit(code)                                                          //allele:ignore
 	}
 	patterns := flag.Args()
 	if len(patterns) == 0 {

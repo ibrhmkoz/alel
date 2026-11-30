@@ -2,12 +2,14 @@ package main
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"go/ast"
 	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"strconv"
 	"strings"
 
@@ -27,6 +29,10 @@ func apply(ctx context.Context, dir, target string, force bool) (string, error) 
 	file, line, n, err := parseTarget(target)
 	if err != nil {
 		return "", err
+	}
+	// Rel fails for a relative file, which is already what we want.
+	if rel, err := filepath.Rel(dir, file); err == nil {
+		file = rel
 	}
 	abs := filepath.Join(dir, file)
 	pkg, f, err := load(ctx, dir, file)
@@ -51,20 +57,27 @@ func apply(ctx context.Context, dir, target string, force bool) (string, error) 
 	}
 	m := cands[n-1]
 
-	status, err := git(ctx, dir, "status", "--porcelain", "--", file)
+	status, err := git(ctx, dir, "status", "--porcelain", "--ignored", "--", file)
 	if err != nil {
 		return "", err
 	}
-	undo := fmt.Sprintf("git -C %s checkout -- %s", dir, file)
+	undo := fmt.Sprintf("git -C %s checkout -- %s", shellQuote(dir), shellQuote(file))
+	backup := ""
 	if len(status) > 0 {
 		if !force {
 			return "", fmt.Errorf("%s has uncommitted changes; commit or stash them, or add -force", file)
 		}
-		backup := filepath.Join(os.TempDir(), "allele-"+filepath.Base(file)+".orig")
-		if err := os.WriteFile(backup, src, 0o644); err != nil { //allele:ignore
+		b, err := os.CreateTemp("", "allele-"+filepath.Base(file)+".*.orig")
+		if err != nil { //allele:ignore
 			return "", err //allele:ignore
 		}
-		undo = fmt.Sprintf("cp %s %s", backup, abs)
+		backup = b.Name()
+		_, werr := b.Write(src)
+		if err := errors.Join(werr, b.Close()); err != nil { //allele:ignore
+			_ = os.Remove(backup) //allele:ignore
+			return "", err        //allele:ignore
+		}
+		undo = fmt.Sprintf("cp %s %s", shellQuote(backup), shellQuote(abs))
 	}
 
 	if err := os.WriteFile(abs, m.Apply(src), 0o644); err != nil { //allele:ignore the file was just read
@@ -74,6 +87,9 @@ func apply(ctx context.Context, dir, target string, force bool) (string, error) 
 	build.Dir = dir
 	if out, err := build.CombinedOutput(); err != nil {
 		_ = os.WriteFile(abs, src, 0o644)
+		if backup != "" {
+			_ = os.Remove(backup)
+		}
 		return "", fmt.Errorf("%s does not compile:\n%s", m, strings.TrimSpace(string(out)))
 	}
 	return fmt.Sprintf("applied %s (%d of %d on the line)\nundo: %s\n", m, n, len(cands), undo), nil
@@ -86,7 +102,7 @@ func parseTarget(target string) (file string, line, n int, err error) {
 		return "", 0, 0, bad
 	}
 	line, err = strconv.Atoi(parts[1])
-	if err != nil || line < 1 {
+	if parts[0] == "" || err != nil || line < 1 {
 		return "", 0, 0, bad
 	}
 	n = 1
@@ -110,6 +126,11 @@ func load(ctx context.Context, dir, file string) (*packages.Package, *ast.File, 
 		return nil, nil, err //allele:ignore
 	}
 	for _, pkg := range pkgs {
+		if len(pkg.Errors) > 0 {
+			return nil, nil, fmt.Errorf("%s does not build before the mutant: %w", pkg.PkgPath, pkg.Errors[0])
+		}
+	}
+	for _, pkg := range pkgs {
 		for _, f := range pkg.Syntax {
 			if pkg.Fset.File(f.Pos()).Name() == abs {
 				return pkg, f, nil
@@ -117,6 +138,15 @@ func load(ctx context.Context, dir, file string) (*packages.Package, *ast.File, 
 		}
 	}
 	return nil, nil, fmt.Errorf("%s is not in a package of this module", file)
+}
+
+var plainPath = regexp.MustCompile(`^[A-Za-z0-9_@%+=:,./-]+$`)
+
+func shellQuote(s string) string {
+	if plainPath.MatchString(s) {
+		return s
+	}
+	return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'"
 }
 
 // applyCommand is -apply: it prints apply's report to stdout, or its error

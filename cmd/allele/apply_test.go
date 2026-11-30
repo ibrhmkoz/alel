@@ -3,6 +3,7 @@ package main
 import (
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -65,9 +66,11 @@ func TestApplyPicksTheNthMutantOnTheLine(t *testing.T) {
 
 	first, _, _ := strings.Cut(msg, "\n")
 	assert.EqualText(t, first, "applied p.go:4:7 ROR a > b → a < b (3 of 7 on the line)")
+	assert.EqualText(t, readFile(t, filepath.Join(repo, "p.go")), strings.Replace(applySrc, "a > b", "a < b", 1))
 }
 
 func TestApplyRefusesAFileWithUncommittedChanges(t *testing.T) {
+	t.Setenv("TMPDIR", t.TempDir())
 	repo := applyRepo(t)
 	dirty := applySrc + "\n// wip\n"
 	writeFile(t, filepath.Join(repo, "p.go"), dirty)
@@ -82,9 +85,7 @@ func TestApplyRefusesAFileWithUncommittedChanges(t *testing.T) {
 	if _, err := apply(t.Context(), repo, "p.go:4", true); err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(readFile(t, filepath.Join(repo, "p.go")), "true") {
-		t.Error("-force did not apply the mutant")
-	}
+	assert.EqualText(t, readFile(t, filepath.Join(repo, "p.go")), strings.Replace(dirty, "a > b", "true", 1))
 }
 
 func TestApplyRejectsBadTargets(t *testing.T) {
@@ -92,6 +93,7 @@ func TestApplyRejectsBadTargets(t *testing.T) {
 	for _, tc := range []struct{ target, want string }{
 		{"p.go", `want file:line[:n], got "p.go"`},
 		{"p.go:x", `want file:line[:n], got "p.go:x"`},
+		{":4", `want file:line[:n], got ":4"`},
 		{"p.go:4:0", `want file:line[:n], got "p.go:4:0"`},
 		{"p.go:1", "no mutant on p.go:1"},
 		{"p.go:4:8", "p.go:4 has 7 mutants, not 8"},
@@ -108,6 +110,7 @@ func TestApplyRejectsBadTargets(t *testing.T) {
 }
 
 func TestApplyForcedOnADirtyFileUndoesFromABackup(t *testing.T) {
+	t.Setenv("TMPDIR", t.TempDir())
 	repo := applyRepo(t)
 	dirty := applySrc + "\n// wip\n"
 	writeFile(t, filepath.Join(repo, "p.go"), dirty)
@@ -121,8 +124,8 @@ func TestApplyForcedOnADirtyFileUndoesFromABackup(t *testing.T) {
 	if !strings.HasPrefix(undo, "cp ") {
 		t.Fatalf("want a cp undo, as git would lose the changes, got %q", undo)
 	}
-	args := strings.Fields(undo)
-	assert.EqualText(t, readFile(t, args[1]), dirty)
+	runUndo(t, undo)
+	assert.EqualText(t, readFile(t, filepath.Join(repo, "p.go")), dirty)
 }
 
 func TestApplyLeavesTheTreeAloneWhenTheMutantDoesNotCompile(t *testing.T) {
@@ -192,4 +195,130 @@ func TestApplyCommandReportsOnTheRightStream(t *testing.T) {
 	first, _, _ := strings.Cut(out.String(), "\n")
 	assert.EqualText(t, fmt.Sprintf("exit %d\nstdout: %s\nstderr: %q", code, first, errs.String()),
 		"exit 0\nstdout: applied p.go:4:5 COR a > b → true (1 of 7 on the line)\nstderr: \"\"")
+}
+
+func runUndo(t *testing.T, undo string) {
+	t.Helper()
+	if out, err := exec.Command("sh", "-c", undo).CombinedOutput(); err != nil {
+		t.Fatalf("%s: %v\n%s", undo, err, out)
+	}
+}
+
+func undoOf(msg string) string {
+	_, undo, _ := strings.Cut(strings.TrimSpace(msg), "undo: ")
+	return undo
+}
+
+func TestApplyUndoWorksInADirectoryWithSpaces(t *testing.T) {
+	t.Setenv("TMPDIR", t.TempDir())
+	repo := filepath.Join(t.TempDir(), "my repo")
+	writeFile(t, filepath.Join(repo, "go.mod"), "module p\n\ngo 1.21\n")
+	writeFile(t, filepath.Join(repo, "p.go"), applySrc)
+	gitIn(t, repo, "init", "-q")
+	gitIn(t, repo, "add", ".")
+	gitIn(t, repo, "commit", "-q", "-m", "init")
+
+	msg, err := apply(t.Context(), repo, "p.go:4", false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	runUndo(t, undoOf(msg))
+	assert.EqualText(t, readFile(t, filepath.Join(repo, "p.go")), applySrc)
+
+	dirty := applySrc + "\n// wip\n"
+	writeFile(t, filepath.Join(repo, "p.go"), dirty)
+	msg, err = apply(t.Context(), repo, "p.go:4", true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	runUndo(t, undoOf(msg))
+	assert.EqualText(t, readFile(t, filepath.Join(repo, "p.go")), dirty)
+}
+
+func TestApplyForcedTwiceKeepsTheOriginalBackup(t *testing.T) {
+	t.Setenv("TMPDIR", t.TempDir())
+	repo := applyRepo(t)
+	dirty := applySrc + "\n// wip\n"
+	writeFile(t, filepath.Join(repo, "p.go"), dirty)
+
+	first, err := apply(t.Context(), repo, "p.go:4:1", true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := apply(t.Context(), repo, "p.go:4:2", true); err != nil {
+		t.Fatal(err)
+	}
+
+	runUndo(t, undoOf(first))
+	assert.EqualText(t, readFile(t, filepath.Join(repo, "p.go")), dirty)
+}
+
+func TestApplyLeavesNoBackupWhenTheMutantDoesNotCompile(t *testing.T) {
+	tmp := t.TempDir()
+	t.Setenv("TMPDIR", tmp)
+	repo := t.TempDir()
+	gitIn(t, repo, "init", "-q")
+	writeFile(t, filepath.Join(repo, "go.mod"), "module p\n\ngo 1.21\n")
+	writeFile(t, filepath.Join(repo, "p.go"), "package p\n\nfunc F(n int) int {\n\treturn n - 0\n}\n")
+	gitIn(t, repo, "add", ".")
+	gitIn(t, repo, "commit", "-q", "-m", "init")
+	dirty := "package p\n\nfunc F(n int) int {\n\treturn n - 0 // wip\n}\n"
+	writeFile(t, filepath.Join(repo, "p.go"), dirty)
+
+	if _, err := apply(t.Context(), repo, "p.go:4:3", true); err == nil {
+		t.Fatal("want a compile error")
+	}
+
+	left, err := os.ReadDir(tmp)
+	if err != nil {
+		t.Fatal(err)
+	}
+	assert.EqualText(t, fmt.Sprint(len(left)), "0")
+	assert.EqualText(t, readFile(t, filepath.Join(repo, "p.go")), dirty)
+}
+
+func TestApplyAcceptsAnAbsolutePath(t *testing.T) {
+	repo := applyRepo(t)
+
+	msg, err := apply(t.Context(), repo, filepath.Join(repo, "p.go")+":4", false)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	first, _, _ := strings.Cut(msg, "\n")
+	assert.EqualText(t, first, "applied p.go:4:5 COR a > b → true (1 of 7 on the line)")
+}
+
+func TestApplyTreatsAnIgnoredFileAsHavingChangesGitWouldNotRestore(t *testing.T) {
+	t.Setenv("TMPDIR", t.TempDir())
+	repo := applyRepo(t)
+	writeFile(t, filepath.Join(repo, ".gitignore"), "ign.go\n")
+	writeFile(t, filepath.Join(repo, "ign.go"), strings.Replace(applySrc, "Max", "Min", 1))
+	gitIn(t, repo, "add", ".")
+	gitIn(t, repo, "commit", "-q", "-m", "ignore")
+
+	_, err := apply(t.Context(), repo, "ign.go:4", false)
+	if err == nil {
+		t.Fatal("want a refusal: git cannot restore an ignored file")
+	}
+	assert.EqualText(t, err.Error(), "ign.go has uncommitted changes; commit or stash them, or add -force")
+}
+
+func TestApplyNamesTheBrokenFileNotTheMutant(t *testing.T) {
+	for name, sibling := range map[string]string{
+		"empty":      "",
+		"no package": "func x(",
+		"type error": "package p\n\nvar X int = \"s\"\n",
+	} {
+		t.Run(name, func(t *testing.T) {
+			repo := applyRepo(t)
+			writeFile(t, filepath.Join(repo, "z.go"), sibling)
+
+			_, err := apply(t.Context(), repo, "p.go:4", false)
+			if err == nil || strings.Contains(err.Error(), "does not compile") || !strings.Contains(err.Error(), "z.go") {
+				t.Fatalf("want an error naming z.go, not the mutant, got %v", err)
+			}
+			assert.EqualText(t, readFile(t, filepath.Join(repo, "p.go")), applySrc)
+		})
+	}
 }

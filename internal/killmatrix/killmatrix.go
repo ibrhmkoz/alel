@@ -39,6 +39,8 @@ type Matrix struct {
 	Mutants []Mutant
 	Tests   []Test
 	Results []Result
+	// Skipped lists the generated files left unmutated.
+	Skipped []string
 }
 
 // Mutant is a mutant of one package. Compiled is false when the mutant did
@@ -345,6 +347,7 @@ func (r Runner) Run(ctx context.Context, dir string, patterns ...string) (*Matri
 			res.TestID += tOff
 			m.Results = append(m.Results, res)
 		}
+		m.Skipped = append(m.Skipped, sub.Skipped...)
 		mOff = last
 	}
 	return m, nil
@@ -400,7 +403,11 @@ func (r Runner) runPackage(ctx context.Context, m *Matrix, pkg *packages.Package
 	var sources []source
 	for _, f := range pkg.Syntax {
 		name := pkg.Fset.File(f.Pos()).Name()
-		if ast.IsGenerated(f) || !slices.Contains(pkg.GoFiles, name) {
+		if !slices.Contains(pkg.GoFiles, name) {
+			continue
+		}
+		if ast.IsGenerated(f) {
+			m.Skipped = append(m.Skipped, name)
 			continue
 		}
 		src, err := os.ReadFile(name)

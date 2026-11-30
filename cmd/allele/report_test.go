@@ -455,7 +455,7 @@ func TestRender(t *testing.T) {
 	read := func(path string) ([]byte, error) { return []byte("if b > 0 {\n}\n"), nil }
 	took := 1340 * time.Millisecond
 
-	assert.EqualText(t, render(outputReport, m, "/src", read, took), `
+	assert.EqualText(t, render(outputReport, m, "/src", read, took, false), `
 		survived  a.go:1  ROR  (1 test passes with it)
 		  -if b > 0 {
 		  +if b >= 0 {
@@ -464,17 +464,130 @@ func TestRender(t *testing.T) {
 		in 1.3s
 	`)
 
-	assert.EqualText(t, render(outputJSON, m, "/src", read, took), `
+	assert.EqualText(t, render(outputJSON, m, "/src", read, took, false), `
 		{"file":"a.go","line":1,"col":4,"operator":"ROR","original":"b > 0","mutated":"b >= 0","verdict":"survived"}
 	`)
 
-	assert.EqualText(t, render(outputGitHub, m, "/src", read, took), `
+	assert.EqualText(t, render(outputGitHub, m, "/src", read, took, false), `
 		::warning file=a.go,line=1,col=4,title=survived (ROR)::b > 0 -> b >= 0
 		survived  a.go:1  ROR  (1 test passes with it)
 		  -if b > 0 {
 		  +if b >= 0 {
 
 		1 mutants: 0 killed, 1 survived, 0 not covered, 0 timed out, 0 did not build
+		in 1.3s
+	`)
+}
+
+func TestSkippedLine(t *testing.T) {
+	m := &killmatrix.Matrix{}
+	assert.EqualText(t, skippedLine(m), "")
+
+	m.Skipped = []string{"/src/a.pb.go"}
+	assert.EqualText(t, skippedLine(m), "skipped: 1 generated file")
+
+	m.Skipped = append(m.Skipped, "/src/b.pb.go")
+	assert.EqualText(t, skippedLine(m), "skipped: 2 generated files")
+}
+
+func TestDiffSkipped(t *testing.T) {
+	skipped := []string{"/src/proto/foo.pb.go", "/src/pkg/bar.pb.go"}
+	diff := unidiff.Parse([]byte("+++ b/pkg/bar.pb.go\n@@ -4 +4 @@\n"))
+
+	assert.EqualText(t, strings.Join(diffSkipped(options{}, skipped), " "), "/src/proto/foo.pb.go /src/pkg/bar.pb.go")
+	assert.EqualText(t, strings.Join(diffSkipped(options{diff: &diff, diffRoot: "/src"}, skipped), " "), "/src/pkg/bar.pb.go")
+	assert.EqualText(t, strings.Join(diffSkipped(options{diff: &diff, diffRoot: "src"}, skipped), " "), "")
+}
+
+func TestFileLines(t *testing.T) {
+	m := &killmatrix.Matrix{
+		Mutants: []killmatrix.Mutant{
+			{ID: 1, Path: "/src/p/b.go", Line: 1, Compiled: true},
+			{ID: 2, Path: "/src/p/a.go", Line: 1, Compiled: true},
+			{ID: 3, Path: "/src/p/a.go", Line: 2, Compiled: true},
+			{ID: 4, Path: "/src/p/a.go", Line: 3, Compiled: true},
+			{ID: 5, Path: "/src/p/c.go", Line: 1, Compiled: true},
+			{ID: 6, Path: "/src/p/c.go", Line: 2, Compiled: true},
+			{ID: 7, Path: "/src/p/c.go", Line: 3},
+			{ID: 8, Path: "/src/p/c.go", Line: 4, Compiled: true},
+		},
+		Results: []killmatrix.Result{
+			{MutantID: 1, TestID: 1, Status: killmatrix.Killed},
+			{MutantID: 2, TestID: 1, Status: killmatrix.Killed},
+			{MutantID: 3, TestID: 1, Status: killmatrix.Killed},
+			{MutantID: 4, TestID: 1, Status: killmatrix.Survived},
+			{MutantID: 5, TestID: 1, Status: killmatrix.Timeout},
+			{MutantID: 6, TestID: 1, Status: killmatrix.Survived, Skipped: true},
+		},
+	}
+	assert.EqualText(t, fileLines(m, "/src"), `
+		p/a.go 2/3
+		p/b.go 1/1
+		p/c.go 0/4
+	`)
+}
+
+func TestFileLinesPathOutsideRoot(t *testing.T) {
+	m := &killmatrix.Matrix{
+		Mutants: []killmatrix.Mutant{{ID: 1, Path: "/src/a.go", Line: 1, Compiled: true}},
+		Results: []killmatrix.Result{{MutantID: 1, TestID: 1, Status: killmatrix.Killed}},
+	}
+	// A relative root cannot hold an absolute path: the path shows whole.
+	assert.EqualText(t, fileLines(m, "src"), "/src/a.go 1/1")
+}
+
+func TestRenderSkippedAndPerFile(t *testing.T) {
+	m := &killmatrix.Matrix{
+		Mutants: []killmatrix.Mutant{
+			{ID: 1, Path: "/src/a.go", Line: 1, Compiled: true},
+		},
+		Results: []killmatrix.Result{
+			{MutantID: 1, TestID: 1, Status: killmatrix.Killed},
+		},
+		Skipped: []string{"/src/a.pb.go", "/src/b.pb.go"},
+	}
+	read := func(path string) ([]byte, error) { return nil, nil }
+	took := 1340 * time.Millisecond
+
+	assert.EqualText(t, render(outputReport, m, "/src", read, took, false), `
+		1 mutants: 1 killed, 0 survived, 0 not covered, 0 timed out, 0 did not build
+		skipped: 2 generated files
+		in 1.3s
+	`)
+	assert.EqualText(t, render(outputReport, m, "/src", read, took, true), `
+		1 mutants: 1 killed, 0 survived, 0 not covered, 0 timed out, 0 did not build
+		a.go 1/1
+		skipped: 2 generated files
+		in 1.3s
+	`)
+}
+
+func TestRenderSkippedOtherOutputs(t *testing.T) {
+	m := &killmatrix.Matrix{
+		Mutants: []killmatrix.Mutant{
+			{ID: 1, Path: "/src/a.go", Line: 1, Col: 4, Operator: mutant.ROR, Original: "b > 0", Mutated: "b >= 0", Compiled: true},
+		},
+		Results: []killmatrix.Result{
+			{MutantID: 1, TestID: 1, Status: killmatrix.Killed},
+		},
+		Skipped: []string{"/src/a.pb.go"},
+	}
+	read := func(path string) ([]byte, error) { return nil, nil }
+	took := 1340 * time.Millisecond
+
+	assert.EqualText(t, render(outputReport, m, "/src", read, took, true), `
+		1 mutants: 1 killed, 0 survived, 0 not covered, 0 timed out, 0 did not build
+		a.go 1/1
+		skipped: 1 generated file
+		in 1.3s
+	`)
+	assert.EqualText(t, render(outputJSON, m, "/src", read, took, true), `
+		{"file":"a.go","line":1,"col":4,"operator":"ROR","original":"b > 0","mutated":"b >= 0","verdict":"killed"}
+	`)
+	assert.EqualText(t, render(outputGitHub, m, "/src", read, took, true), `
+		1 mutants: 1 killed, 0 survived, 0 not covered, 0 timed out, 0 did not build
+		a.go 1/1
+		skipped: 1 generated file
 		in 1.3s
 	`)
 }

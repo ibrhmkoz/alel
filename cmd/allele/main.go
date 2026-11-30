@@ -43,7 +43,7 @@ func main() {
 	strict := flag.Bool("strict", false, "exit 1 when a mutant survives or is not covered")
 	// CLI flag wiring in main() is not exercised by package unit tests.
 	flag.BoolVar(&o.noCache, "no-cache", false, "ignore and do not update the verdict cache") //allele:ignore
-	verbose := flag.Bool("v", false, "log progress to stderr")
+	verbose := flag.Bool("v", false, "log progress to stderr and print each file's killed/total mutants")
 	asJSON := flag.Bool("json", false, "print one JSON object per mutant, every verdict included, instead of the report")
 	asGitHub := flag.Bool("github", false, "also print a GitHub Actions warning for each mutant the report lists")
 	applyTo := flag.String("apply", "", "write mutant `file:line[:n]` (nth on the line, default 1) into the working tree to debug it, and print the undo command")
@@ -134,7 +134,8 @@ func run(ctx context.Context, o options, base string, jobs int, verbose bool, ou
 	if err != nil {
 		return false, err
 	}
-	fmt.Print(render(out, m, cwd, os.ReadFile, time.Since(start)))
+	m.Skipped = diffSkipped(o, m.Skipped) //allele:ignore CLI driver wiring; diffSkipped is tested
+	fmt.Print(render(out, m, cwd, os.ReadFile, time.Since(start), verbose))
 	return strictOK(m.Verdicts()), nil
 }
 

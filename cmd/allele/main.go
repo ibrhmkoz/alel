@@ -46,6 +46,8 @@ func main() {
 	verbose := flag.Bool("v", false, "log progress to stderr")
 	asJSON := flag.Bool("json", false, "print one JSON object per mutant, every verdict included, instead of the report")
 	asGitHub := flag.Bool("github", false, "also print a GitHub Actions warning for each mutant the report lists")
+	applyTo := flag.String("apply", "", "write mutant `file:line[:n]` (nth on the line, default 1) into the working tree to debug it, and print the undo command")
+	force := flag.Bool("force", false, "with -apply, accept a file with uncommitted changes")
 	showVersion := flag.Bool("version", false, "print the version and exit")
 	flag.Usage = func() { usage(flag.CommandLine.Output(), flag.CommandLine) } //allele:ignore flag wiring; usage is tested
 	flag.Parse()
@@ -53,6 +55,17 @@ func main() {
 		info, ok := debug.ReadBuildInfo()
 		fmt.Println(versionOf(version, info, ok)) //allele:ignore flag wiring
 		return                                    //allele:ignore flag wiring
+	}
+	if *applyTo != "" { //allele:ignore flag wiring; applyCommand is tested
+		cwd, err := os.Getwd()                                                //allele:ignore
+		ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt) //allele:ignore
+		if err != nil {                                                       //allele:ignore
+			fmt.Fprintln(os.Stderr, "allele:", err) //allele:ignore
+			os.Exit(2)                              //allele:ignore
+		}
+		code := applyCommand(ctx, cwd, *applyTo, *force, os.Stdout, os.Stderr) //allele:ignore
+		stop()                                                                 //allele:ignore
+		os.Exit(code)                                                          //allele:ignore
 	}
 	patterns := flag.Args()
 	if len(patterns) == 0 {

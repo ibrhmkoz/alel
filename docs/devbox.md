@@ -37,23 +37,23 @@ The snapshot keeps memory too, so every VM made from it boots with the Rex serve
 boxd machine rm -y allele-base
 ```
 
-### GitHub access
+## Sign-ins: git, gh and coding agents (once per org)
 
-The bootstrap points git's credential helper at gh, and boxd's `gh` (a wrapper in `/usr/local/bin`) takes a token from one of two places:
+boxd's integrations sign `git`, `gh` and the coding agents in on every private VM of yours, and keep the logins fresh. Connect each once from the laptop; each opens a browser to approve:
 
-- `GH_TOKEN`, when set. Set it once as a boxd secret; it reaches every VM's login shell and never lands in the snapshot:
+```sh
+boxd manage integrations connect git           # git and gh
+boxd manage integrations connect claude        # Claude Code
+boxd manage integrations connect antigravity   # agy
+boxd manage integrations connect codex         # optional
+boxd manage integrations list                  # what is connected
+```
 
-  ```sh
-  boxd env set GH_TOKEN --secret --scope private   # prompts for the value
-  ```
+boxd VMs come with Claude Code, Codex, OpenCode and agy installed; `boxd agent harnesses feat-xyz` lists the ones a VM can run, with their versions. VMs from `make vm` are private, so they are signed in from the start, and the snapshot needs no credentials.
 
-- Otherwise, the boxd GitHub App, if you connect it at https://app.boxd.sh. No token to manage.
+Without the integrations, use boxd secrets instead: `boxd env set GH_TOKEN --secret --scope private` (it prompts for the value), and the same for an agent's API key. boxd's `gh` wrapper uses `GH_TOKEN` when set, and the bootstrap points git's credential helper at gh. Either way, never run `gh auth login` or an agent's own login on the base VM: the token would land in the snapshot.
 
-Never run `gh auth login` on the base VM: it writes the token to `~/.config/gh/hosts.yml`, and the snapshot would keep it.
-
-## Coding agents
-
-boxd VMs come with Claude Code, Codex, OpenCode and agy installed. Their logins or API keys go in as boxd secrets (`boxd env set NAME --secret --scope private`), never into the snapshot. Install any other agent on `allele-base` before saving the snapshot, and give its credentials the same way.
+Install any other agent on `allele-base` before saving the snapshot.
 
 ## Feature VM
 

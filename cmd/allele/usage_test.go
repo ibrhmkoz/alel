@@ -33,6 +33,6 @@ func TestUsage(t *testing.T) {
 		Ignoring a line: write //allele:ignore <reason> at the end of the mutant's line,
 		or alone on the line right above it. It covers that one line. The reason is
 		free text for reviewers; allele does not parse it. -arid runs ignored lines again.
-		  if d <= 0 { return nil } //allele:ignore fast path: time.NewTimer(0) does the same
+		  if d <= 0 { //allele:ignore fast path: time.NewTimer(0) does the same
 	`)
 }

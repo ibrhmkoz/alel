@@ -169,16 +169,28 @@ func TestApplyFindsTheFileAmongSeveralInASubdirectory(t *testing.T) {
 	assert.EqualText(t, first, "applied b.go:4:11 AOR n - 0 → n + 0 (1 of 4 on the line)")
 }
 
-func TestApplyOutsideAGitRepositoryFails(t *testing.T) {
-	dir := t.TempDir()
-	writeFile(t, filepath.Join(dir, "go.mod"), "module p\n\ngo 1.21\n")
-	writeFile(t, filepath.Join(dir, "p.go"), applySrc)
+func TestApplyFailsWhenGitStatusFails(t *testing.T) {
+	repo := applyRepo(t)
+	// GIT_DIR makes git fail wherever the repository sits: a temp dir inside
+	// another repository (TMPDIR under a checkout) is not "outside a repo".
+	t.Setenv("GIT_DIR", filepath.Join(t.TempDir(), "no-such-git-dir"))
 
-	_, err := apply(t.Context(), dir, "p.go:4", false)
+	_, err := apply(t.Context(), repo, "p.go:4", false)
 	if err == nil || !strings.Contains(err.Error(), "git status") {
 		t.Fatalf("want a git error, got %v", err)
 	}
-	assert.EqualText(t, readFile(t, filepath.Join(dir, "p.go")), applySrc)
+	assert.EqualText(t, readFile(t, filepath.Join(repo, "p.go")), applySrc)
+}
+
+func TestApplyRejectsABadTargetBeforeLookingAtAnyFile(t *testing.T) {
+	missing := filepath.Join(t.TempDir(), "no-such-dir")
+
+	_, err := apply(t.Context(), missing, "p.go", false)
+
+	if err == nil {
+		t.Fatal("want an error")
+	}
+	assert.EqualText(t, err.Error(), `want file:line[:n], got "p.go"`)
 }
 
 func TestApplyCommandReportsOnTheRightStream(t *testing.T) {

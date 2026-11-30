@@ -58,6 +58,7 @@ VM_BASE ?= allele-base
 VM_TTL ?= 7d
 NAME ?=
 need_name = @test -n "$(NAME)" || { echo "usage: make $@ NAME=feat-xyz"; exit 2; }
+# On a terminal `boxd machine new` asks "Connect to ... now?" and waits; </dev/null skips it.
 # boxd writes a new VM's ssh alias a moment after creating it.
 wait_ssh = @for i in $$(seq 30); do ssh -o BatchMode=yes -o ConnectTimeout=5 $(1).boxd true 2>/dev/null && exit 0; sleep 2; done; \
 	echo "$(1).boxd: no ssh after 60s"; exit 1
@@ -65,7 +66,7 @@ has_vm = boxd machine list | awk '{print $$1}' | grep -qx $(1)
 
 vm:
 	$(need_name)
-	boxd machine new $(NAME) --from-snapshot $(VM_BASE) --delete-after $(VM_TTL)
+	boxd machine new $(NAME) --from-snapshot $(VM_BASE) --delete-after $(VM_TTL) </dev/null
 	$(call wait_ssh,$(NAME))
 	@rex hosts list | awk '{print $$1}' | grep -qx $(NAME).boxd || rex hosts add $(NAME).boxd ssh://$(NAME).boxd
 	rex -S $(NAME).boxd new $(NAME) -c /home/boxd/allele
@@ -85,7 +86,7 @@ vm-ls:
 # 1h TTL cleans up after a run that fails halfway.
 vm-refresh:
 	@! $(call has_vm,$(VM_BASE)) || { echo "$(VM_BASE) already runs; make vm-rm NAME=$(VM_BASE) first"; exit 1; }
-	boxd machine new $(VM_BASE) --from-snapshot $(VM_BASE) --delete-after 1h
+	boxd machine new $(VM_BASE) --from-snapshot $(VM_BASE) --delete-after 1h </dev/null
 	$(call wait_ssh,$(VM_BASE))
 	ssh $(VM_BASE).boxd 'bash -lc "cd ~/allele && git pull -q --ff-only && scripts/devbox-bootstrap.sh"'
 	boxd snapshots save $(VM_BASE) $(VM_BASE)

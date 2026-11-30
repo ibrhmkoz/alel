@@ -1,0 +1,22 @@
+# The one toolchain for local work, CI and boxd VMs: `mise install`
+# installs exactly what mise.lock records. Bump a version here, then
+# `mise lock` and commit both files.
+min_version = "2026.11.0"
+
+[tools]
+go = "1.27.3"
+golangci-lint = "2.15.0"
+goreleaser = "2.20.3"
+# uv and python serve only `make measurements`; CI skips them.
+uv = "0.12.8"
+python = "3.12.14"
+
+[env]
+# Without this, a `toolchain` line in go.mod or a dependency could make
+# go download a different compiler than the one pinned above.
+GOTOOLCHAIN = "local"
+# uv uses the python above instead of downloading its own.
+UV_PYTHON_DOWNLOADS = "never"
+
+[settings]
+lockfile = true

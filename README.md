@@ -101,6 +101,20 @@ Defaults come from measurements on 10 libraries and 3 services (`make measuremen
 | `cmd/bench` | Scores `allele` builds (see [ROADMAP.md](ROADMAP.md)) |
 | `cmd/killmatrix`, `cmd/simulate`, `cmd/faults` | Measurement tools behind `docs/` |
 
+## Development
+
+[mise](https://mise.jdx.dev/) pins the toolchain (Go, golangci-lint, goreleaser, uv, Python) in [`mise.toml`](mise.toml), with checksums in [`mise.lock`](mise.lock). Local work, GitHub Actions and dev VMs all install the same versions.
+
+```sh
+mise trust && mise install   # once per clone
+make ci                      # vet, golangci-lint, tests, then allele on the diff vs main
+make measurements            # the marimo notebook in docs/
+```
+
+Run `make` from a shell with `mise activate`, or prefix it with `mise exec --`. Go's build cache is keyed by GOROOT, so switching between mise's Go and another install (like Homebrew's) rebuilds everything: `make ci` goes from ~1s to ~18s.
+
+To bump a tool, edit `mise.toml`, run `mise lock`, and commit both files.
+
 ## Dataset
 
 [`docs/`](docs/) contains the raw benchmark data: full kill matrices for 10 libraries, verdicts for 3 services, 79 real bugs, and 92 hand-labelled survivors. See [`docs/DATA.md`](docs/DATA.md) for the schema.

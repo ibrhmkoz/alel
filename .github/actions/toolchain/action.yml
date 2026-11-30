@@ -1,0 +1,25 @@
+# The toolchain from mise.toml/mise.lock, the same one local work and
+# boxd VMs use, plus the Go module and build caches setup-go used to keep.
+name: toolchain
+description: Install the pinned mise tools a job needs and restore Go caches
+
+inputs:
+  tools:
+    description: Space-separated mise tools to install, e.g. "go golangci-lint"
+    required: true
+
+runs:
+  using: composite
+  steps:
+    - uses: jdx/mise-action@v5
+      with:
+        version: 2026.11.15
+        # --locked fails the job when mise.toml changed without `mise lock`.
+        install_args: --locked ${{ inputs.tools }}
+    - uses: actions/cache@v4
+      with:
+        path: |
+          ~/go/pkg/mod
+          ~/.cache/go-build
+        key: go-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('mise.lock', 'go.sum') }}
+        restore-keys: go-${{ runner.os }}-${{ runner.arch }}-

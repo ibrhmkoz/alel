@@ -61,8 +61,10 @@ DEVBOX = @VM_BASE=$(VM_BASE) VM_TTL=$(VM_TTL) scripts/devbox
 vm:
 	$(DEVBOX) new $(NAME)
 
+# TASK reaches the recipe through the environment: spliced in as
+# "$(TASK)", the shell would run the backticks and $(...) inside it.
 vm-agent:
-	$(DEVBOX) agent $(NAME) $(or $(AGENT),claude) "$(TASK)"
+	$(DEVBOX) agent $(NAME) $(or $(AGENT),claude) "$$TASK"
 
 vm-rm:
 	$(DEVBOX) rm $(NAME)

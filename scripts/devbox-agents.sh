@@ -1,7 +1,9 @@
 #!/usr/bin/env bash
 # Run on the base VM by `scripts/devbox refresh` before it saves the
 # snapshot: Claude Code and agy start on every VM made from the snapshot
-# without first-run screens, and the snapshot holds no sign-in.
+# without first-run screens. Sign-ins need no cleanup: boxd mounts them
+# (~/.claude/.credentials.json, agy's OAuth token) over FUSE at boot, so
+# they never reach the disk a snapshot saves.
 #
 # Skipping agy's first-run screen means you accept the Antigravity CLI
 # terms and its interaction-data collection, as pressing Done there does;
@@ -45,8 +47,4 @@ update(f"{home}/.gemini/antigravity-cli/settings.json", agy_trust)
 update(f"{home}/.gemini/antigravity-cli/cache/onboarding.json",
        lambda d: d.update(consumerOnboardingComplete=True, onboardingComplete=True))
 EOF
-
-# boxd's integrations write these on every boot of a private VM; a
-# snapshot that kept them would hand the sign-in to every VM made from it.
-rm -f "$HOME/.claude/.credentials.json" "$HOME/.gemini/antigravity-cli/antigravity-oauth-token"
-echo "agents ready in $repo; sign-ins removed"
+echo "agents ready in $repo"

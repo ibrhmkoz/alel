@@ -317,6 +317,7 @@ func BadErr(n int) code { return code(strconv.Itoa(n)) }
 			edges/fallback
 			edges/retry
 		`)
+		assert.EqualText(t, filepath.ToSlash(strings.Join(m.Skipped, "\n")[len(dir)+1:]), "gen/g.go")
 		assert.EqualText(t, fmt.Sprintf("schema=%v own=%v", retrySchema, retryOwn), "schema=[b.go] own=[a.go]")
 		if apkgSchemaBuild > wallMS {
 			t.Errorf("apkg sum(BuildMS)=%.1fms > wall(%.1fms)", apkgSchemaBuild, wallMS)

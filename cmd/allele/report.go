@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"hash/fnv"
+	"maps"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -150,6 +151,43 @@ func report(m *killmatrix.Matrix, root string, read func(path string) ([]byte, e
 	return b.String()
 }
 
+func skippedLine(m *killmatrix.Matrix) string {
+	switch len(m.Skipped) {
+	case 0:
+		return ""
+	case 1:
+		return "skipped: 1 generated file"
+	}
+	return fmt.Sprintf("skipped: %d generated files", len(m.Skipped))
+}
+
+// fileLines prints each mutated file's killed and total mutants, by path.
+func fileLines(m *killmatrix.Matrix, root string) string {
+	verdicts := m.Verdicts()
+	type tally struct{ killed, total int }
+	files := map[string]*tally{}
+	for _, mu := range m.Mutants {
+		rel, err := filepath.Rel(root, mu.Path)
+		if err != nil {
+			rel = mu.Path
+		}
+		t := files[rel]
+		if t == nil {
+			t = &tally{}
+			files[rel] = t
+		}
+		t.total++
+		if verdicts[mu.ID] == killmatrix.VerdictKilled {
+			t.killed++
+		}
+	}
+	var b strings.Builder
+	for _, rel := range slices.Sorted(maps.Keys(files)) {
+		fmt.Fprintf(&b, "%s %d/%d\n", rel, files[rel].killed, files[rel].total)
+	}
+	return b.String()
+}
+
 type jsonMutant struct {
 	File     string             `json:"file"`
 	Line     int                `json:"line"`
@@ -200,7 +238,7 @@ func outputOf(asJSON, asGitHub bool) (output, error) {
 }
 
 // render prints the run's result as out asks.
-func render(out output, m *killmatrix.Matrix, root string, read func(path string) ([]byte, error), took time.Duration) string {
+func render(out output, m *killmatrix.Matrix, root string, read func(path string) ([]byte, error), took time.Duration, verbose bool) string {
 	if out == outputJSON {
 		return reportJSON(m, root)
 	}
@@ -211,6 +249,12 @@ func render(out output, m *killmatrix.Matrix, root string, read func(path string
 		b.WriteString(reportGitHub(m, root))
 	}
 	b.WriteString(report(m, root, read))
+	if verbose {
+		b.WriteString(fileLines(m, root))
+	}
+	if line := skippedLine(m); line != "" {
+		b.WriteString(line + "\n")
+	}
 	fmt.Fprintf(&b, "in %s\n", took.Round(100*time.Millisecond))
 	return b.String()
 }

@@ -116,7 +116,7 @@ func run(ctx context.Context, o options, base string, jobs int, verbose bool, ou
 	if err != nil {
 		return false, err
 	}
-	fmt.Print(render(out, m, cwd, os.ReadFile, time.Since(start)))
+	fmt.Print(render(out, m, cwd, os.ReadFile, time.Since(start), verbose))
 	return strictOK(m.Verdicts()), nil
 }
 

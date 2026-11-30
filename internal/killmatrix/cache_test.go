@@ -277,11 +277,11 @@ func TestCacheKeepsVerdicts(t *testing.T) {
 }
 
 func formatPassed(m *killmatrix.Matrix) string {
-	v, passed := m.Verdicts(), m.Passed()
+	v, passed, by := m.Verdicts(), m.Passed(), m.PassedBy()
 	var b strings.Builder
 	for _, mu := range m.Mutants {
 		if v[mu.ID] == killmatrix.VerdictSurvived {
-			fmt.Fprintf(&b, "M%d survived, %d pass\n", mu.ID, passed[mu.ID])
+			fmt.Fprintf(&b, "M%d survived, %d pass %v\n", mu.ID, passed[mu.ID], by[mu.ID])
 		}
 	}
 	return b.String()
@@ -295,7 +295,7 @@ func TestCacheKeepsPassCounts(t *testing.T) {
 	r := killmatrix.Runner{Workers: 2, BaselineRuns: 1, TimeoutPad: 500 * time.Millisecond, Schemata: true, Select: true, FailFast: true, CacheDir: t.TempDir()}
 	cold := run(t, r, dir, ".")
 	assert.EqualText(t, formatPassed(cold), `
-		M5 survived, 3 pass
+		M5 survived, 3 pass [TestVIPOver100 TestRegularOver100 TestVIPUnder100]
 	`)
 	warm := run(t, r, dir, ".")
 	for _, mu := range warm.Mutants {

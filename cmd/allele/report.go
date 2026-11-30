@@ -145,8 +145,12 @@ func report(m *killmatrix.Matrix, root string, read func(path string) ([]byte, e
 		before, after := lineChange(lines, mu)
 		fmt.Fprintf(&b, "\n  -%s\n  +%s\n\n", before, after)
 	}
-	fmt.Fprintf(&b, "%d mutants: %d killed, %d survived, %d not covered, %d timed out, %d did not build\n",
-		len(m.Mutants), count[killmatrix.VerdictKilled], count[killmatrix.VerdictSurvived], count[killmatrix.VerdictNotCovered],
+	of := ""
+	if m.Candidates > len(m.Mutants) {
+		of = fmt.Sprintf(" (of %d candidates; use -all for all)", m.Candidates)
+	}
+	fmt.Fprintf(&b, "%d mutants%s: %d killed, %d survived, %d not covered, %d timed out, %d did not build\n",
+		len(m.Mutants), of, count[killmatrix.VerdictKilled], count[killmatrix.VerdictSurvived], count[killmatrix.VerdictNotCovered],
 		count[killmatrix.VerdictTimeout], count[killmatrix.VerdictNoBuild])
 	return b.String()
 }

@@ -73,7 +73,7 @@ allele -diff "$(git merge-base main HEAD)" -strict ./...
 
 Re-runs after adding tests only are fast (`allele` reuses previously killed mutants when production code and their killing test are unchanged). Changing production code re-runs the package.
 
-**Expect new survivors on lines you just fixed:** by default `allele` runs one mutant per line, picked from baseline reach/infection counts. New tests shift those counts, so the next run may pick a different mutant on the same line. This is normal, not a regression.
+**Expect new survivors on lines you just fixed:** by default `allele` runs one mutant per line, picked from baseline reach/infection counts. New tests shift those counts, so the next run may pick a different mutant on the same line. This is normal, not a regression. A clean default run can still hide survivors on other mutants of the same line; the summary's `(of N candidates; use -all for all)` shows how many were left out, and `-all` runs them.
 
 Repeat steps 3–4 until `-strict` exits `0`.
 

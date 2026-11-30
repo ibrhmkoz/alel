@@ -80,6 +80,25 @@ func TestReport(t *testing.T) {
 	`)
 }
 
+func TestReportSaysHowManyCandidatesDefaultModeLeftOut(t *testing.T) {
+	m := &killmatrix.Matrix{
+		Candidates: 94,
+		Mutants: []killmatrix.Mutant{
+			{ID: 1, Path: "/src/p.go", Line: 4, Operator: mutant.ROR, Compiled: true},
+		},
+		Results: []killmatrix.Result{{MutantID: 1, TestID: 1, Status: killmatrix.Killed}},
+	}
+	read := func(path string) ([]byte, error) { return nil, nil }
+	assert.EqualText(t, report(m, "/src", read), `
+		1 mutants (of 94 candidates; use -all for all): 1 killed, 0 survived, 0 not covered, 0 timed out, 0 did not build
+	`)
+
+	m.Candidates = 1
+	assert.EqualText(t, report(m, "/src", read), `
+		1 mutants: 1 killed, 0 survived, 0 not covered, 0 timed out, 0 did not build
+	`)
+}
+
 func TestReportShowsRepairedMutantsPlainly(t *testing.T) {
 	src := "package p\n\nfunc f() error {\n\tderr := g()\n\tif derr != nil {\n\t\treturn derr\n\t}\n\treturn nil\n}\n"
 	m := &killmatrix.Matrix{

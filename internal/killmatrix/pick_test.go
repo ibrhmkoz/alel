@@ -52,6 +52,9 @@ func TestPick(t *testing.T) {
 		4 COR "price > 100 && vip"→"price > 100 || vip" killed
 		5 AOR "price - 20"→"price % 20" killed
 	`)
+	if m.Candidates != 12 {
+		t.Errorf("Candidates = %d, want 12 offered to Pick", m.Candidates)
+	}
 	seen = nil
 	again := run(t, r, dir, ".")
 	assert.EqualText(t, listMutants(again), listMutants(m))
@@ -84,8 +87,9 @@ func TestPick(t *testing.T) {
 	// ones Pick kept.
 	all := r
 	all.Pick = nil
-	if n := len(run(t, all, dir, ".").Mutants); n != 12 {
-		t.Errorf("-all after Pick: %d mutants, want 12", n)
+	allM := run(t, all, dir, ".")
+	if len(allM.Mutants) != 12 || allM.Candidates != 12 {
+		t.Errorf("-all after Pick: %d mutants of %d candidates, want 12 of 12", len(allM.Mutants), allM.Candidates)
 	}
 
 	seen = nil

@@ -41,6 +41,9 @@ type Matrix struct {
 	Results []Result
 	// Skipped lists the generated files left unmutated.
 	Skipped []string
+	// Candidates is how many mutants were on offer before Pick kept one
+	// per line; 0 when unknown.
+	Candidates int
 }
 
 // Mutant is a mutant of one package. Compiled is false when the mutant did
@@ -348,6 +351,7 @@ func (r Runner) Run(ctx context.Context, dir string, patterns ...string) (*Matri
 			m.Results = append(m.Results, res)
 		}
 		m.Skipped = append(m.Skipped, sub.Skipped...)
+		m.Candidates += sub.Candidates
 		mOff = last
 	}
 	return m, nil
@@ -600,6 +604,7 @@ func (r Runner) runPackage(ctx context.Context, m *Matrix, pkg *packages.Package
 		}
 	}
 	tests := m.Tests[firstTest:]
+	m.Candidates += len(mutants)
 	if r.Pick != nil {
 		// Only tests that pass run against mutants, so only theirs count.
 		var passing []map[int]bool

@@ -43,7 +43,7 @@ Prebuilt binaries for macOS, Linux, and Windows are on [Releases](https://github
 |---|---|
 | `allele ./...` | Test every package, one mutant per line |
 | `allele -diff main ./...` | Only mutate lines changed since `main` (includes uncommitted edits and untracked `.go` files) |
-| `allele -all ./...` | Run every mutant on a line, not just one |
+| `allele -all ./...` | Run every mutant on a line, not just one. A default pass can leave survivors `-all` finds on the same line; the summary reads `46 mutants (of 94 candidates; use -all for all)` |
 | `allele -arid ./...` | Include logging, metrics, capacity hints, and ignored lines |
 | `allele -strict ./...` | Exit 1 if any mutant survives or is not covered (for CI) |
 | `allele -json ./...` | Print one JSON object per mutant, all verdicts included |

@@ -19,6 +19,10 @@ func TestUsage(t *testing.T) {
 		  -strict
 		    	exit 1 when a mutant survives or is not covered
 
+		Default mode keeps one mutant per line, the one a test is least likely to
+		catch, so it can pass while -all still finds survivors on the same line.
+		The summary says how many candidates the default left out.
+
 		Operators:
 		  ROR  relational: > becomes <, <=, >=, == or !=
 		  COR  conditions: && and || swap, an if condition becomes true or false

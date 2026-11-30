@@ -66,6 +66,8 @@ make vm-ls                 # your VMs and snapshots
 make vm-rm NAME=feat-xyz   # VM and Rex host gone; fine if already gone
 ```
 
+The recipes call [`scripts/devbox`](../scripts/devbox) (`new`, `rm`, `ls`, `refresh`), which also runs on its own: `scripts/devbox new feat-xyz`.
+
 `make vm` runs `boxd machine new feat-xyz --from-snapshot allele-base --delete-after 7d`, waits for ssh, adds the VM to your Rex hosts with a session in `~/allele` (so the Rex app on your phone reaches it too) and, when run from a Rex terminal, opens a tab with an ssh shell there; elsewhere, `boxd connect feat-xyz`. `--delete-after` destroys a forgotten VM a week later, whatever state it is in; push work before then, set another with `make vm NAME=feat-xyz VM_TTL=2d`, or move it with `boxd machine config set feat-xyz delete-after <duration>`.
 
 On the VM:

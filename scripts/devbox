@@ -1,0 +1,111 @@
+#!/usr/bin/env bash
+# boxd dev VMs for allele, one per feature, made from the $VM_BASE
+# snapshot; see docs/devbox.md. Rex reaches each as host NAME.boxd.
+#
+#   scripts/devbox new NAME   VM from the snapshot (idempotent: on a running VM, another tab)
+#   scripts/devbox rm NAME    VM and Rex host gone (fine if already gone)
+#   scripts/devbox ls         VMs and snapshots
+#   scripts/devbox refresh    snapshot brought up to date with main
+set -euo pipefail
+
+VM_BASE=${VM_BASE:-allele-base}
+VM_TTL=${VM_TTL:-7d}
+
+usage() {
+	sed -n 's/^#   //p' "$0" >&2
+	exit 2
+}
+
+has_vm() { boxd machine list | awk '{print $1}' | grep -qx "$1"; }
+has_rex() { command -v rex >/dev/null; }
+rex_has_host() { rex hosts list | awk '{print $1}' | grep -qx "$1"; }
+
+# boxd writes a new VM's ssh alias a moment after creating it.
+wait_ssh() {
+	for _ in $(seq 30); do
+		ssh -o BatchMode=yes -o ConnectTimeout=5 "$1.boxd" true 2>/dev/null && return
+		sleep 2
+	done
+	echo "$1.boxd: no ssh after 60s" >&2
+	exit 1
+}
+
+# On a terminal `boxd machine new` asks "Connect to ... now?" and waits;
+# a closed stdin skips the question.
+create() {
+	echo "+ boxd machine new $*"
+	boxd machine new "$@" </dev/null
+}
+
+cmd_new() {
+	local name=${1:-}
+	[ -n "$name" ] || usage
+	if has_vm "$name"; then
+		echo "$name: already runs"
+	else
+		create "$name" --from-snapshot "$VM_BASE" --delete-after "$VM_TTL"
+	fi
+	wait_ssh "$name"
+
+	if ! has_rex; then
+		echo "rex not on PATH: skipped Rex host, session and tab; run: boxd connect $name"
+		return
+	fi
+	local host=$name.boxd
+	rex_has_host "$host" || rex hosts add "$host" "ssh://$host"
+	# The session waits on the VM for other devices, such as a phone.
+	rex -S "$host" session ls | awk '{print $1}' | grep -qx "$name" ||
+		rex -S "$host" new "$name" -c /home/boxd/allele >/dev/null
+	# The Rex app takes no outside request to show the VM's session, so
+	# from a Rex terminal the tab is an ssh shell in ~/allele instead.
+	if [ -n "${REX_BLOCK:-}" ]; then
+		rex window new "$name" -- ssh -t "$host" 'cd ~/allele && exec bash -l' >/dev/null
+	else
+		echo "Rex session $name waits on host $host; or run: boxd connect $name"
+	fi
+}
+
+cmd_rm() {
+	local name=${1:-}
+	[ -n "$name" ] || usage
+	if has_vm "$name"; then
+		boxd machine rm -y "$name"
+	else
+		echo "$name: no such VM"
+	fi
+	if ! has_rex; then
+		echo "rex not on PATH: skipped removing Rex host $name.boxd"
+	elif rex_has_host "$name.boxd"; then
+		rex hosts remove "$name.boxd"
+	fi
+}
+
+cmd_ls() {
+	boxd machine list
+	echo
+	boxd snapshots list
+}
+
+# A base VM from the snapshot, the bootstrap rerun there on main, a new
+# snapshot version, then the VM goes. The 1h TTL cleans up after a run
+# that fails halfway.
+cmd_refresh() {
+	if has_vm "$VM_BASE"; then
+		echo "$VM_BASE already runs; scripts/devbox rm $VM_BASE first" >&2
+		exit 1
+	fi
+	create "$VM_BASE" --from-snapshot "$VM_BASE" --delete-after 1h
+	wait_ssh "$VM_BASE"
+	ssh "$VM_BASE.boxd" 'bash -lc "cd ~/allele && git pull -q --ff-only && scripts/devbox-bootstrap.sh"'
+	boxd snapshots save "$VM_BASE" "$VM_BASE"
+	boxd machine rm -y "$VM_BASE"
+}
+
+case ${1:-} in
+new | rm | ls | refresh)
+	cmd=$1
+	shift
+	"cmd_$cmd" "$@"
+	;;
+*) usage ;;
+esac

@@ -151,6 +151,22 @@ func report(m *killmatrix.Matrix, root string, read func(path string) ([]byte, e
 	return b.String()
 }
 
+// diffSkipped keeps the skipped files a -diff run touches, so the count
+// agrees with what the run could mutate.
+func diffSkipped(o options, skipped []string) []string {
+	if o.diff == nil {
+		return skipped
+	}
+	var keep []string
+	for _, path := range skipped {
+		rel, err := filepath.Rel(o.diffRoot, path)
+		if err == nil && len(o.diff.Lines(filepath.ToSlash(rel))) > 0 {
+			keep = append(keep, path)
+		}
+	}
+	return keep
+}
+
 func skippedLine(m *killmatrix.Matrix) string {
 	switch len(m.Skipped) {
 	case 0:

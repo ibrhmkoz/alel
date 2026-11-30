@@ -29,5 +29,10 @@ func TestUsage(t *testing.T) {
 		Not mutated: _test.go files, generated files (// Code generated ... DO NOT EDIT.),
 		equivalent mutants allele recognizes, and, without -arid, logging, metrics,
 		tracing, capacity hints and lines marked //allele:ignore.
+
+		Ignoring a line: write //allele:ignore <reason> at the end of the mutant's line,
+		or alone on the line right above it. It covers that one line. The reason is
+		free text for reviewers; allele does not parse it. -arid runs ignored lines again.
+		  if d <= 0 { return nil } //allele:ignore fast path: time.NewTimer(0) does the same
 	`)
 }

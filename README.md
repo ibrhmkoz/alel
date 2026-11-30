@@ -115,6 +115,8 @@ Run `make` from a shell with `mise activate`, or prefix it with `mise exec --`. 
 
 To bump a tool, edit `mise.toml`, run `mise lock`, and commit both files.
 
+For a throwaway VM per feature (base snapshot → feature VM → PR → delete), see [`docs/devbox.md`](docs/devbox.md); [`scripts/devbox-bootstrap.sh`](scripts/devbox-bootstrap.sh) prepares the base VM.
+
 ## Dataset
 
 [`docs/`](docs/) contains the raw benchmark data: full kill matrices for 10 libraries, verdicts for 3 services, 79 real bugs, and 92 hand-labelled survivors. See [`docs/DATA.md`](docs/DATA.md) for the schema.

@@ -40,7 +40,7 @@ func main() {
 	flag.BoolVar(&o.arid, "arid", false, "also run mutants in logging, metrics, capacity hints and lines marked allele:ignore")
 	base := flag.String("diff", "", "only mutate lines changed since this git revision, working tree included")
 	jobs := flag.Int("j", runtime.NumCPU(), "mutants to run at once")
-	strict := flag.Bool("strict", false, "exit 1 when a mutant survives or is not covered")
+	strict := flag.Bool("strict", false, "exit 1 when a mutant survives or is not covered (timeouts pass)")
 	// CLI flag wiring in main() is not exercised by package unit tests.
 	flag.BoolVar(&o.noCache, "no-cache", false, "ignore and do not update the verdict cache") //allele:ignore
 	verbose := flag.Bool("v", false, "log progress to stderr and print each file's killed/total mutants")

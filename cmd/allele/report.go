@@ -141,6 +141,8 @@ func report(m *killmatrix.Matrix, root string, read func(path string) ([]byte, e
 			b.WriteString("  (no test runs this function)")
 		case killmatrix.VerdictSurvived:
 			fmt.Fprintf(&b, "  (%d %s with it)", n, tests)
+		case killmatrix.VerdictTimeout:
+			b.WriteString("  (no test failed in time; -strict passes it)")
 		}
 		before, after := lineChange(lines, mu)
 		fmt.Fprintf(&b, "\n  -%s\n  +%s\n\n", before, after)

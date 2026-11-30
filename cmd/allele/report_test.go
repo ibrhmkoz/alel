@@ -330,7 +330,7 @@ func TestReportOrderingAndFallbacks(t *testing.T) {
 		  -x++
 		  +(deleted)
 
-		timeout  b.go:1  ROR
+		timeout  b.go:1  ROR  (no test failed in time; -strict passes it)
 		  -if c > 0 {
 		  +if c >= 0 {
 

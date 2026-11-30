@@ -65,24 +65,26 @@ wait_ssh = @for i in $$(seq 30); do ssh -o BatchMode=yes -o ConnectTimeout=5 $(1
 has_vm = boxd machine list | awk '{print $$1}' | grep -qx $(1)
 
 # Idempotent: on a VM that already runs, it only adds what is missing and
-# opens another tab.
+# opens another tab. Run from Rex, the tab is an ssh shell in ~/allele (the
+# Rex app can't be told to show the VM's session); the session waits for
+# other devices. Without rex on PATH, the Rex steps are skipped.
 vm:
 	$(need_name)
 	@if $(call has_vm,$(NAME)); then echo "$(NAME): already runs"; \
 	else set -x; boxd machine new $(NAME) --from-snapshot $(VM_BASE) --delete-after $(VM_TTL) </dev/null; fi
 	$(call wait_ssh,$(NAME))
-	@rex hosts list | awk '{print $$1}' | grep -qx $(NAME).boxd || rex hosts add $(NAME).boxd ssh://$(NAME).boxd
-	@rex -S $(NAME).boxd session ls | awk '{print $$1}' | grep -qx $(NAME) || rex -S $(NAME).boxd new $(NAME) -c /home/boxd/allele >/dev/null
-# Run from Rex, a new tab opens an ssh shell in ~/allele (the Rex app can't be
-# told to show the VM's session); the session above waits for other devices.
-	@if [ -n "$$REX_BLOCK" ]; then rex window new $(NAME) -- ssh -t $(NAME).boxd 'cd ~/allele && exec bash -l' >/dev/null; \
+	@command -v rex >/dev/null || { echo "rex not on PATH: skipped Rex host, session and tab; run: boxd connect $(NAME)"; exit 0; }; \
+	rex hosts list | awk '{print $$1}' | grep -qx $(NAME).boxd || rex hosts add $(NAME).boxd ssh://$(NAME).boxd; \
+	rex -S $(NAME).boxd session ls | awk '{print $$1}' | grep -qx $(NAME) || rex -S $(NAME).boxd new $(NAME) -c /home/boxd/allele >/dev/null; \
+	if [ -n "$$REX_BLOCK" ]; then rex window new $(NAME) -- ssh -t $(NAME).boxd 'cd ~/allele && exec bash -l' >/dev/null; \
 	else echo "Rex session $(NAME) waits on host $(NAME).boxd; or run: boxd connect $(NAME)"; fi
 
 # Removing a VM that is already gone succeeds.
 vm-rm:
 	$(need_name)
 	@if $(call has_vm,$(NAME)); then boxd machine rm -y $(NAME); else echo "$(NAME): no such VM"; fi
-	@! rex hosts list | awk '{print $$1}' | grep -qx $(NAME).boxd || rex hosts remove $(NAME).boxd
+	@command -v rex >/dev/null || { echo "rex not on PATH: skipped removing Rex host $(NAME).boxd"; exit 0; }; \
+	! rex hosts list | awk '{print $$1}' | grep -qx $(NAME).boxd || rex hosts remove $(NAME).boxd
 
 vm-ls:
 	@boxd machine list && echo && boxd snapshots list

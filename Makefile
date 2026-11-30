@@ -36,7 +36,10 @@ test:
 
 # allele on itself: the lines changed since BASE; fails when a mutant
 # survives or no test reaches it.
-BASE ?= main
+# The branch point with origin/main, not the local main ref: a stale
+# main (as on a VM made from an old snapshot) made the diff take in
+# every PR merged since, and the step ran minutes instead of a second.
+BASE ?= $(shell git merge-base HEAD origin/main 2>/dev/null || echo main)
 FLAGS ?=
 mutate:
 	go run ./cmd/allele $(FLAGS) -strict -diff $(BASE) ./...

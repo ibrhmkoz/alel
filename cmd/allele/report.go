@@ -295,8 +295,11 @@ func reportGitHub(m *killmatrix.Matrix, root string) string {
 			mutated = "(deleted)"
 		}
 		msg := mu.Original + " -> " + mutated
-		if v == killmatrix.VerdictNotCovered {
+		switch v {
+		case killmatrix.VerdictNotCovered:
 			msg += " (no test runs this function)"
+		case killmatrix.VerdictTimeout:
+			msg += " (no test failed in time; -strict passes it)"
 		}
 		fmt.Fprintf(&b, "::warning file=%s,line=%d,col=%d,title=%s::%s\n",
 			ghProperty.Replace(filepath.ToSlash(rel)), mu.Line, mu.Col,

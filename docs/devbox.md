@@ -60,12 +60,13 @@ Install any other agent on `allele-base` before saving the snapshot.
 From the laptop, in this repo:
 
 ```sh
-make vm NAME=feat-xyz      # VM from the snapshot, Rex host feat-xyz.boxd, a Rex session in ~/allele
+make vm NAME=feat-xyz      # VM from the snapshot; run from Rex, a new tab opens on it in ~/allele
+make vm NAME=feat-xyz      # again on a running VM: just another tab
 make vm-ls                 # your VMs and snapshots
 make vm-rm NAME=feat-xyz   # VM and Rex host gone; fine if already gone
 ```
 
-`make vm` runs `boxd machine new feat-xyz --from-snapshot allele-base --delete-after 7d`, waits for ssh, adds the VM to your Rex hosts (so the Rex app on your phone sees it too) and opens a session there; `boxd connect feat-xyz` works as well. `--delete-after` destroys a forgotten VM a week later, whatever state it is in; push work before then, set another with `make vm NAME=feat-xyz VM_TTL=2d`, or move it with `boxd machine config set feat-xyz delete-after <duration>`.
+`make vm` runs `boxd machine new feat-xyz --from-snapshot allele-base --delete-after 7d`, waits for ssh, adds the VM to your Rex hosts with a session in `~/allele` (so the Rex app on your phone reaches it too) and, when run from a Rex terminal, opens a tab with an ssh shell there; elsewhere, `boxd connect feat-xyz`. `--delete-after` destroys a forgotten VM a week later, whatever state it is in; push work before then, set another with `make vm NAME=feat-xyz VM_TTL=2d`, or move it with `boxd machine config set feat-xyz delete-after <duration>`.
 
 On the VM:
 

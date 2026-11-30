@@ -22,8 +22,13 @@ vet:
 golangci:
 	golangci-lint run ./...
 
+# Tests run go and git through PATH (x/tools runs a bare "go"), so Go's
+# test cache keys on PATH, and mise shims, `mise activate` and each boxd
+# shell all set a different one. Testing with a PATH built from GOROOT
+# and git's dir lets results carry across shells and VMs from a snapshot.
 test:
-	ASSERT_COLOR=1 go test ./...
+	@goroot=$$(go env GOROOT) && gitdir=$$(dirname "$$(command -v git)") && \
+	set -x && PATH="$$goroot/bin:$$gitdir:/usr/bin:/bin" ASSERT_COLOR=1 "$$goroot/bin/go" test ./...
 
 # allele on itself: the lines changed since BASE; fails when a mutant
 # survives or no test reaches it.

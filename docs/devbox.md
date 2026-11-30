@@ -57,12 +57,15 @@ boxd VMs come with Claude Code, Codex, OpenCode and agy installed. Their logins 
 
 ## Feature VM
 
+From the laptop, in this repo:
+
 ```sh
-boxd machine new feat-xyz --from-snapshot allele-base --delete-after 7d
-rex -S ssh://feat-xyz.boxd   # or: boxd connect feat-xyz
+make vm NAME=feat-xyz      # VM from the snapshot, Rex host feat-xyz.boxd, a Rex session in ~/allele
+make vm-ls                 # your VMs and snapshots
+make vm-rm NAME=feat-xyz   # VM and Rex host gone; fine if already gone
 ```
 
-`--delete-after 7d` destroys a forgotten VM a week later, whatever state it is in; push work before then, or move the deadline with `boxd machine config set feat-xyz delete-after <duration>`. While `allele-base` still runs, `boxd machine fork allele-base feat-xyz` copies it as it is now instead, so keep it clean.
+`make vm` runs `boxd machine new feat-xyz --from-snapshot allele-base --delete-after 7d`, waits for ssh, adds the VM to your Rex hosts (so the Rex app on your phone sees it too) and opens a session there; `boxd connect feat-xyz` works as well. `--delete-after` destroys a forgotten VM a week later, whatever state it is in; push work before then, set another with `make vm NAME=feat-xyz VM_TTL=2d`, or move it with `boxd machine config set feat-xyz delete-after <duration>`.
 
 On the VM:
 
@@ -76,7 +79,7 @@ git push -u origin HEAD
 gh pr create --fill
 ```
 
-The first `make ci` on a new VM takes about 40 seconds on 2 vCPUs, the ones after it about 1 second. Go keys its test cache on PATH, and every kind of shell (Rex, `boxd connect`, `bash -lc`) has its own, so the snapshot can carry built code but not test results.
+`make ci` takes about 1 second on a new VM, the first run included: the snapshot carries test results, and `make test` runs in a fixed environment, so a Rex, `boxd connect` or `bash -lc` shell all reuse them. Without the snapshot's results, as after a big change, a 2 vCPU VM needs about 40 seconds.
 
 To run a command without opening a shell, wrap it in `bash -lc`: boxd runs `ssh host cmd` with `/bin/sh` and a fixed PATH, so mise's tools are missing without it.
 
@@ -84,19 +87,14 @@ To run a command without opening a shell, wrap it in `bash -lc`: boxd runs `ssh 
 ssh feat-xyz.boxd 'bash -lc "cd ~/allele && make ci"'
 ```
 
-When the PR is open (or merged), from the laptop:
-
-```sh
-boxd machine rm -y feat-xyz
-```
+When the PR is open (or merged), from the laptop: `make vm-rm NAME=feat-xyz`.
 
 ## Refreshing the base
 
-The snapshot's caches go stale as `main` moves; `make ci` still works, just slower on the first run. After a change to `mise.toml`/`mise.lock` or `go.sum`, refresh:
+The snapshot's caches go stale as `main` moves; `make ci` still works, just slower on the first run. After a change to `mise.toml`/`mise.lock` or `go.sum`, or now and then, refresh from the laptop:
 
 ```sh
-boxd machine new allele-base --from-snapshot allele-base
-ssh allele-base.boxd 'bash -lc "cd ~/allele && git pull --ff-only && scripts/devbox-bootstrap.sh"'
-boxd snapshots save allele-base allele-base
-boxd machine rm -y allele-base
+make vm-refresh
 ```
+
+It makes `allele-base` from the snapshot (with a 1h TTL, in case a step fails), pulls `main` and reruns the bootstrap there, saves a new snapshot version and removes the VM again; about a minute. It needs a free machine slot, and refuses to start while an `allele-base` VM runs.

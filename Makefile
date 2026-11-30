@@ -1,4 +1,4 @@
-.PHONY: ci check lint vet golangci test mutate measurements next-version snapshot
+.PHONY: ci check lint vet golangci test mutate measurements next-version snapshot vm vm-rm vm-ls vm-refresh
 
 # Make 4 keeps each parallel job's output together; macOS ships 3.81.
 SYNC := $(if $(filter 4.% 5.%,$(MAKE_VERSION)),--output-sync=target)
@@ -22,13 +22,17 @@ vet:
 golangci:
 	golangci-lint run ./...
 
-# Tests run go and git through PATH (x/tools runs a bare "go"), so Go's
-# test cache keys on PATH, and mise shims, `mise activate` and each boxd
-# shell all set a different one. Testing with a PATH built from GOROOT
-# and git's dir lets results carry across shells and VMs from a snapshot.
+# Go's test cache keys on every env var a test reads, and ours read PATH
+# (os/exec; x/tools runs a bare "go") and GODEBUG. Shells disagree on
+# both: mise shims vs `mise activate`, and Rex sets an empty GODEBUG.
+# Tests run in a fixed environment instead, so results carry across
+# shells and from a boxd snapshot to its VMs.
 test:
-	@goroot=$$(go env GOROOT) && gitdir=$$(dirname "$$(command -v git)") && \
-	set -x && PATH="$$goroot/bin:$$gitdir:/usr/bin:/bin" ASSERT_COLOR=1 "$$goroot/bin/go" test ./...
+	@go env GOROOT GOCACHE GOMODCACHE GOPATH | { read -r goroot; read -r gocache; read -r gomodcache; read -r gopath; \
+	set -x; exec env -i HOME="$$HOME" TMPDIR="$${TMPDIR:-/tmp}" \
+		PATH="$$goroot/bin:$$(dirname "$$(command -v git)"):/usr/bin:/bin" \
+		GOCACHE="$$gocache" GOMODCACHE="$$gomodcache" GOPATH="$$gopath" GOTOOLCHAIN=local \
+		ASSERT_COLOR=1 "$$goroot/bin/go" test ./...; }
 
 # allele on itself: the lines changed since BASE; fails when a mutant
 # survives or no test reaches it.
@@ -47,3 +51,42 @@ next-version:
 # The release archives and Homebrew cask, built into dist/, not published.
 snapshot:
 	goreleaser release --snapshot --clean
+
+# boxd dev VMs, one per feature, made from the $(VM_BASE) snapshot; see
+# docs/devbox.md. Rex reaches each as host NAME.boxd, from any device.
+VM_BASE ?= allele-base
+VM_TTL ?= 7d
+NAME ?=
+need_name = @test -n "$(NAME)" || { echo "usage: make $@ NAME=feat-xyz"; exit 2; }
+# boxd writes a new VM's ssh alias a moment after creating it.
+wait_ssh = @for i in $$(seq 30); do ssh -o BatchMode=yes -o ConnectTimeout=5 $(1).boxd true 2>/dev/null && exit 0; sleep 2; done; \
+	echo "$(1).boxd: no ssh after 60s"; exit 1
+has_vm = boxd machine list | awk '{print $$1}' | grep -qx $(1)
+
+vm:
+	$(need_name)
+	boxd machine new $(NAME) --from-snapshot $(VM_BASE) --delete-after $(VM_TTL)
+	$(call wait_ssh,$(NAME))
+	@rex hosts list | awk '{print $$1}' | grep -qx $(NAME).boxd || rex hosts add $(NAME).boxd ssh://$(NAME).boxd
+	rex -S $(NAME).boxd new $(NAME) -c /home/boxd/allele
+	@echo "Open session $(NAME) on host $(NAME).boxd in Rex, or run: boxd connect $(NAME)"
+
+# Removing a VM that is already gone succeeds.
+vm-rm:
+	$(need_name)
+	@if $(call has_vm,$(NAME)); then boxd machine rm -y $(NAME); else echo "$(NAME): no such VM"; fi
+	@! rex hosts list | awk '{print $$1}' | grep -qx $(NAME).boxd || rex hosts remove $(NAME).boxd
+
+vm-ls:
+	@boxd machine list && echo && boxd snapshots list
+
+# Brings the snapshot up to date with main: a base VM from it, the
+# bootstrap rerun there, a new snapshot version, then the VM goes. The
+# 1h TTL cleans up after a run that fails halfway.
+vm-refresh:
+	@! $(call has_vm,$(VM_BASE)) || { echo "$(VM_BASE) already runs; make vm-rm NAME=$(VM_BASE) first"; exit 1; }
+	boxd machine new $(VM_BASE) --from-snapshot $(VM_BASE) --delete-after 1h
+	$(call wait_ssh,$(VM_BASE))
+	ssh $(VM_BASE).boxd 'bash -lc "cd ~/allele && git pull -q --ff-only && scripts/devbox-bootstrap.sh"'
+	boxd snapshots save $(VM_BASE) $(VM_BASE)
+	boxd machine rm -y $(VM_BASE)

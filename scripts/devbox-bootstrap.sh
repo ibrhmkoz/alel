@@ -78,9 +78,8 @@ log "toolchain (mise.lock)"
 mise trust
 mise install --locked
 
-# make ci fills the module and build caches the snapshot keeps. Go's
-# test cache only matches a later run with the same PATH, and each kind
-# of shell has its own, so a new VM's first make ci reruns the tests.
+# make ci fills the module, build and test caches the snapshot keeps;
+# make test's fixed environment lets every shell on a new VM reuse them.
 log "cache warm-up"
 mise exec -- go mod download
 mise exec -- make ci

@@ -194,7 +194,7 @@ func TestReportGitHub(t *testing.T) {
 	assert.EqualText(t, reportGitHub(m, "/src"), `
 		::warning file=a.go,line=4,col=6,title=survived (ROR)::b > 0 -> b >= 0
 		::warning file=p/version.go,line=5,col=3,title=not covered (SDL)::return true -> (deleted) (no test runs this function)
-		::warning file=b.go,line=1,col=6,title=timeout (ROR)::c > 0 -> c >= 0
+		::warning file=b.go,line=1,col=6,title=timeout (ROR)::c > 0 -> c >= 0 (no test failed in time; -strict passes it)
 	`)
 }
 
@@ -330,7 +330,7 @@ func TestReportOrderingAndFallbacks(t *testing.T) {
 		  -x++
 		  +(deleted)
 
-		timeout  b.go:1  ROR
+		timeout  b.go:1  ROR  (no test failed in time; -strict passes it)
 		  -if c > 0 {
 		  +if c >= 0 {
 

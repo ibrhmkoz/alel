@@ -141,6 +141,8 @@ func report(m *killmatrix.Matrix, root string, read func(path string) ([]byte, e
 			b.WriteString("  (no test runs this function)")
 		case killmatrix.VerdictSurvived:
 			fmt.Fprintf(&b, "  (%d %s with it)", n, tests)
+		case killmatrix.VerdictTimeout:
+			b.WriteString("  (no test failed in time; -strict passes it)")
 		}
 		before, after := lineChange(lines, mu)
 		fmt.Fprintf(&b, "\n  -%s\n  +%s\n\n", before, after)
@@ -293,8 +295,11 @@ func reportGitHub(m *killmatrix.Matrix, root string) string {
 			mutated = "(deleted)"
 		}
 		msg := mu.Original + " -> " + mutated
-		if v == killmatrix.VerdictNotCovered {
+		switch v {
+		case killmatrix.VerdictNotCovered:
 			msg += " (no test runs this function)"
+		case killmatrix.VerdictTimeout:
+			msg += " (no test failed in time; -strict passes it)"
 		}
 		fmt.Fprintf(&b, "::warning file=%s,line=%d,col=%d,title=%s::%s\n",
 			ghProperty.Replace(filepath.ToSlash(rel)), mu.Line, mu.Col,

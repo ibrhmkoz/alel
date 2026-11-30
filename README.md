@@ -55,7 +55,7 @@ Prebuilt binaries for macOS, Linux, and Windows are on [Releases](https://github
 - **killed:** a test failed (good)
 - **survived:** all tests passed (test gap)
 - **not covered:** no test reached the function
-- **timeout:** test ran longer than 3× normal time + 100 ms
+- **timeout:** test ran longer than 3× normal time + 100 ms (not a kill, but `-strict` passes it)
 - **build error:** mutated code failed to compile
 
 Skip a line with `//allele:ignore` at the end of the line or on the line above.

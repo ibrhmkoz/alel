@@ -40,7 +40,7 @@ func main() {
 	flag.BoolVar(&o.arid, "arid", false, "also run mutants in logging, metrics, capacity hints and lines marked allele:ignore")
 	base := flag.String("diff", "", "only mutate lines changed since this git revision, working tree included")
 	jobs := flag.Int("j", runtime.NumCPU(), "mutants to run at once")
-	strict := flag.Bool("strict", false, "exit 1 when a mutant survives or is not covered")
+	strict := flag.Bool("strict", false, "exit 1 when a mutant survives or is not covered (timeouts pass)")
 	// CLI flag wiring in main() is not exercised by package unit tests.
 	flag.BoolVar(&o.noCache, "no-cache", false, "ignore and do not update the verdict cache") //allele:ignore
 	verbose := flag.Bool("v", false, "log progress to stderr and print each file's killed/total mutants")
@@ -108,6 +108,10 @@ Ignoring a line: write //allele:ignore <reason> at the end of the mutant's line,
 or alone on the line right above it. It covers that one line. The reason is
 free text for reviewers; allele does not parse it. -arid runs ignored lines again.
   if d <= 0 { //allele:ignore fast path: time.NewTimer(0) does the same
+
+Timeouts: a test run that exceeds 3x its normal time + 100 ms is run again
+with 3x that limit. A mutant that times out both times is reported as
+timeout. It is not a kill, and -strict does not fail on it.
 `)
 }
 

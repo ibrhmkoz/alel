@@ -74,6 +74,8 @@ type Mutant struct {
 	// against the mutant in the run that found it, whose results the
 	// matrix does not hold. It stays out of the tables too.
 	Passed int `json:"-"`
+	// PassedBy, likewise, names those tests, in test order.
+	PassedBy []string `json:"-"`
 
 	m mutant.Mutant
 }
@@ -169,6 +171,34 @@ func (m *Matrix) Passed() map[int]int {
 		}
 	}
 	return n
+}
+
+// PassedBy returns, by mutant id, the names of the tests that reached
+// each mutant and passed against it, in test order: the ones Passed
+// counts. A verdict reused from the cache brings its names along
+// (Mutant.PassedBy).
+func (m *Matrix) PassedBy() map[int][]string {
+	rank := map[int]int{}
+	names := map[int]string{}
+	for i, t := range m.Tests {
+		rank[t.ID], names[t.ID] = i, t.Name
+	}
+	by := map[int][]Result{}
+	for _, r := range m.Results {
+		if _, known := names[r.TestID]; known && r.Status == Survived && !r.Skipped {
+			by[r.MutantID] = append(by[r.MutantID], r)
+		}
+	}
+	out := map[int][]string{}
+	for _, mu := range m.Mutants {
+		rs := by[mu.ID]
+		slices.SortStableFunc(rs, func(a, b Result) int { return rank[a.TestID] - rank[b.TestID] })
+		out[mu.ID] = slices.Clone(mu.PassedBy)
+		for _, r := range rs {
+			out[mu.ID] = append(out[mu.ID], names[r.TestID])
+		}
+	}
+	return out
 }
 
 // Result is how one leaf test did against one mutant. MS is the time of
@@ -486,6 +516,7 @@ func (r Runner) runPackage(ctx context.Context, m *Matrix, pkg *packages.Package
 					compiled, rs := cachedResult(mutants[i].ID, cm.Verdict)
 					mutants[i].Compiled = compiled
 					mutants[i].Passed = cm.Passed
+					mutants[i].PassedBy = cm.PassedBy
 					m.Results = append(m.Results, rs...)
 				}
 				return nil

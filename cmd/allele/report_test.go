@@ -640,3 +640,24 @@ func TestReportNamesTestsReachingASurvivor(t *testing.T) {
 		2 mutants: 0 killed, 2 survived, 0 not covered, 0 timed out, 0 did not build
 	`)
 }
+
+func TestReportNamesOnlyTestsThatPassed(t *testing.T) {
+	m := &killmatrix.Matrix{
+		Mutants: []killmatrix.Mutant{
+			{ID: 1, Path: "/src/p.go", Line: 2, Col: 3, Operator: mutant.ROR, Original: "a > b", Mutated: "a >= b", Compiled: true},
+		},
+		Tests: []killmatrix.Test{{ID: 1, Name: "TestA"}, {ID: 2, Name: "TestFlaky"}},
+		Results: []killmatrix.Result{
+			{MutantID: 1, TestID: 1, Status: killmatrix.Survived},
+			{MutantID: 1, TestID: 2, Status: killmatrix.FlakyKill},
+		},
+	}
+	read := func(string) ([]byte, error) { return []byte("package p\nx a > b\n"), nil }
+	assert.EqualText(t, report(m, "/src", read), `
+		survived  p.go:2  ROR  (1 test passes with it: TestA)
+		  -x a > b
+		  +x a >= b
+
+		1 mutants: 0 killed, 1 survived, 0 not covered, 0 timed out, 0 did not build
+	`)
+}

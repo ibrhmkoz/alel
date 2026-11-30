@@ -114,7 +114,7 @@ func listed(m *killmatrix.Matrix, verdicts map[int]killmatrix.Verdict) ([]killma
 func report(m *killmatrix.Matrix, root string, read func(path string) ([]byte, error)) string {
 	verdicts := m.Verdicts()
 	shown, count := listed(m, verdicts)
-	passed := m.Passed()
+	passed, passedBy := m.Passed(), m.PassedBy()
 	sources := map[string][]string{}
 	var b strings.Builder
 	for _, mu := range shown {
@@ -140,7 +140,7 @@ func report(m *killmatrix.Matrix, root string, read func(path string) ([]byte, e
 		case killmatrix.VerdictNotCovered:
 			b.WriteString("  (no test runs this function)")
 		case killmatrix.VerdictSurvived:
-			fmt.Fprintf(&b, "  (%d %s with it%s)", n, tests, reachingNames(reaching(m, mu.ID)))
+			fmt.Fprintf(&b, "  (%d %s with it%s)", n, tests, reachingNames(passedBy[mu.ID], n))
 		case killmatrix.VerdictTimeout:
 			b.WriteString("  (no test failed in time; -strict passes it)")
 		}
@@ -345,16 +345,16 @@ func lineChange(lines []string, mu killmatrix.Mutant) (before, after string) {
 	}
 }
 
-// reachingNames is ": TestA, TestB, +1 more" for the tests that reach a
-// survivor, or nothing when none is known.
-func reachingNames(names []string) string {
+// reachingNames is ": TestA, TestB, +1 more" for the tests that passed
+// against a survivor, n in all, or nothing when none is known by name.
+func reachingNames(names []string, n int) string {
 	if len(names) == 0 {
 		return ""
 	}
 	const shown = 3
 	s := ": " + strings.Join(names[:min(len(names), shown)], ", ")
-	if len(names) > shown {
-		s += fmt.Sprintf(", +%d more", len(names)-shown)
+	if n > shown {
+		s += fmt.Sprintf(", +%d more", n-shown)
 	}
 	return s
 }

@@ -55,6 +55,12 @@ Read the mutated line and its surrounding function. Place each mutant into one o
 2. **Equivalent mutant** — no valid input can produce a different observable result.
    - Examples: redundant guard already implied by an earlier check, invariant loop bound, dead fallback.
    - **Action:** Simplify the redundant code if it makes the code clearer. Otherwise add `//allele:ignore <why it is equivalent>`.
+   - **Optimization fast paths:** a guard that only skips work and returns the same result the slow path would is equivalent. Keep it and document it; do not delete it to silence the mutant:
+     ```go
+     if d <= 0 { //allele:ignore fast path: time.NewTimer(0) fires at once, same result
+         return nil
+     }
+     ```
 
 3. **Unproductive / arid** — observable behavior changes, but testing it adds noise rather than safety.
    - `allele` already skips logging, metrics, tracing, and slice/map capacity hints by default. Use `//allele:ignore <reason>` for remaining noise such as CLI flag wiring in `main()`.

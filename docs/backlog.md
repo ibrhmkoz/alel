@@ -2,7 +2,7 @@
 
 Collected from real-world usage on `go-kit` (`aip193`, `aip193validate`, `protoc-gen-aip193`, `connectretry`) across two full Claude Code sessions (both full transcripts audited). Each item is scoped to be picked up independently (including in parallel agent sessions).
 
-## Already Completed (in current branch)
+## Already Completed
 
 - **Untracked `.go` files in `-diff` mode** (`cmd/allele/main.go`): `git ls-files -z --others --exclude-standard` included so new files never fail open.
 - **Equivalent ROR reductions** (`internal/mutant/mutant.go`): `for i := range` indices and `x & mask >= 0`. (String equality `==`/`!=` → `<`/`<=`/`>`/`>=` removal was measured on `cmd/bench` and **rejected**: dropped `D` on `glob` `0.793 → 0.756` and `semver` `0.941 → 0.900`, dropping `M` `1.3937 → 1.3708`.)
@@ -10,63 +10,22 @@ Collected from real-world usage on `go-kit` (`aip193`, `aip193validate`, `protoc
 - **Operator legend & generated-file note in `allele -h`** (`cmd/allele/main.go`).
 - **Passing-test count on `survived` reports** (`cmd/allele/report.go`, `internal/killmatrix/cache.go`), persisted across verdict cache hits.
 - **`Runner.logf` data race fix** (`internal/killmatrix/killmatrix.go`).
+- **Skipped generated files & per-file counts** (#19): `skipped: N generated files` in the summary, `file killed/total` lines with `-v`; under `-diff`, only skipped files the diff touches.
+- **Reaching test names on survivors & `-explain file:line`** (#17): up to 3 passing test names per `survived` line, replayed from the verdict cache; `-explain` lists the tests reaching a line and each one's verdict per mutant, leaving the tree alone.
+- **`-apply file:line[:n]`** (#18, #21): writes the nth mutant into the tree and prints the undo command; refuses dirty or ignored files without `-force`, and backs up to a unique temp file with it.
+- **Timeout presentation** (#16): timeout lines (and `-github` annotations) say `(no test failed in time; -strict passes it)`; `-h` states the limit. The budget flag is item 13.
+- **Default vs `-all` scope** (#20): `-h` explains one mutant per line; the summary says `N mutants (of M candidates; use -all for all)`, cache hits included.
+- **`//allele:ignore` docs** (#15): syntax and placement in `-h`; `SKILL.md` says to document fast paths, not delete them. Reporting ignored lines is item 14.
 
 ---
 
 ## Open Work Items
-
-### 1. Per-file summary & skipped-files line in human report
-- **Files:** `cmd/allele/report.go`, `cmd/allele/report_test.go`, `cmd/allele/main.go`
-- **Problem:** Generated files (`// Code generated ... DO NOT EDIT.`) are skipped silently, and the final summary only prints totals. Users had to pipe `-json` into DuckDB to verify which files were mutated and that generated files were skipped.
-- **Goal:**
-  - Print a concise skipped count when > 0 (e.g., `skipped: 2 generated files`).
-  - Add a per-file breakdown when `-v` is passed (e.g., `interceptor.go 32/32`).
-- **Done when:** Unit tests in `cmd/allele/report_test.go` verify skipped-file counts and per-file output; `make ci` passes.
-
-### 2. Show reaching test names on survivors + `-explain file:line`
-- **Files:** `cmd/allele/report.go`, `cmd/allele/explain.go` (new), `cmd/allele/explain_test.go` (new), `internal/killmatrix/`
-- **Problem:** Knowing *how many* tests passed with a survivor helps, but knowing *which* 2–3 tests reached it turns "write a stronger test" into "strengthen `TestStreamLifecycleWithoutClient`". When a survivor is surprising, users had to edit the file by hand to see which tests reached it.
-- **Goal:**
-  - Show up to 2–3 reaching test names on `survived` lines in the human report (or via `-v`).
-  - Add `-explain file:line` to list all tests reaching that line in the baseline and their verdicts against every candidate mutant on that line, without modifying the working tree.
-- **Done when:** Covered by tests in `cmd/allele/explain_test.go` and `report_test.go`; `make ci` passes.
-
-### 3. `-apply file:line[:n]` — apply a mutant to the working tree for debugging
-- **Files:** `cmd/allele/main.go`, `cmd/allele/apply.go` (new), `cmd/allele/apply_test.go` (new)
-- **Problem:** Reproducing a surviving mutant by hand to run `go test -v -run ...` against it requires manual editing and reverting.
-- **Goal:** Add `-apply file:line[:n]` to write the chosen mutant into the working tree (refusing if the file has uncommitted changes unless forced, and printing the exact undo command).
-- **Done when:** Applies exact byte-range edit, compiles cleanly, and has tests in `cmd/allele/apply_test.go`.
 
 ### 4. Named integer enum ordering ROR (`==`/`!=` → `<`/`<=`/`>`/`>=`)
 - **Files:** `internal/mutant/mutant.go`, `internal/mutant/ror_test.go`, `ROADMAP.md`
 - **Problem:** Named integer enum types (`reflect.Kind`, `token.Token`, `connect.StreamType`, `connect.Code`) rarely have meaningful ordering semantics, and `==`/`!=` → `<`/`<=`/`>`/`>=` repeatedly produced equivalent mutants (e.g., `structType.Kind() != reflect.Struct` → `<`, `n.Tok == token.DEFINE` → `>=`, `spec.StreamType == connect.StreamTypeUnary` → `<=`), even forcing workarounds like empty-case `switch` statements.
 - **Goal:** Measure on the 10-repo corpus (`cmd/bench`) and `data-faults-heldout/` whether restricting `==`/`!=` on named integer types (or skipping mutants that cross the min/max constant of an enum) improves `M` without hurting `R_5`. Implement only if measurements support it.
 - **Done when:** Corpus measurement recorded in `ROADMAP.md` / `docs/measurements.py`, and rule implemented with tests if `M` improves.
-
-### 5. Timeout report presentation & timeout budget UX
-- **Files:** `cmd/allele/report.go`, `cmd/allele/report_test.go`, `cmd/allele/main.go`
-- **Problem:** Timeouts currently print in the exact same format as `survived`, so users had to check `make ci`'s exit code to realize timeouts pass `-strict`. Also, mutants that disable `WithSleep` turn mocked 10s waits into real sleeps, each burning a full timeout.
-- **Goal:**
-  - Visually distinguish timeouts from survivors (e.g. label as `killed (timeout)` or group in a separate section with the timeout duration shown).
-  - Evaluate a flag to cap total wall time spent on timeouts (or document timeout behavior clearly in `-h`).
-- **Done when:** Report tests updated; `make ci` passes.
-
-### 6. Default vs `-all` visibility & candidate selection documentation
-- **Files:** `cmd/allele/main.go`, `cmd/allele/report.go`, `README.md`, `skills/allele/SKILL.md`
-- **Problem:** Default mode picks 1 mutant per line (via R2b), so `make ci` can pass while `-all` still finds survivors on the same lines (e.g., ROR `>=` vs COR `true`). Users had to discover this by hand.
-- **Goal:**
-  - Document in `-h` how default mode selects 1 mutant per line vs `-all`.
-  - Consider noting candidate count in the summary (e.g. `46 mutants (of 94 candidates; use -all for all)`) so default vs `-all` scope is transparent.
-- **Done when:** `-h` and report summary clearly communicate default vs `-all`; tests updated.
-
-### 7. `//allele:ignore` discoverability & reviewable ignore reporting
-- **Files:** `cmd/allele/main.go`, `cmd/allele/report.go`, `skills/allele/SKILL.md`
-- **Problem:** `//allele:ignore <reason>` was only mentioned inside `-arid`'s help text, without explaining placement or whether the reason is parsed/shown. Also, pure optimization fast-paths (e.g. `if d <= 0 { return nil }` before `time.NewTimer(d)`) were sometimes deleted instead of documented with `//allele:ignore`.
-- **Goal:**
-  - Document `//allele:ignore <reason>` syntax and placement directly in `-h`.
-  - Optionally list ignored lines and their reasons under `-v` (or summary count: `2 ignored`) so `"this is equivalent"` claims are reviewable in PRs.
-  - Add an explicit fast-path optimization example to `skills/allele/SKILL.md`.
-- **Done when:** `-h`, report tests, and `SKILL.md` updated.
 
 ### 8. Flaky kill / survivor confirmation (`-confirm=N`)
 - **Files:** `cmd/allele/main.go`, `internal/killmatrix/`, `ROADMAP.md`
@@ -103,3 +62,15 @@ Collected from real-world usage on `go-kit` (`aip193`, `aip193validate`, `protoc
   - Label with dual independent LLM raters (Claude + Gemini) using `docs/labels/prompt.md`; auto-accept agreements and adjudicate disagreements, targeting 150–200 equivalent/unproductive negatives (~0.5% FPR resolution).
   - Split into `dev` and `holdout` sets so new rules are tuned on `dev` and verified on unseen `holdout`.
 - **Done when:** Both `dev` and `holdout` adjudicated NDJSON files are committed and wired into `M v3` evaluation.
+
+### 13. Timeout budget flag
+- **Files:** `cmd/allele/main.go`, `internal/killmatrix/`
+- **Problem:** Mutants that disable `WithSleep` turn mocked 10s waits into real sleeps, each burning a full timeout. Split from item 5, whose presentation part shipped in #16.
+- **Goal:** Evaluate a flag that caps total wall time spent on timeouts.
+- **Done when:** Decision recorded in `ROADMAP.md`, and the flag implemented with tests if it is worth it.
+
+### 14. Reviewable `//allele:ignore` reporting
+- **Files:** `cmd/allele/report.go`, `cmd/allele/report_test.go`
+- **Problem:** `"this is equivalent"` claims behind `//allele:ignore` are invisible in a run's output, so PR reviewers can't check them. Split from item 7, whose docs part shipped in #15.
+- **Goal:** List ignored lines and their reasons under `-v`, or add a summary count (`2 ignored`).
+- **Done when:** Report tests cover it; `make ci` passes.

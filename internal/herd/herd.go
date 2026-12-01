@@ -204,20 +204,24 @@ const syncRepo = `git fetch -q origin && if b=$(git symbolic-ref --short refs/re
 // its first turn, as rex.Session.Run does. If the wait fails, it still
 // returns the tab: the program runs on.
 func (v *VM) Run(ctx context.Context, label string, argv ...string) (*rex.Block, error) {
-	b, err := v.Start(ctx, label, argv...)
-	if err != nil {
-		return nil, err
+	b, err := v.session.Run(ctx, label, v.dir, loginShell(argv)...)
+	if b != nil {
+		v.mu.Lock()
+		v.tabs = append(v.tabs, b)
+		v.mu.Unlock()
 	}
-	return b, b.Wait(ctx)
+	if err != nil {
+		return b, fmt.Errorf("run %s on %s: %w", label, v.Host(), err)
+	}
+	return b, nil
 }
 
 // Start runs argv, such as Claude(task), in a new tab labeled label in
 // the repo and returns the tab once it is open, leaving the program
-// running. Each call starts one more tab. argv runs in a login shell,
-// where mise puts the toolchain on PATH, but as arguments, never shell
-// text, so quotes and $ in a task reach the program untouched.
+// running. Each call starts one more tab. Quotes and $ in a task reach
+// the program untouched.
 func (v *VM) Start(ctx context.Context, label string, argv ...string) (*rex.Block, error) {
-	b, err := v.session.Start(ctx, label, v.dir, append([]string{"bash", "-lc", `exec "$@"`, "herd"}, argv...)...)
+	b, err := v.session.Start(ctx, label, v.dir, loginShell(argv)...)
 	if err != nil {
 		return nil, fmt.Errorf("start %s on %s: %w", label, v.Host(), err)
 	}
@@ -225,6 +229,12 @@ func (v *VM) Start(ctx context.Context, label string, argv ...string) (*rex.Bloc
 	v.tabs = append(v.tabs, b)
 	v.mu.Unlock()
 	return b, nil
+}
+
+// loginShell runs argv in a login shell, where mise puts the toolchain
+// on PATH, passing it as arguments, never as shell text.
+func loginShell(argv []string) []string {
+	return append([]string{"bash", "-lc", `exec "$@"`, "herd"}, argv...)
 }
 
 // Remove deletes VM name and its Rex host. A VM boxd already deleted

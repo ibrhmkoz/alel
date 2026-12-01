@@ -61,15 +61,6 @@ func TestTalkToAProgram(t *testing.T) {
 		echo  done     it's "$HOME", `+"`id`"+`
 	`)
 
-	// Wait after a finished turn returns at once.
-	start := time.Now()
-	if err := b.Wait(ctx); err != nil {
-		t.Fatal(err)
-	}
-	if d := time.Since(start); d > 900*time.Millisecond {
-		t.Errorf("second Wait took %v", d)
-	}
-
 	screen, err := b.Screen(ctx)
 	if err != nil {
 		t.Fatal(err)

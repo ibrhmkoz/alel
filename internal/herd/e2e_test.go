@@ -131,6 +131,12 @@ func TestOnARealVM(t *testing.T) {
 		sleep  -
 	`)
 
+	// List shows the tabs in Rex's order; Up reads them the same way,
+	// while the two Runs above added theirs in whichever order they won.
+	vm, err = h.Up(ctx, "herd-e2e")
+	if err != nil {
+		t.Fatal(err)
+	}
 	f, err := h.List(ctx)
 	if err != nil {
 		t.Fatal(err)

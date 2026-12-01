@@ -8,9 +8,9 @@
 //	err = b.Send(ctx, "now run the tests") // returns when claude finishes
 //	fmt.Print(b)                           // claude  done     <its last message>
 //
-// As in os/exec, Run and Send block until the program finishes its turn,
-// and Start only starts it, for a caller that leaves it running; Wait
-// waits for it later. A turn ends when the program reports, by Rex's
+// Run and Send block until the program finishes its turn; to drive
+// several programs at once, call them from goroutines. Start only
+// starts a program, for a caller that leaves it running. A turn ends when the program reports, by Rex's
 // Program Status Protocol (OSC 7501), any state but working; Claude
 // Code and agy do. Every method honors ctx and leaves nothing running
 // behind, so callers drive several blocks from their own goroutines,
@@ -126,7 +126,7 @@ func (s *Session) Run(ctx context.Context, label, dir string, argv ...string) (*
 	if err != nil {
 		return nil, err
 	}
-	return b, b.Wait(ctx)
+	return b, b.wait(ctx)
 }
 
 // Start starts argv in dir, in a new window of the session labeled
@@ -179,7 +179,7 @@ type Block struct {
 	id, label string
 	status    Status // as of the last call that read it
 	// sent is when the program last reported before the latest Send (or
-	// zero after Start): Wait waits for a report after it.
+	// zero after Start): wait waits for a report after it.
 	sent time.Time
 }
 
@@ -205,12 +205,12 @@ func (b *Block) readStatus(ctx context.Context) (Status, error) {
 	return out.Records[0], nil
 }
 
-// Wait blocks until the program finishes the turn the latest Start or
+// wait blocks until the program finishes the turn the latest Start or
 // Send began: until it reports any state but working after that Start
-// or Send. For a program that reports nothing, Wait returns when ctx
-// ends. A finished turn returns at once, so Wait can be called again.
-func (b *Block) Wait(ctx context.Context) error {
-	// Rex has no stream of status changes yet, so Wait polls; a second
+// or Send. For a program that reports nothing, wait returns when ctx
+// ends.
+func (b *Block) wait(ctx context.Context) error {
+	// Rex has no stream of status changes yet, so wait polls; a second
 	// is well below an agent's turn.
 	tick := time.NewTicker(time.Second)
 	defer tick.Stop()
@@ -260,7 +260,7 @@ func (b *Block) Send(ctx context.Context, text string) error {
 	if err := run(ctx, b.session.server.argv("send-key", "-s", b.session.id, "-b", b.id, "enter")...); err != nil {
 		return fmt.Errorf("send to %s: %w", b.label, err)
 	}
-	return b.Wait(ctx)
+	return b.wait(ctx)
 }
 
 // Screen returns what the block shows, with its scrollback.

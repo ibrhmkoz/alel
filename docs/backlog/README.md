@@ -38,7 +38,7 @@ New file, `status: open`, with the same four fields (Files, Problem, Goal, Done 
 Pick an `open` item. First commit of your branch: set `status: in-progress` (+ `assignee`) and push, so others see it taken. A claim lives on its branch until the PR merges, so check every pushed branch, not just `origin/main`, before picking:
 
 ```sh
-git fetch -q origin && git grep -l 'status: in-progress' $(git for-each-ref --format='%(refname)' refs/remotes/origin) -- docs/backlog/
+git fetch -q origin && git grep -l 'status: in-progress' $(git for-each-ref --format='%(refname)' refs/remotes/origin) -- docs/backlog/ ':!docs/backlog/README.md'
 ```
 
 ## Close

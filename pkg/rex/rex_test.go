@@ -61,6 +61,23 @@ func TestTalkToAProgram(t *testing.T) {
 		echo  done     it's "$HOME", `+"`id`"+`
 	`)
 
+	// Start returns while echo still works on its task. A Send then
+	// waits for that turn to end before it types, so it doesn't take
+	// that turn's end for its own.
+	busy, err := s.Start(ctx, "busy", dir, append(echo, "long task")...)
+	if err != nil {
+		t.Fatal(err)
+	}
+	assert.Prints(t, busy, `
+		busy  -
+	`)
+	if err := busy.Send(ctx, "next"); err != nil {
+		t.Fatal(err)
+	}
+	assert.Prints(t, busy, `
+		busy  done     next
+	`)
+
 	screen, err := b.Screen(ctx)
 	if err != nil {
 		t.Fatal(err)
@@ -73,7 +90,7 @@ func TestTalkToAProgram(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	assert.EqualText(t, fmt.Sprint(bs), `[shell  - echo  done     it's "$HOME", `+"`id`]")
+	assert.EqualText(t, fmt.Sprint(bs), `[shell  - echo  done     it's "$HOME", `+"`id` busy  done     next]")
 
 	ss, err := rex.Local().Sessions(ctx)
 	if err != nil {

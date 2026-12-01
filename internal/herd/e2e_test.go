@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"os"
-	"os/exec"
 	"strings"
 	"testing"
 	"time"
@@ -145,6 +144,34 @@ func TestOnARealVM(t *testing.T) {
 		t.Errorf("List lacks\n%s\nin\n%s", vm, f)
 	}
 
+	// A real Claude Code: its first turn, then a message of two lines,
+	// which must arrive as one. Claude reports done with no message, so
+	// its answers are read off the screen; it is asked for exact words.
+	claude, err := vm.Run(ctx, "claude", herd.Claude("Reply with only the word PONG.")...)
+	if err != nil {
+		t.Fatal(err)
+	}
+	assert.Prints(t, claude, `
+		claude  done
+	`)
+	screen, err = claude.Screen(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(screen, "● PONG") {
+		t.Errorf("no PONG after the first turn:\n%s", screen)
+	}
+	if err := claude.Send(ctx, "Two lines follow; reply with only their words joined by a dash.\nPING\nPANG"); err != nil {
+		t.Fatal(err)
+	}
+	screen, err = claude.Screen(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(screen, "● PING-PANG") {
+		t.Errorf("no PING-PANG after the second turn:\n%s", screen)
+	}
+
 	// Up fast-forwards a clean main that fell behind origin, and leaves
 	// a dirty one where it is.
 	out, err = vm.Exec(ctx, "git switch -q main && git reset -q --hard origin/main~1 && git rev-parse origin/main")
@@ -195,8 +222,8 @@ func TestOrphanHost(t *testing.T) {
 	}
 	ctx := t.Context()
 	h := &herd.Herd{}
-	if out, err := exec.CommandContext(ctx, "rex", "hosts", "add", "herd-orphan.boxd", "ssh://herd-orphan.boxd").CombinedOutput(); err != nil {
-		t.Fatalf("rex hosts add: %v: %s", err, out)
+	if err := rex.AddHost(ctx, "herd-orphan.boxd", "ssh://herd-orphan.boxd"); err != nil {
+		t.Fatal(err)
 	}
 	t.Cleanup(func() {
 		if err := h.Remove(context.Background(), "herd-orphan"); err != nil {

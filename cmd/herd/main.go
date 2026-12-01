@@ -22,10 +22,7 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/ibrhmkoz/allele/internal/boxd"
 	"github.com/ibrhmkoz/allele/internal/herd"
-	"github.com/ibrhmkoz/allele/internal/rex"
-	"github.com/ibrhmkoz/allele/internal/ssh"
 )
 
 func main() {
@@ -33,46 +30,25 @@ func main() {
 	defer stop()
 	repo, _ := exec.Command("git", "rev-parse", "--show-toplevel").Output() //allele:ignore outside a repo, flags name the snapshot and dir
 	home, _ := os.UserHomeDir()                                             //allele:ignore no home only means no files to copy
-	s := defaults(strings.TrimSpace(string(repo)), home, os.ReadFile)
-	os.Exit(run(ctx, os.Args[1:], s, newHerd, os.Stdout, os.Stderr)) //allele:ignore process wiring; run and newHerd are tested
+	h := defaults(strings.TrimSpace(string(repo)), home, os.ReadFile)
+	os.Exit(run(ctx, os.Args[1:], h, os.Stdout, os.Stderr))
 }
 
-func newHerd(s settings) fleet {
-	return &herd.Herd{
-		Machines: boxd.New(nil), Mux: rex.New(nil), Shell: ssh.New(nil),
-		Snapshot: s.snapshot, TTL: s.ttl, Dir: s.dir, Files: s.files,
-	}
-}
-
-// fleet is what the commands need from herd.Herd.
-type fleet interface {
-	Up(ctx context.Context, name string) error
-	Run(ctx context.Context, name string, a herd.Agent, task string) (herd.Launch, error)
-	List(ctx context.Context) (herd.Fleet, error)
-	Remove(ctx context.Context, name string) error
-}
-
-// settings are the VM settings, before flags change them.
-type settings struct {
-	snapshot, ttl, dir string
-	files              []herd.File
-}
-
-// defaults derives settings from the repo at top and the home dir. The
+// defaults derives the VM settings from the repo at top and the home dir. The
 // laptop's Claude Code instructions go along as a rules file: on boxd
 // the VM's own ~/.claude/CLAUDE.md links to boxd's AGENTS.md.
-func defaults(top, home string, readFile func(string) ([]byte, error)) settings {
-	s := settings{ttl: "7d"}
+func defaults(top, home string, readFile func(string) ([]byte, error)) herd.Herd {
+	h := herd.Herd{TTL: "7d"}
 	if top != "" {
 		repo := filepath.Base(top)
-		s.snapshot, s.dir = repo+"-base", "/home/boxd/"+repo
+		h.Snapshot, h.Dir = repo+"-base", "/home/boxd/"+repo
 	}
 	if home != "" {
 		if b, err := readFile(filepath.Join(home, ".claude", "CLAUDE.md")); err == nil {
-			s.files = append(s.files, herd.File{Path: ".claude/rules/laptop-CLAUDE.md", Content: string(b)})
+			h.Files = append(h.Files, herd.File{Path: ".claude/rules/laptop-CLAUDE.md", Content: string(b)})
 		}
 	}
-	return s
+	return h
 }
 
 const usage = `usage: herd [flags] COMMAND
@@ -85,20 +61,20 @@ const usage = `usage: herd [flags] COMMAND
 flags:
 `
 
-func run(ctx context.Context, args []string, s settings, newFleet func(settings) fleet, stdout, stderr io.Writer) int {
+func run(ctx context.Context, args []string, h herd.Herd, stdout, stderr io.Writer) int {
 	fs := flag.NewFlagSet("herd", flag.ContinueOnError)
 	fs.SetOutput(stderr)
 	fs.Usage = func() {
 		_, _ = fmt.Fprint(stderr, usage)
 		fs.PrintDefaults()
 	}
-	fs.StringVar(&s.snapshot, "snapshot", s.snapshot, "boxd snapshot new VMs start from")
-	fs.StringVar(&s.ttl, "ttl", s.ttl, "boxd deletes a new VM this long after making it")
-	fs.StringVar(&s.dir, "dir", s.dir, "the repo's directory on the VM")
+	fs.StringVar(&h.Snapshot, "snapshot", h.Snapshot, "boxd snapshot new VMs start from")
+	fs.StringVar(&h.TTL, "ttl", h.TTL, "boxd deletes a new VM this long after making it")
+	fs.StringVar(&h.Dir, "dir", h.Dir, "the repo's directory on the VM")
 	if err := fs.Parse(args); err != nil {
 		return 2
 	}
-	err := command(ctx, fs.Args(), newFleet(s), stdout)
+	err := command(ctx, fs.Args(), &h, stdout)
 	if errors.Is(err, errUsage) {
 		fs.Usage()
 		return 2
@@ -112,7 +88,7 @@ func run(ctx context.Context, args []string, s settings, newFleet func(settings)
 
 var errUsage = errors.New("usage")
 
-func command(ctx context.Context, args []string, f fleet, stdout io.Writer) error {
+func command(ctx context.Context, args []string, f *herd.Herd, stdout io.Writer) error {
 	if len(args) == 0 {
 		return errUsage
 	}

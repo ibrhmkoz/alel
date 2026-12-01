@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"os"
+	"os/exec"
 	"slices"
 	"strings"
 	"testing"
@@ -70,6 +71,28 @@ func TestOnARealVM(t *testing.T) {
 		shell  -
 		probe  -
 	`)
+	assert.Prints(t, entry(t, h, name), `
+		herd-e2e  running  ttl -
+		  shell  -
+		  probe  -
+	`)
+
+	// Start fast-forwards a clean main that fell behind origin...
+	quiet := herd.Agent{Name: "quiet", Cmd: []string{"true"}}
+	head := run(t, vm, "git rev-parse origin/main")
+	run(t, vm, "git switch -q main && git reset -q --hard HEAD~1")
+	if _, err := vm.Start(ctx, quiet, ""); err != nil {
+		t.Fatal(err)
+	}
+	assert.EqualText(t, run(t, vm, "git rev-parse HEAD"), head)
+
+	// ...and leaves a dirty one where it is.
+	run(t, vm, "git reset -q --hard HEAD~1 && echo x >> README.md")
+	behind := run(t, vm, "git rev-parse HEAD")
+	if _, err := vm.Start(ctx, quiet, ""); err != nil {
+		t.Fatal(err)
+	}
+	assert.EqualText(t, run(t, vm, "git rev-parse HEAD"), behind)
 
 	if err := h.Remove(ctx, name); err != nil {
 		t.Fatal(err)
@@ -84,6 +107,56 @@ func TestOnARealVM(t *testing.T) {
 	if slices.ContainsFunc(f.Entries, func(e herd.Entry) bool { return e.Name == name }) || slices.Contains(f.Orphans, name+".boxd") {
 		t.Errorf("%s still listed:\n%s", name, f)
 	}
+}
+
+// A Rex host whose VM boxd deleted for its TTL shows in List as an
+// orphan, and Remove takes it. No VM is made.
+func TestOrphanHost(t *testing.T) {
+	if os.Getenv("HERD_E2E") == "" {
+		t.Skip("set HERD_E2E=1; see make herd-e2e")
+	}
+	name := fmt.Sprintf("herd-orphan-%d", time.Now().Unix()%1_000_000)
+	h := &herd.Herd{}
+	if out, err := exec.CommandContext(t.Context(), "rex", "hosts", "add", name+".boxd", "ssh://"+name+".boxd").CombinedOutput(); err != nil {
+		t.Fatalf("rex hosts add: %v: %s", err, out)
+	}
+	t.Cleanup(func() { _ = h.Remove(context.Background(), name) })
+
+	f, err := h.List(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Contains(f.Orphans, name+".boxd") {
+		t.Fatalf("%s.boxd not an orphan:\n%s", name, f)
+	}
+
+	if err := h.Remove(t.Context(), name); err != nil {
+		t.Fatal(err)
+	}
+	f, err = h.List(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if slices.Contains(f.Orphans, name+".boxd") {
+		t.Errorf("%s.boxd still listed:\n%s", name, f)
+	}
+}
+
+// entry lists the fleet and prints VM name's entry alone, under a fixed
+// name and without its TTL, which ticks.
+func entry(t *testing.T, h *herd.Herd, name string) fmt.Stringer {
+	t.Helper()
+	f, err := h.List(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	i := slices.IndexFunc(f.Entries, func(e herd.Entry) bool { return e.Name == name })
+	if i < 0 {
+		t.Fatalf("%s not listed:\n%s", name, f)
+	}
+	e := f.Entries[i]
+	e.Name, e.TTL = "herd-e2e", "-"
+	return herd.Fleet{Entries: []herd.Entry{e}}
 }
 
 func run(t *testing.T, vm *herd.VM, script string) string {

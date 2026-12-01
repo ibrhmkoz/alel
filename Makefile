@@ -42,7 +42,9 @@ test:
 BASE ?= $(shell git merge-base HEAD origin/main 2>/dev/null || echo main)
 FLAGS ?=
 # herd's tests need a real boxd VM (herd-e2e), a minute per run, so
-# mutating it would make a VM per mutant; ci leaves it out.
+# mutating internal/herd would make a VM per mutant. cmd/herd is out too:
+# a mutant of its dispatch (len(args) == 1 to >= 1) turns a usage test
+# like "up a b" into a real "up a", which makes a VM.
 MUTATE_PKGS = $(shell go list ./... | grep -v -e /internal/herd$$ -e /cmd/herd$$)
 mutate:
 	go run ./cmd/allele $(FLAGS) -strict -diff $(BASE) $(MUTATE_PKGS)
@@ -50,7 +52,7 @@ mutate:
 # herd against a real VM from the allele-base snapshot: about a minute,
 # one of the org's machine slots, removed at the end.
 herd-e2e:
-	HERD_E2E=1 go test -count=1 -run TestOnARealVM ./internal/herd
+	HERD_E2E=1 go test -count=1 -run 'TestOnARealVM|TestOrphanHost' ./internal/herd
 
 measurements:
 	uv run marimo run docs/measurements.py

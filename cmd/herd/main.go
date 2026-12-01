@@ -7,7 +7,8 @@
 //	herd rm NAME                  VM and its Rex host gone
 //
 // Run it in a repo: VMs start from the boxd snapshot REPO-base, with the
-// repo in /home/boxd/REPO. Every command is idempotent.
+// repo in /home/boxd/REPO. up and rm are idempotent; run starts one
+// more agent each time.
 package main
 
 import (
@@ -38,7 +39,7 @@ func main() {
 // laptop's Claude Code instructions go along as a rules file: on boxd
 // the VM's own ~/.claude/CLAUDE.md links to boxd's AGENTS.md.
 func defaults(top, home string, readFile func(string) ([]byte, error)) herd.Herd {
-	h := herd.Herd{TTL: "7d"}
+	h := herd.Herd{TTL: herd.DefaultTTL}
 	if top != "" {
 		repo := filepath.Base(top)
 		h.Snapshot, h.Dir = repo+"-base", "/home/boxd/"+repo

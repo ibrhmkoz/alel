@@ -23,10 +23,13 @@ import (
 // the boxd, rex and ssh commands on PATH.
 type Herd struct {
 	Snapshot string // boxd snapshot new VMs start from
-	TTL      string // boxd deletes a VM this long after it was made
+	TTL      string // boxd deletes a VM this long after it was made; DefaultTTL if empty
 	Dir      string // the repo on the VM
 	Files    []File // copied to each VM by Up
 }
+
+// DefaultTTL keeps a forgotten VM a week.
+const DefaultTTL = "7d"
 
 // File is copied to a VM, its Path relative to the home directory.
 type File struct {
@@ -59,12 +62,16 @@ func (h *Herd) Up(ctx context.Context, name string) (*VM, error) {
 	if h.Snapshot == "" || h.Dir == "" {
 		return nil, errNoRepo
 	}
+	ttl := h.TTL
+	if ttl == "" {
+		ttl = DefaultTTL
+	}
 	ms, err := machines(ctx)
 	if err != nil {
 		return nil, fmt.Errorf("list machines: %w", err)
 	}
 	if !slices.ContainsFunc(ms, func(m Machine) bool { return m.Name == name }) {
-		if err := createMachine(ctx, name, h.Snapshot, h.TTL); err != nil {
+		if err := createMachine(ctx, name, h.Snapshot, ttl); err != nil {
 			return nil, fmt.Errorf("create %s: %w", name, err)
 		}
 	}
@@ -138,8 +145,10 @@ func (v *VM) Panes(ctx context.Context) (Panes, error) {
 // agent doesn't branch off stale code. It moves only a clean default
 // branch that can fast-forward: an earlier agent's branch, edits or
 // commits on the same VM stay as they are.
-const syncRepo = `git fetch -q origin && b=$(git symbolic-ref --short refs/remotes/origin/HEAD 2>/dev/null) && b=${b#origin/} && ` +
-	`if [ "$(git branch --show-current)" = "$b" ] && [ -z "$(git status --porcelain)" ]; then git merge -q --ff-only "origin/$b" || true; fi`
+// A clone without origin/HEAD (git init and remote add) has no default
+// branch to move, so it only fetches.
+const syncRepo = `git fetch -q origin && if b=$(git symbolic-ref --short refs/remotes/origin/HEAD 2>/dev/null); then b=${b#origin/}; ` +
+	`if [ "$(git branch --show-current)" = "$b" ] && [ -z "$(git status --porcelain)" ]; then git merge -q --ff-only "origin/$b" || true; fi; fi`
 
 // Start updates the repo and starts agent a in a new tab, with task as
 // its first message; an empty task starts it idle. Each call starts one
@@ -224,7 +233,7 @@ func (h *Herd) List(ctx context.Context) (Fleet, error) {
 			// Each VM is a few ssh round trips away; asking them one by one
 			// made ls take seconds per VM.
 			wg.Go(func() {
-				ps, err := (&VM{name: m.Name}).Panes(ctx)
+				ps, err := rexPanes(ctx, hostOf(m.Name), m.Name)
 				f.Entries[i].Panes = ps
 				if err != nil {
 					f.Entries[i].Note = fmt.Sprintf("unreachable: %v", err)

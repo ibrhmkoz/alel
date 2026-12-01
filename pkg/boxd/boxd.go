@@ -15,6 +15,7 @@ package boxd
 import (
 	"context"
 	"fmt"
+	"path"
 	"slices"
 	"strings"
 	"time"
@@ -95,15 +96,16 @@ func (m *Machine) Ready(ctx context.Context) error {
 // Exec runs script in dir on the machine, in a login shell, and returns
 // its stdout.
 func (m *Machine) Exec(ctx context.Context, dir, script string) (string, error) {
-	out, err := command.Exec(ctx, nil, "ssh", "-o", "BatchMode=yes", m.Host(), "cd "+quote(dir)+" && bash -lc "+quote(script))
+	line := command.ShellJoin("cd", dir) + " && " + command.ShellJoin("bash", "-lc", script)
+	out, err := command.Exec(ctx, nil, "ssh", "-o", "BatchMode=yes", m.Host(), line)
 	return string(out), err
 }
 
-// Write puts content in file path on the machine, relative to the home
-// directory, making its directory.
-func (m *Machine) Write(ctx context.Context, path, content string) error {
-	q := quote(path)
-	_, err := command.Exec(ctx, strings.NewReader(content), "ssh", "-o", "BatchMode=yes", m.Host(), `mkdir -p "$(dirname `+q+`)" && cat > `+q)
+// Write puts content in file, a path relative to the home directory,
+// making its directory.
+func (m *Machine) Write(ctx context.Context, file, content string) error {
+	line := command.ShellJoin("mkdir", "-p", path.Dir(file)) + " && cat > " + command.ShellJoin(file)
+	_, err := command.Exec(ctx, strings.NewReader(content), "ssh", "-o", "BatchMode=yes", m.Host(), line)
 	return err
 }
 
@@ -129,9 +131,4 @@ func (m *Machine) Remove(ctx context.Context) error {
 		}
 	}
 	return fmt.Errorf("%s: still listed 30s after boxd machine rm", m.name)
-}
-
-// quote makes s one word for a POSIX shell.
-func quote(s string) string {
-	return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'"
 }

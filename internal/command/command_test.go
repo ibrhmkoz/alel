@@ -1,8 +1,11 @@
 package command_test
 
 import (
+	"fmt"
+	"slices"
 	"strings"
 	"testing"
+	"testing/quick"
 
 	"github.com/ibrhmkoz/allele/internal/command"
 	"github.com/ibrhmkoz/allele/pkg/assert"
@@ -74,4 +77,33 @@ func TestDecodePassesOnTheProgramsFailure(t *testing.T) {
 	err := command.Decode(t.Context(), &out, "sh", "-c", "exit 1")
 
 	assert.EqualText(t, err.Error(), "sh -c exit 1: exit status 1")
+}
+
+func ExampleShellJoin() {
+	fmt.Println(command.ShellJoin("cd", "/home/boxd/my repo"))
+	fmt.Println(command.ShellJoin("bash", "-lc", `echo "it's $HOME"`))
+	// Output:
+	// 'cd' '/home/boxd/my repo'
+	// 'bash' '-lc' 'echo "it'\''s $HOME"'
+}
+
+// A shell reads ShellJoin's line back as the same argv, whatever bytes
+// the arguments hold.
+func TestShellJoinRoundTripsThroughAShell(t *testing.T) {
+	f := func(argv []string) bool {
+		for i, a := range argv {
+			// A shell argument can't hold a NUL byte.
+			argv[i] = strings.ReplaceAll(a, "\x00", "")
+		}
+		line := command.ShellJoin(append([]string{"printf", `%s\0`}, argv...)...)
+		out, err := command.Exec(t.Context(), nil, "sh", "-c", line)
+		if err != nil {
+			t.Fatal(err)
+		}
+		got := strings.Split(string(out), "\x00")
+		return slices.Equal(got[:len(got)-1], argv) || len(argv) == 0 && string(out) == "\x00"
+	}
+	if err := quick.Check(f, nil); err != nil {
+		t.Error(err)
+	}
 }

@@ -47,3 +47,14 @@ func Decode(ctx context.Context, v any, argv ...string) error {
 	}
 	return nil
 }
+
+// ShellJoin joins argv into one line that a POSIX shell reads back as
+// argv, for programs that take a command as shell text, such as ssh,
+// which joins its arguments and hands them to the remote shell.
+func ShellJoin(argv ...string) string {
+	words := make([]string, len(argv))
+	for i, a := range argv {
+		words[i] = "'" + strings.ReplaceAll(a, "'", `'\''`) + "'"
+	}
+	return strings.Join(words, " ")
+}

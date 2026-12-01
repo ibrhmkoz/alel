@@ -68,13 +68,11 @@ func Host(name string) string { return name + ".boxd" }
 // NameOf is the machine name whose ssh host is host, if host is one.
 func NameOf(host string) (string, bool) { return strings.CutSuffix(host, ".boxd") }
 
-// Status is boxd's word for the machine's state when it was listed or
-// made: running, stopped, ...
+// Status is the machine's state as of List or Create.
 func (m *Machine) Status() string { return m.status }
 
 // Ready waits until the machine answers ssh, waking it if boxd scaled
-// it to zero: boxd writes a new machine's ssh alias a moment after it
-// says the machine exists.
+// it to zero.
 func (m *Machine) Ready(ctx context.Context) error {
 	const tries = 30
 	var err error
@@ -93,8 +91,7 @@ func (m *Machine) Ready(ctx context.Context) error {
 	return fmt.Errorf("%s: no ssh after %d tries: %w", m.Host(), tries, err)
 }
 
-// Exec runs script in dir on the machine, in a login shell, and returns
-// its stdout.
+// Exec runs script in dir in a login shell and returns its stdout.
 func (m *Machine) Exec(ctx context.Context, dir, script string) (string, error) {
 	line := command.ShellJoin("cd", dir) + " && " + command.ShellJoin("bash", "-lc", script)
 	out, err := command.Exec(ctx, nil, "ssh", "-o", "BatchMode=yes", m.Host(), line)

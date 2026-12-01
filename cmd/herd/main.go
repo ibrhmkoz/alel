@@ -35,8 +35,7 @@ func main() {
 	os.Exit(run(ctx, os.Args[1:], h, os.Stdout, os.Stderr))
 }
 
-// defaults derives the VM settings from the repo at top and the home dir. The
-// laptop's Claude Code instructions go along as a rules file: on boxd
+// The laptop's Claude Code instructions go in as a rules file: on boxd
 // the VM's own ~/.claude/CLAUDE.md links to boxd's AGENTS.md.
 func defaults(top, home string, readFile func(string) ([]byte, error)) herd.Herd {
 	h := herd.Herd{TTL: herd.DefaultTTL}
@@ -89,7 +88,6 @@ func run(ctx context.Context, args []string, h herd.Herd, stdout, stderr io.Writ
 
 var errUsage = errors.New("usage")
 
-// agents are the command lines herd run starts, by name.
 var agents = map[string]func(task string) []string{
 	"claude": herd.Claude,
 	"agy":    herd.Agy,

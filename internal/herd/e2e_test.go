@@ -15,12 +15,8 @@ import (
 	"github.com/ibrhmkoz/allele/pkg/rex"
 )
 
-// TestOnARealVM runs herd against real boxd, Rex and ssh: herd only
-// composes those commands, so a fake of them would test the fake. It
-// makes VM herd-e2e from allele-base (about a minute, one of the org's
-// machine slots, a cent of credit), so it runs only with HERD_E2E=1:
-//
-//	make e2e
+// It makes VM herd-e2e (a minute, a machine slot, a cent, a short
+// Claude turn), so it runs only with HERD_E2E=1, as make e2e sets.
 func TestOnARealVM(t *testing.T) {
 	if os.Getenv("HERD_E2E") == "" {
 		t.Skip("set HERD_E2E=1 to make a boxd VM; see make e2e")
@@ -96,8 +92,6 @@ func TestOnARealVM(t *testing.T) {
 		t.Errorf("screen lacks the message:\n%s", screen)
 	}
 
-	// Two agents at once: each Run blocks, so the caller runs them in
-	// goroutines and waits for both.
 	var a, b *rex.Block
 	g, gctx := errgroup.WithContext(ctx)
 	g.Go(func() (err error) {
@@ -118,8 +112,6 @@ func TestOnARealVM(t *testing.T) {
 		b  done     second
 	`)
 
-	// A program that reports no state ends Run's wait only with ctx;
-	// the tab stays.
 	short, cancel := context.WithTimeout(ctx, 5*time.Second)
 	quiet, err := vm.Run(short, "sleep", "sleep", "600")
 	cancel()
@@ -144,9 +136,8 @@ func TestOnARealVM(t *testing.T) {
 		t.Errorf("List lacks\n%s\nin\n%s", vm, f)
 	}
 
-	// A real Claude Code: its first turn, then a message of two lines,
-	// which must arrive as one. Claude reports done with no message, so
-	// its answers are read off the screen; it is asked for exact words.
+	// Claude reports done with no message, so its answers are read off
+	// the screen.
 	claude, err := vm.Run(ctx, "claude", herd.Claude("Reply with only the word PONG.")...)
 	if err != nil {
 		t.Fatal(err)
@@ -214,8 +205,8 @@ func TestOnARealVM(t *testing.T) {
 	}
 }
 
-// A Rex host whose VM boxd deleted for its TTL shows in List as an
-// orphan, and Remove takes it. No VM is made.
+// No VM is made: a Rex host alone stands in for one whose VM boxd
+// deleted for its TTL.
 func TestOrphanHost(t *testing.T) {
 	if os.Getenv("HERD_E2E") == "" {
 		t.Skip("set HERD_E2E=1; see make e2e")

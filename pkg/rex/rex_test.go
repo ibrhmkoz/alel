@@ -14,11 +14,8 @@ import (
 	"github.com/ibrhmkoz/allele/pkg/rex"
 )
 
-// These tests drive this machine's Rex server: package rex only runs
-// the rex CLI, so a fake of it would test the fake. They open a session
-// the Rex app shows for a few seconds, so they run only with REX_E2E=1:
-//
-//	make e2e
+// These tests open sessions in this machine's Rex, which its app shows
+// for a few seconds, so they run only with REX_E2E=1, as make e2e sets.
 
 // echo speaks Rex's Program Status Protocol as Claude Code and agy do:
 // for its first argument, then for each line it reads, it reports
@@ -61,9 +58,7 @@ func TestTalkToAProgram(t *testing.T) {
 		echo  done     it's "$HOME", `+"`id`"+`
 	`)
 
-	// Start returns while echo still works on its task. A Send then
-	// waits for that turn to end before it types, so it doesn't take
-	// that turn's end for its own.
+	// Start returns mid-turn; Send waits for that turn before it types.
 	busy, err := s.Start(ctx, "busy", dir, append(echo, "long task")...)
 	if err != nil {
 		t.Fatal(err)

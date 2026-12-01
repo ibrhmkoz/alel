@@ -29,8 +29,7 @@ func Exec(ctx context.Context, stdin io.Reader, argv ...string) ([]byte, error) 
 	return out, nil
 }
 
-// Run runs argv as Exec does, for a program whose stdout says nothing
-// worth reading.
+// Run runs argv as Exec does and drops its stdout.
 func Run(ctx context.Context, argv ...string) error {
 	_, err := Exec(ctx, nil, argv...)
 	return err

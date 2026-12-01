@@ -51,7 +51,6 @@ func checkName(name string) error {
 
 var errNoRepo = errors.New("no snapshot or repo dir: run herd in a repo, or pass -snapshot and -dir")
 
-// find returns machine name from ms, or nil.
 func find(ms []*boxd.Machine, name string) *boxd.Machine {
 	i := slices.IndexFunc(ms, func(m *boxd.Machine) bool { return m.Name() == name })
 	if i < 0 {
@@ -60,9 +59,8 @@ func find(ms []*boxd.Machine, name string) *boxd.Machine {
 	return ms[i]
 }
 
-// Up makes VM name ready for agents and returns it: running, reachable
-// over ssh, with Files copied, the repo up to date, a Rex host and a
-// session in Dir.
+// Up makes VM name ready for agents and returns it: running, with Files
+// copied, the repo synced, and a Rex session in Dir.
 func (h *Herd) Up(ctx context.Context, name string) (*VM, error) {
 	if err := checkName(name); err != nil {
 		return nil, err
@@ -130,9 +128,9 @@ const syncRepo = `git fetch -q origin && if b=$(git symbolic-ref --short refs/re
 // Run and Start; one from List only prints itself.
 type VM struct {
 	machine *boxd.Machine
-	dir     string       // the repo; empty in a VM from List
-	session *rex.Session // nil until found
-	note    string       // why tabs are unknown
+	dir     string // the repo; empty in a VM from List
+	session *rex.Session
+	note    string // why tabs are unknown
 
 	mu   sync.Mutex   // guards tabs: Start and Run may run at once
 	tabs []*rex.Block // as of the last Up, Start, Run or List
@@ -176,8 +174,7 @@ func (v *VM) loadTabs(ctx context.Context) error {
 	return nil
 }
 
-// String prints the VM as herd ls does: its name and status, then a
-// line per tab.
+// String prints the VM and its tabs as herd ls does.
 func (v *VM) String() string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "%s  %s\n", v.machine.Name(), v.machine.Status())
@@ -204,7 +201,7 @@ func (v *VM) Exec(ctx context.Context, script string) (string, error) {
 	return out, nil
 }
 
-// Write puts content in file path, relative to the home directory.
+// Write puts content in file, a path relative to the home directory.
 func (v *VM) Write(ctx context.Context, path, content string) error {
 	if v.dir == "" {
 		return errListed
@@ -215,9 +212,8 @@ func (v *VM) Write(ctx context.Context, path, content string) error {
 	return nil
 }
 
-// Run starts argv as Start does and waits until the program finishes
-// its first turn, as rex.Session.Run does. If the wait fails, it still
-// returns the tab: the program runs on.
+// Run starts argv in a new tab and waits for its first turn to end. If
+// the wait fails, it still returns the tab: the program runs on.
 func (v *VM) Run(ctx context.Context, label string, argv ...string) (*rex.Block, error) {
 	if v.dir == "" || v.session == nil {
 		return nil, errListed
@@ -234,10 +230,8 @@ func (v *VM) Run(ctx context.Context, label string, argv ...string) (*rex.Block,
 	return b, nil
 }
 
-// Start runs argv, such as Claude(task), in a new tab labeled label in
-// the repo and returns the tab once it is open, leaving the program
-// running. Each call starts one more tab. Quotes and $ in a task reach
-// the program untouched.
+// Start runs argv, such as Claude(task), in a new tab in the repo and
+// returns the tab without waiting for the program.
 func (v *VM) Start(ctx context.Context, label string, argv ...string) (*rex.Block, error) {
 	if v.dir == "" || v.session == nil {
 		return nil, errListed
@@ -253,7 +247,8 @@ func (v *VM) Start(ctx context.Context, label string, argv ...string) (*rex.Bloc
 }
 
 // loginShell runs argv in a login shell, where mise puts the toolchain
-// on PATH, passing it as arguments, never as shell text.
+// on PATH. argv stays arguments, never shell text, so quotes and $ in a
+// task reach the program untouched.
 func loginShell(argv []string) []string {
 	return append([]string{"bash", "-lc", `exec "$@"`, "herd"}, argv...)
 }

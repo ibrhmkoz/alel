@@ -22,12 +22,8 @@ func TestHostNames(t *testing.T) {
 	}
 }
 
-// TestMachine drives a real machine: package boxd only runs the boxd
-// CLI and ssh, so a fake of them would test the fake. It makes machine
-// boxd-e2e from allele-base (about 30 seconds, one of the org's machine
-// slots, a cent of credit), so it runs only with BOXD_E2E=1:
-//
-//	make e2e
+// It makes machine boxd-e2e (half a minute, a machine slot, a cent), so
+// it runs only with BOXD_E2E=1, as make e2e sets.
 func TestMachine(t *testing.T) {
 	if os.Getenv("BOXD_E2E") == "" {
 		t.Skip("set BOXD_E2E=1 to make a boxd machine; see make e2e")

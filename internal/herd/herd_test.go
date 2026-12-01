@@ -9,9 +9,6 @@ import (
 	"github.com/ibrhmkoz/allele/pkg/assert"
 )
 
-// The tests here need no VM: they stop before herd runs a command.
-// e2e_test.go runs herd against a real one.
-
 func TestBadNamesAreRefusedBeforeAnythingRuns(t *testing.T) {
 	h := &herd.Herd{Snapshot: "allele-base", TTL: "7d", Dir: "/home/boxd/allele"}
 	for _, name := range []string{"", "-rf", "Feat", "feat_a", "feat.a", "a-", "feat a", strings.Repeat("a", 64)} {

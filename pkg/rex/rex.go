@@ -1,21 +1,14 @@
 // Package rex drives Rex, the terminal multiplexer, through the rex CLI
-// on PATH: the hosts this machine knows, sessions on a server, and the
-// programs in their blocks (terminals), which it can talk to as a
-// person at the keyboard does.
+// on PATH, and talks to the programs in its blocks as a person at the
+// keyboard does.
 //
 //	s, err := rex.Local().NewSession(ctx, "build", "/src/app")
 //	b, err := s.Run(ctx, "claude", "/src/app", "claude", "--", "fix the build")
-//	err = b.Send(ctx, "now run the tests") // returns when claude finishes
-//	fmt.Print(b)                           // claude  done     <its last message>
+//	err = b.Send(ctx, "now run the tests")
 //
-// Run and Send block until the program finishes its turn; to drive
-// several programs at once, call them from goroutines. Start only
-// starts a program, for a caller that leaves it running. A turn ends when the program reports, by Rex's
-// Program Status Protocol (OSC 7501), any state but working; Claude
-// Code and agy do. Every method honors ctx and leaves nothing running
-// behind, so callers drive several blocks from their own goroutines,
-// as in errgroup. Ending ctx stops the waiting, not the program, which
-// runs on in Rex.
+// Run and Send block until the program ends its turn: until it reports,
+// by Rex's Program Status Protocol (OSC 7501), any state but working.
+// Ending ctx stops the waiting, not the program, which runs on in Rex.
 package rex
 
 import (
@@ -134,10 +127,9 @@ func (s *Session) Run(ctx context.Context, label, dir string, argv ...string) (*
 	return b, err
 }
 
-// Start starts argv in dir, in a new window of the session labeled
-// label, without taking focus from whoever watches the session, and
-// returns its block once it is open. argv goes to the program as
-// arguments, never through a shell.
+// Start starts argv in dir in a new window labeled label and returns
+// its block without waiting for the program. It leaves the focus where
+// it was, so it doesn't pull a person watching the session away.
 func (s *Session) Start(ctx context.Context, label, dir string, argv ...string) (*Block, error) {
 	var out struct {
 		Blocks []string `json:"block_ids"`
@@ -200,9 +192,8 @@ type Block struct {
 	firstTurn bool
 }
 
-// Status is what a program last reported by Rex's Program Status
-// Protocol (OSC 7501). Claude Code and agy send it; an empty State
-// means the program sent none.
+// Status is a program's last OSC 7501 report; an empty State means it
+// sent none.
 type Status struct {
 	State     string    `json:"state"` // idle, working, blocked, done, failed
 	Msg       string    `json:"msg"`
@@ -222,16 +213,12 @@ func (b *Block) readStatus(ctx context.Context) (Status, error) {
 	return out.Records[0], nil
 }
 
-// turnAfter is true of a report that ends a turn begun at since: any
-// state but working, reported after since.
 func turnAfter(since time.Time) func(Status) bool {
 	return func(st Status) bool {
 		return st.State != "" && st.State != "working" && st.UpdatedAt.After(since)
 	}
 }
 
-// poll reads the program's status until ok accepts it, and returns it.
-// For a program that reports nothing, only ctx ends it.
 func (b *Block) poll(ctx context.Context, ok func(Status) bool) (Status, error) {
 	// Rex has no stream of status changes yet, so poll asks every second,
 	// well below an agent's turn.
@@ -261,11 +248,9 @@ func (b *Block) poll(ctx context.Context, ok func(Status) bool) (Status, error) 
 	}
 }
 
-// Send waits until the program is not working, types text into the
-// block as one paste, presses Enter, and waits until the program
-// finishes the turn it began. Text with newlines stays one message, as
-// when pasted from the clipboard. Waiting first keeps a message sent
-// mid-turn from taking that turn's end for its own.
+// Send pastes text as one message, presses Enter, and waits for the
+// turn it began to end. It first waits for the program to stop working,
+// so a message sent mid-turn doesn't take that turn's end for its own.
 func (b *Block) Send(ctx context.Context, text string) error {
 	idle := func(st Status) bool { return st.State != "working" }
 	if b.firstTurn {
@@ -303,8 +288,8 @@ func (b *Block) Screen(ctx context.Context) (string, error) {
 	return string(out), nil
 }
 
-// String is the block's label, its program's state ("-" if it sent
-// none) and message, as of the last call that read them.
+// String is the block's label and status as of the last call that read
+// it.
 func (b *Block) String() string {
 	b.mu.Lock()
 	defer b.mu.Unlock()

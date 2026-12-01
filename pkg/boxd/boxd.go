@@ -14,7 +14,6 @@ package boxd
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
 	"slices"
 	"strings"
@@ -30,16 +29,12 @@ type Machine struct {
 
 // List returns the org's machines.
 func List(ctx context.Context) ([]*Machine, error) {
-	out, err := command.Exec(ctx, nil, "boxd", "machine", "list", "--json")
-	if err != nil {
-		return nil, err
-	}
 	var raw []struct {
 		Name   string `json:"name"`
 		Status string `json:"status"`
 	}
-	if err := json.Unmarshal(out, &raw); err != nil {
-		return nil, fmt.Errorf("boxd machine list: %w", err)
+	if err := command.Decode(ctx, &raw, "boxd", "machine", "list", "--json"); err != nil {
+		return nil, err
 	}
 	ms := make([]*Machine, len(raw))
 	for i, r := range raw {
@@ -53,7 +48,7 @@ func List(ctx context.Context) ([]*Machine, error) {
 func Create(ctx context.Context, name, snapshot, ttl string) (*Machine, error) {
 	// On a terminal boxd asks "Connect now?" and waits; Exec's empty
 	// stdin skips the question.
-	if _, err := command.Exec(ctx, nil, "boxd", "machine", "new", name, "--from-snapshot", snapshot, "--delete-after", ttl); err != nil {
+	if err := command.Run(ctx, "boxd", "machine", "new", name, "--from-snapshot", snapshot, "--delete-after", ttl); err != nil {
 		return nil, err
 	}
 	m := &Machine{name: name, status: "running"}
@@ -90,7 +85,7 @@ func (m *Machine) Ready(ctx context.Context) error {
 			case <-time.After(2 * time.Second):
 			}
 		}
-		if _, err = command.Exec(ctx, nil, "ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=5", m.Host(), "true"); err == nil {
+		if err = command.Run(ctx, "ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=5", m.Host(), "true"); err == nil {
 			return nil
 		}
 	}
@@ -115,7 +110,7 @@ func (m *Machine) Write(ctx context.Context, path, content string) error {
 // Remove deletes the machine and returns once List no longer shows it,
 // which takes boxd a few seconds. A machine already gone is no error.
 func (m *Machine) Remove(ctx context.Context) error {
-	_, rmErr := command.Exec(ctx, nil, "boxd", "machine", "rm", "-y", m.name)
+	rmErr := command.Run(ctx, "boxd", "machine", "rm", "-y", m.name)
 	for range 30 {
 		ms, err := List(ctx)
 		if err != nil {

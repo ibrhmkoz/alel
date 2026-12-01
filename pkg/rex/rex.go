@@ -38,7 +38,7 @@ func Hosts(ctx context.Context) ([]string, error) {
 			} `json:"host"`
 		} `json:"hosts"`
 	}
-	if err := decode(ctx, &out, "rex", "hosts", "list", "--json"); err != nil {
+	if err := command.Decode(ctx, &out, "rex", "hosts", "list", "--json"); err != nil {
 		return nil, err
 	}
 	labels := make([]string, len(out.Hosts))
@@ -50,12 +50,12 @@ func Hosts(ctx context.Context) ([]string, error) {
 
 // AddHost adds host label, reached at endpoint, such as ssh://devbox.
 func AddHost(ctx context.Context, label, endpoint string) error {
-	return run(ctx, "rex", "hosts", "add", label, endpoint)
+	return command.Run(ctx, "rex", "hosts", "add", label, endpoint)
 }
 
 // RemoveHost removes host label.
 func RemoveHost(ctx context.Context, label string) error {
-	return run(ctx, "rex", "hosts", "remove", label)
+	return command.Run(ctx, "rex", "hosts", "remove", label)
 }
 
 // Server is a Rex server: this machine's, or a host's.
@@ -84,7 +84,7 @@ func (s *Server) Sessions(ctx context.Context) ([]*Session, error) {
 			Label string `json:"label"`
 		} `json:"sessions"`
 	}
-	if err := decode(ctx, &out, s.argv("ls", "--json")...); err != nil {
+	if err := command.Decode(ctx, &out, s.argv("ls", "--json")...); err != nil {
 		return nil, err
 	}
 	ss := make([]*Session, len(out.Sessions))
@@ -99,7 +99,7 @@ func (s *Server) NewSession(ctx context.Context, label, dir string) (*Session, e
 	var out struct {
 		ID string `json:"session_id"`
 	}
-	if err := decode(ctx, &out, s.argv("new", label, "-c", dir, "--json")...); err != nil {
+	if err := command.Decode(ctx, &out, s.argv("new", label, "-c", dir, "--json")...); err != nil {
 		return nil, err
 	}
 	return &Session{server: s, id: out.ID, label: label}, nil
@@ -116,7 +116,7 @@ func (s *Session) Label() string { return s.label }
 
 // Kill ends the session and every program in it.
 func (s *Session) Kill(ctx context.Context) error {
-	return run(ctx, s.server.argv("kill", s.id)...)
+	return command.Run(ctx, s.server.argv("kill", s.id)...)
 }
 
 // Run starts argv as Start does and waits until the program finishes
@@ -143,7 +143,7 @@ func (s *Session) Start(ctx context.Context, label, dir string, argv ...string) 
 		Blocks []string `json:"block_ids"`
 	}
 	args := append([]string{"run", "-s", s.id, "-c", dir, "--label", label, "--focus=false", "--json", "--"}, argv...)
-	if err := decode(ctx, &out, s.server.argv(args...)...); err != nil {
+	if err := command.Decode(ctx, &out, s.server.argv(args...)...); err != nil {
 		return nil, err
 	}
 	if len(out.Blocks) == 0 {
@@ -161,7 +161,7 @@ func (s *Session) Blocks(ctx context.Context) ([]*Block, error) {
 			Label string `json:"label"`
 		} `json:"blocks"`
 	}
-	if err := decode(ctx, &out, s.server.argv("block", "ls", "-s", s.id, "--short=false", "--json")...); err != nil {
+	if err := command.Decode(ctx, &out, s.server.argv("block", "ls", "-s", s.id, "--short=false", "--json")...); err != nil {
 		return nil, err
 	}
 	bs := make([]*Block, len(out.Blocks))
@@ -213,7 +213,7 @@ func (b *Block) readStatus(ctx context.Context) (Status, error) {
 	var out struct {
 		Records []Status `json:"records"`
 	}
-	if err := decode(ctx, &out, b.session.server.argv("block", "call", "-s", b.session.id, "-b", b.id, "program_status")...); err != nil {
+	if err := command.Decode(ctx, &out, b.session.server.argv("block", "call", "-s", b.session.id, "-b", b.id, "program_status")...); err != nil {
 		return Status{}, err
 	}
 	if len(out.Records) == 0 {
@@ -284,10 +284,10 @@ func (b *Block) Send(ctx context.Context, text string) error {
 	if err != nil {
 		return err
 	}
-	if err := run(ctx, b.session.server.argv("api", "call", "-s", b.session.id, "block.event", string(event))...); err != nil {
+	if err := command.Run(ctx, b.session.server.argv("api", "call", "-s", b.session.id, "block.event", string(event))...); err != nil {
 		return fmt.Errorf("send to %s: %w", b.label, err)
 	}
-	if err := run(ctx, b.session.server.argv("send-key", "-s", b.session.id, "-b", b.id, "enter")...); err != nil {
+	if err := command.Run(ctx, b.session.server.argv("send-key", "-s", b.session.id, "-b", b.id, "enter")...); err != nil {
 		return fmt.Errorf("send to %s: %w", b.label, err)
 	}
 	_, err = b.poll(ctx, turnAfter(before.UpdatedAt))
@@ -313,21 +313,4 @@ func (b *Block) String() string {
 		state = "-"
 	}
 	return strings.TrimRight(fmt.Sprintf("%s  %-7s  %s", b.label, state, b.status.Msg), " ")
-}
-
-// decode runs argv and decodes its JSON output into v.
-func decode(ctx context.Context, v any, argv ...string) error {
-	out, err := command.Exec(ctx, nil, argv...)
-	if err != nil {
-		return err
-	}
-	if err := json.Unmarshal(out, v); err != nil {
-		return fmt.Errorf("%s: %w", strings.Join(argv[:min(len(argv), 4)], " "), err)
-	}
-	return nil
-}
-
-func run(ctx context.Context, argv ...string) error {
-	_, err := command.Exec(ctx, nil, argv...)
-	return err
 }

@@ -5,6 +5,7 @@ package command
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"fmt"
 	"io"
 	"os/exec"
@@ -26,4 +27,23 @@ func Exec(ctx context.Context, stdin io.Reader, argv ...string) ([]byte, error) 
 		return out, fmt.Errorf("%s: %w", strings.Join(argv, " "), err)
 	}
 	return out, nil
+}
+
+// Run runs argv as Exec does, for a program whose stdout says nothing
+// worth reading.
+func Run(ctx context.Context, argv ...string) error {
+	_, err := Exec(ctx, nil, argv...)
+	return err
+}
+
+// Decode runs argv as Exec does and decodes its stdout, JSON, into v.
+func Decode(ctx context.Context, v any, argv ...string) error {
+	out, err := Exec(ctx, nil, argv...)
+	if err != nil {
+		return err
+	}
+	if err := json.Unmarshal(out, v); err != nil {
+		return fmt.Errorf("%s: output is not JSON: %w", strings.Join(argv, " "), err)
+	}
+	return nil
 }

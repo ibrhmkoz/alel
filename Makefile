@@ -1,4 +1,4 @@
-.PHONY: ci check lint vet golangci test mutate herd-e2e measurements next-version snapshot vm vm-agent vm-rm vm-ls vm-refresh
+.PHONY: ci check lint vet golangci test mutate e2e measurements next-version snapshot vm vm-agent vm-rm vm-ls vm-refresh
 
 # Make 4 keeps each parallel job's output together; macOS ships 3.81.
 SYNC := $(if $(filter 4.% 5.%,$(MAKE_VERSION)),--output-sync=target)
@@ -41,18 +41,19 @@ test:
 # every PR merged since, and the step ran minutes instead of a second.
 BASE ?= $(shell git merge-base HEAD origin/main 2>/dev/null || echo main)
 FLAGS ?=
-# herd's tests need a real boxd VM (herd-e2e), a minute per run, so
-# mutating internal/herd would make a VM per mutant. cmd/herd is out too:
-# a mutant of its dispatch (len(args) == 1 to >= 1) turns a usage test
-# like "up a b" into a real "up a", which makes a VM.
-MUTATE_PKGS = $(shell go list ./... | grep -v -e /internal/herd$$ -e /cmd/herd$$)
+# pkg/rex and herd are tested against the real Rex and boxd (make e2e),
+# which a run per mutant can't afford: herd makes a VM. cmd/herd is out
+# too: a mutant of its dispatch (len(args) == 1 to >= 1) turns a usage
+# test like "up a b" into a real "up a", which makes a VM.
+MUTATE_PKGS = $(shell go list ./... | grep -v -e /pkg/rex$$ -e /internal/herd$$ -e /cmd/herd$$)
 mutate:
 	go run ./cmd/allele $(FLAGS) -strict -diff $(BASE) $(MUTATE_PKGS)
 
-# herd against a real VM from the allele-base snapshot: about a minute,
-# one of the org's machine slots, removed at the end.
-herd-e2e:
-	HERD_E2E=1 go test -count=1 -run 'TestOnARealVM|TestOrphanHost' ./internal/herd
+# pkg/rex against this machine's Rex (a session for a few seconds), and
+# herd against a real VM from the allele-base snapshot: about two
+# minutes, one of the org's machine slots, removed at the end.
+e2e:
+	REX_E2E=1 HERD_E2E=1 go test -count=1 ./pkg/rex ./internal/herd
 
 measurements:
 	uv run marimo run docs/measurements.py

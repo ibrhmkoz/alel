@@ -17,6 +17,8 @@ import (
 	"slices"
 	"strings"
 	"sync"
+
+	"github.com/ibrhmkoz/allele/pkg/rex"
 )
 
 // Herd holds the VM settings shared by every VM of one repo. It drives
@@ -90,23 +92,21 @@ func (h *Herd) Up(ctx context.Context, name string) (*VM, error) {
 	if _, err := vm.Run(ctx, syncRepo); err != nil {
 		return nil, fmt.Errorf("update repo: %w", err)
 	}
-	hosts, err := rexHosts(ctx)
+	hosts, err := rex.Hosts(ctx)
 	if err != nil {
 		return nil, fmt.Errorf("list Rex hosts: %w", err)
 	}
 	if !slices.Contains(hosts, vm.Host()) {
-		if err := rexAddHost(ctx, vm.Host()); err != nil {
+		if err := rex.AddHost(ctx, vm.Host(), "ssh://"+vm.Host()); err != nil {
 			return nil, fmt.Errorf("add Rex host %s: %w", vm.Host(), err)
 		}
 	}
-	sessions, err := rexSessions(ctx, vm.Host())
-	if err != nil {
-		return nil, fmt.Errorf("list sessions on %s: %w", vm.Host(), err)
-	}
-	if _, ok := sessions[name]; !ok {
-		if err := rexNewSession(ctx, vm.Host(), name, h.Dir); err != nil {
+	if err := vm.findSession(ctx); errors.Is(err, errNoSession) {
+		if vm.session, err = rex.Host(vm.Host()).NewSession(ctx, name, h.Dir); err != nil {
 			return nil, fmt.Errorf("new session on %s: %w", vm.Host(), err)
 		}
+	} else if err != nil {
+		return nil, err
 	}
 	return vm, vm.loadTabs(ctx)
 }
@@ -116,19 +116,37 @@ func (h *Herd) Up(ctx context.Context, name string) (*VM, error) {
 type VM struct {
 	name, dir string
 	status    string // boxd's: running, stopped, ...
-	tabs      []*Tab // as of the last Up, Start or List
-	note      string // why tabs are unknown
+	session   *rex.Session
+	tabs      []*rex.Block // as of the last Up, Start or List
+	note      string       // why tabs are unknown
 }
 
 // Host is the VM's Rex host and ssh alias.
 func (v *VM) Host() string { return hostOf(v.name) }
 
-func (v *VM) loadTabs(ctx context.Context) error {
-	sessions, err := rexSessions(ctx, v.Host())
+var errNoSession = errors.New("no Rex session")
+
+// findSession finds the VM's session, named as the VM.
+func (v *VM) findSession(ctx context.Context) error {
+	ss, err := rex.Host(v.Host()).Sessions(ctx)
 	if err != nil {
 		return fmt.Errorf("list sessions on %s: %w", v.Host(), err)
 	}
-	tabs, err := rexTabs(ctx, v.Host(), v.name, sessions[v.name])
+	i := slices.IndexFunc(ss, func(s *rex.Session) bool { return s.Label() == v.name })
+	if i < 0 {
+		return fmt.Errorf("%s on %s: %w", v.name, v.Host(), errNoSession)
+	}
+	v.session = ss[i]
+	return nil
+}
+
+func (v *VM) loadTabs(ctx context.Context) error {
+	if v.session == nil {
+		if err := v.findSession(ctx); err != nil {
+			return err
+		}
+	}
+	tabs, err := v.session.Blocks(ctx)
 	if err != nil {
 		return fmt.Errorf("list tabs on %s: %w", v.Host(), err)
 	}
@@ -176,23 +194,19 @@ func (v *VM) Write(ctx context.Context, path, content string) error {
 const syncRepo = `git fetch -q origin && if b=$(git symbolic-ref --short refs/remotes/origin/HEAD 2>/dev/null); then b=${b#origin/}; ` +
 	`if [ "$(git branch --show-current)" = "$b" ] && [ -z "$(git status --porcelain)" ]; then git merge -q --ff-only "origin/$b" || true; fi; fi`
 
-// Start runs argv, such as Claude(task), in a new tab labeled label and
-// returns the tab once it is open, without waiting for the program;
-// Wait does that. Each call starts one more tab. argv runs in a login
-// shell, where mise puts the toolchain on PATH, but as arguments, never
-// shell text, so quotes and $ in a task reach the program untouched.
-func (v *VM) Start(ctx context.Context, label string, argv ...string) (*Tab, error) {
-	sessions, err := rexSessions(ctx, v.Host())
-	if err != nil {
-		return nil, fmt.Errorf("list sessions on %s: %w", v.Host(), err)
-	}
-	block, err := rexStart(ctx, v.Host(), v.name, v.dir, label, append([]string{"bash", "-lc", `exec "$@"`, "herd"}, argv...))
+// Start runs argv, such as Claude(task), in a new tab labeled label in
+// the repo and returns its block once it is open, without waiting for
+// the program; the block's Wait does that. Each call starts one more
+// tab. argv runs in a login shell, where mise puts the toolchain on
+// PATH, but as arguments, never shell text, so quotes and $ in a task
+// reach the program untouched.
+func (v *VM) Start(ctx context.Context, label string, argv ...string) (*rex.Block, error) {
+	b, err := v.session.Run(ctx, label, v.dir, append([]string{"bash", "-lc", `exec "$@"`, "herd"}, argv...)...)
 	if err != nil {
 		return nil, fmt.Errorf("start %s on %s: %w", label, v.Host(), err)
 	}
-	t := &Tab{host: v.Host(), session: sessions[v.name], block: block, label: label}
-	v.tabs = append(v.tabs, t)
-	return t, nil
+	v.tabs = append(v.tabs, b)
+	return b, nil
 }
 
 // Remove deletes VM name and its Rex host. A VM boxd already deleted
@@ -211,12 +225,12 @@ func (h *Herd) Remove(ctx context.Context, name string) error {
 		}
 	}
 	host := hostOf(name)
-	hosts, err := rexHosts(ctx)
+	hosts, err := rex.Hosts(ctx)
 	if err != nil {
 		return fmt.Errorf("list Rex hosts: %w", err)
 	}
 	if slices.Contains(hosts, host) {
-		if err := rexRemoveHost(ctx, host); err != nil {
+		if err := rex.RemoveHost(ctx, host); err != nil {
 			return fmt.Errorf("remove Rex host %s: %w", host, err)
 		}
 	}
@@ -239,7 +253,7 @@ func (h *Herd) List(ctx context.Context) (Fleet, error) {
 	if err != nil {
 		return Fleet{}, fmt.Errorf("list machines: %w", err)
 	}
-	hosts, err := rexHosts(ctx)
+	hosts, err := rex.Hosts(ctx)
 	if err != nil {
 		return Fleet{}, fmt.Errorf("list Rex hosts: %w", err)
 	}

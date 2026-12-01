@@ -20,10 +20,10 @@ import (
 // makes VM herd-e2e from allele-base (about a minute, one of the org's
 // machine slots, a cent of credit), so it runs only with HERD_E2E=1:
 //
-//	make herd-e2e
+//	make e2e
 func TestOnARealVM(t *testing.T) {
 	if os.Getenv("HERD_E2E") == "" {
-		t.Skip("set HERD_E2E=1 to make a boxd VM; see make herd-e2e")
+		t.Skip("set HERD_E2E=1 to make a boxd VM; see make e2e")
 	}
 	ctx := t.Context()
 	h := &herd.Herd{
@@ -202,7 +202,7 @@ func TestOnARealVM(t *testing.T) {
 // orphan, and Remove takes it. No VM is made.
 func TestOrphanHost(t *testing.T) {
 	if os.Getenv("HERD_E2E") == "" {
-		t.Skip("set HERD_E2E=1; see make herd-e2e")
+		t.Skip("set HERD_E2E=1; see make e2e")
 	}
 	ctx := t.Context()
 	h := &herd.Herd{}

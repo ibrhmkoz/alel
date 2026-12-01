@@ -15,12 +15,14 @@ import (
 func TestBadNamesAreRefusedBeforeAnythingRuns(t *testing.T) {
 	h := &herd.Herd{Snapshot: "allele-base", TTL: "7d", Dir: "/home/boxd/allele"}
 	for _, name := range []string{"", "-rf", "Feat", "feat_a", "feat.a", "a-", "feat a", strings.Repeat("a", 64)} {
-		errUp := h.Up(t.Context(), name)
-		_, errRun := h.Run(t.Context(), name, herd.Claude, "")
+		vm, errUp := h.Up(t.Context(), name)
 		errRm := h.Remove(t.Context(), name)
 
+		if vm != nil {
+			t.Errorf("%q: Up gave a VM", name)
+		}
 		want := fmt.Sprintf("bad VM name %q: lowercase letters, digits and inner dashes, at most 63", name)
-		for _, err := range []error{errUp, errRun, errRm} {
+		for _, err := range []error{errUp, errRm} {
 			if fmt.Sprint(err) != want {
 				t.Errorf("%q: err = %v", name, err)
 			}
@@ -33,7 +35,7 @@ func TestUpNeedsASnapshotAndADir(t *testing.T) {
 		{TTL: "7d", Dir: "/home/boxd/allele"},
 		{TTL: "7d", Snapshot: "allele-base"},
 	} {
-		err := h.Up(t.Context(), "feat-a")
+		_, err := h.Up(t.Context(), "feat-a")
 
 		assert.EqualText(t, fmt.Sprint(err), "no snapshot or repo dir: run herd in a repo, or pass -snapshot and -dir")
 	}
@@ -53,8 +55,8 @@ func TestAgentNamed(t *testing.T) {
 
 func TestFleetPrintsOneLinePerVMAndAgent(t *testing.T) {
 	f := herd.Fleet{
-		VMs: []herd.VM{
-			{Name: "feat-a", Status: "running", TTL: "6d 23h", Panes: []herd.Pane{
+		Entries: []herd.Entry{
+			{Name: "feat-a", Status: "running", TTL: "6d 23h", Panes: herd.Panes{
 				{Label: "claude", Status: herd.Status{State: "working", Msg: "Running make ci"}},
 				{Label: "agy", Status: herd.Status{State: "waiting"}},
 				{Label: "shell"},
@@ -80,13 +82,5 @@ func TestFleetPrintsOneLinePerVMAndAgent(t *testing.T) {
 func TestEmptyFleet(t *testing.T) {
 	assert.Prints(t, herd.Fleet{}, `
 		no VMs
-	`)
-}
-
-func TestLaunchPrintsWhereTheAgentRuns(t *testing.T) {
-	l := herd.Launch{Host: "feat-a.boxd", Session: "feat-a", Block: "block:7", Label: "claude"}
-
-	assert.Prints(t, l, `
-		claude in feat-a.boxd/feat-a (block:7)
 	`)
 }

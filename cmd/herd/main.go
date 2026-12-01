@@ -95,10 +95,11 @@ func command(ctx context.Context, args []string, f *herd.Herd, stdout io.Writer)
 	cmd, args := args[0], args[1:]
 	switch {
 	case cmd == "up" && len(args) == 1:
-		if err := f.Up(ctx, args[0]); err != nil {
+		vm, err := f.Up(ctx, args[0])
+		if err != nil {
 			return err
 		}
-		_, _ = fmt.Fprintf(stdout, "%s ready: Rex host %s.boxd, session %s\n", args[0], args[0], args[0])
+		_, _ = fmt.Fprintf(stdout, "%s ready\n", vm)
 	case cmd == "run" && (len(args) == 2 || len(args) == 3):
 		a, ok := herd.AgentNamed(args[1])
 		if !ok {
@@ -108,13 +109,17 @@ func command(ctx context.Context, args []string, f *herd.Herd, stdout io.Writer)
 		if len(args) == 3 {
 			task = args[2]
 		}
-		l, err := f.Run(ctx, args[0], a, task)
+		vm, err := f.Up(ctx, args[0])
+		if err != nil {
+			return err
+		}
+		p, err := vm.Start(ctx, a, task)
 		if err != nil {
 			return err
 		}
 		// The Rex app shows another host's sessions only once you switch
 		// to it; nothing outside the app can switch it yet.
-		_, _ = fmt.Fprintf(stdout, "%s\nwatch it: Rex app, Switch Host, %s\n", l, l.Host)
+		_, _ = fmt.Fprintf(stdout, "%s in %s (%s)\nwatch it: Rex app, Switch Host, %s\n", p.Label, vm, p.Block, vm.Host())
 	case cmd == "ls" && len(args) == 0:
 		fl, err := f.List(ctx)
 		if err != nil {

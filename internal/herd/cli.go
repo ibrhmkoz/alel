@@ -128,7 +128,7 @@ func rexStart(ctx context.Context, host, session, dir, label string, argv []stri
 	return Pane{Block: out.Blocks[0], Label: label}, nil
 }
 
-func rexPanes(ctx context.Context, host, session string) ([]Pane, error) {
+func rexPanes(ctx context.Context, host, session string) (Panes, error) {
 	var out struct {
 		Blocks []struct {
 			ID    string `json:"block_id"`
@@ -138,7 +138,7 @@ func rexPanes(ctx context.Context, host, session string) ([]Pane, error) {
 	if err := decode(ctx, "rex block ls", &out, "rex", "-S", host, "block", "ls", "-s", session, "--short=false", "--json"); err != nil {
 		return nil, err
 	}
-	ps := make([]Pane, len(out.Blocks))
+	ps := make(Panes, len(out.Blocks))
 	for i, b := range out.Blocks {
 		ps[i] = Pane{Block: b.ID, Label: b.Label}
 		// A tab that closed since the listing has no status; it shows as
@@ -173,10 +173,12 @@ func sshReady(ctx context.Context, host string) error {
 	return fmt.Errorf("%s: no ssh after %d tries: %w", host, tries, err)
 }
 
-// sshRun runs script in dir on host, in a login shell: boxd runs a bare
-// ssh command with /bin/sh and a fixed PATH, which lacks mise's tools.
-func sshRun(ctx context.Context, host, dir, script string) error {
-	return run(ctx, "ssh", "-o", "BatchMode=yes", host, "cd "+quote(dir)+" && bash -lc "+quote(script))
+// sshRun runs script in dir on host, in a login shell, and returns its
+// stdout: boxd runs a bare ssh command with /bin/sh and a fixed PATH,
+// which lacks mise's tools.
+func sshRun(ctx context.Context, host, dir, script string) (string, error) {
+	out, err := command.Exec(ctx, nil, "ssh", "-o", "BatchMode=yes", host, "cd "+quote(dir)+" && bash -lc "+quote(script))
+	return string(out), err
 }
 
 // sshWrite puts content in file path on host, relative to the home

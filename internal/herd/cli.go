@@ -12,25 +12,22 @@ import (
 
 // This file holds the boxd, rex and ssh command lines herd runs.
 
-// Machine is a boxd VM.
-type Machine struct {
+type machine struct {
 	Name   string `json:"name"`
-	Status string `json:"status"` // running, stopped, ...
-	TTL    string `json:"ttl"`    // time left until boxd deletes it, as "6d 23h"
+	Status string `json:"status"`
 }
 
-// Pane is a tab in a VM's Rex session and the program in it.
-type Pane struct {
-	Block  string
+// pane is a tab in a VM's Rex session and the program in it.
+type pane struct {
 	Label  string
-	Status Status
+	Status status
 }
 
-// Status is what the program in a tab last said it was doing, by Rex's
+// status is what the program in a tab last said it was doing, by Rex's
 // Program Status Protocol: idle, working, waiting, done or failed, with
 // an optional message. Claude Code sends it; an empty State means the
 // program sent none.
-type Status struct {
+type status struct {
 	State string `json:"state"`
 	Msg   string `json:"msg"`
 }
@@ -53,8 +50,8 @@ func run(ctx context.Context, argv ...string) error {
 	return err
 }
 
-func machines(ctx context.Context) ([]Machine, error) {
-	var ms []Machine
+func machines(ctx context.Context) ([]machine, error) {
+	var ms []machine
 	return ms, decode(ctx, "boxd machine list", &ms, "boxd", "machine", "list", "--json")
 }
 
@@ -114,21 +111,11 @@ func rexNewSession(ctx context.Context, host, name, dir string) error {
 
 // rexStart runs argv in a new tab of session, without taking focus from
 // whoever watches the session.
-func rexStart(ctx context.Context, host, session, dir, label string, argv []string) (Pane, error) {
-	var out struct {
-		Blocks []string `json:"block_ids"`
-	}
-	args := append([]string{"rex", "-S", host, "run", "-s", session, "-c", dir, "--label", label, "--focus=false", "--json", "--"}, argv...)
-	if err := decode(ctx, "rex run", &out, args...); err != nil {
-		return Pane{}, err
-	}
-	if len(out.Blocks) == 0 {
-		return Pane{}, fmt.Errorf("rex run: no block in the result")
-	}
-	return Pane{Block: out.Blocks[0], Label: label}, nil
+func rexStart(ctx context.Context, host, session, dir, label string, argv []string) error {
+	return run(ctx, append([]string{"rex", "-S", host, "run", "-s", session, "-c", dir, "--label", label, "--focus=false", "--"}, argv...)...)
 }
 
-func rexPanes(ctx context.Context, host, session string) (Panes, error) {
+func rexPanes(ctx context.Context, host, session string) ([]pane, error) {
 	var out struct {
 		Blocks []struct {
 			ID    string `json:"block_id"`
@@ -138,13 +125,13 @@ func rexPanes(ctx context.Context, host, session string) (Panes, error) {
 	if err := decode(ctx, "rex block ls", &out, "rex", "-S", host, "block", "ls", "-s", session, "--short=false", "--json"); err != nil {
 		return nil, err
 	}
-	ps := make(Panes, len(out.Blocks))
+	ps := make([]pane, len(out.Blocks))
 	for i, b := range out.Blocks {
-		ps[i] = Pane{Block: b.ID, Label: b.Label}
+		ps[i] = pane{Label: b.Label}
 		// A tab that closed since the listing has no status; it shows as
 		// unknown rather than failing the whole list.
 		var st struct {
-			Records []Status `json:"records"`
+			Records []status `json:"records"`
 		}
 		if decode(ctx, "rex block call", &st, "rex", "-S", host, "block", "call", "-b", b.ID, "program_status") == nil && len(st.Records) > 0 {
 			ps[i].Status = st.Records[0]

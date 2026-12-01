@@ -70,12 +70,12 @@ func (h *Herd) Up(ctx context.Context, name string) (*VM, error) {
 	if err != nil {
 		return nil, fmt.Errorf("list machines: %w", err)
 	}
-	if !slices.ContainsFunc(ms, func(m Machine) bool { return m.Name == name }) {
+	if !slices.ContainsFunc(ms, func(m machine) bool { return m.Name == name }) {
 		if err := createMachine(ctx, name, h.Snapshot, ttl); err != nil {
 			return nil, fmt.Errorf("create %s: %w", name, err)
 		}
 	}
-	vm := &VM{name: name, dir: h.Dir}
+	vm := &VM{name: name, dir: h.Dir, status: "running"}
 	if err := sshReady(ctx, vm.Host()); err != nil {
 		return nil, err
 	}
@@ -104,19 +104,54 @@ func (h *Herd) Up(ctx context.Context, name string) (*VM, error) {
 			return nil, fmt.Errorf("new session on %s: %w", vm.Host(), err)
 		}
 	}
-	return vm, nil
+	return vm, vm.loadPanes(ctx)
 }
 
-// VM is a ready VM, as Up returns it.
+// VM is a boxd VM and the tabs of its Rex session, each with the state
+// its program last reported.
 type VM struct {
 	name, dir string
+	status    string // boxd's: running, stopped, ...
+	panes     []pane // as of the last Up, Start or List
+	note      string // why panes are unknown
 }
 
 // Host is the VM's Rex host and ssh alias.
 func (v *VM) Host() string { return hostOf(v.name) }
 
-// String says where the VM's agents are: its Rex host and session.
-func (v *VM) String() string { return v.Host() + "/" + v.name }
+func (v *VM) loadPanes(ctx context.Context) error {
+	ps, err := rexPanes(ctx, v.Host(), v.name)
+	if err != nil {
+		return fmt.Errorf("list tabs on %s: %w", v.Host(), err)
+	}
+	v.panes = ps
+	return nil
+}
+
+// String prints the VM as herd ls does: its name and status, then a
+// line per tab with its label, its program's state ("-" if it sent
+// none) and message.
+func (v *VM) String() string {
+	var b strings.Builder
+	fmt.Fprintf(&b, "%s  %s\n", v.name, v.status)
+	if v.note != "" {
+		fmt.Fprintf(&b, "  %s\n", v.note)
+	}
+	label := 0
+	for _, p := range v.panes {
+		label = max(label, len(p.Label))
+	}
+	for _, p := range v.panes {
+		state := p.Status.State
+		if state == "" {
+			state = "-"
+		}
+		line := fmt.Sprintf("  %-*s  %-7s  %s", label, p.Label, state, p.Status.Msg)
+		b.WriteString(strings.TrimRight(line, " "))
+		b.WriteByte('\n')
+	}
+	return b.String()
+}
 
 // Run runs script in the repo, in a login shell, and returns its stdout.
 func (v *VM) Run(ctx context.Context, script string) (string, error) {
@@ -135,33 +170,26 @@ func (v *VM) Write(ctx context.Context, path, content string) error {
 	return nil
 }
 
-// Panes lists the tabs in the VM's Rex session, each with its program's
-// status.
-func (v *VM) Panes(ctx context.Context) (Panes, error) {
-	return rexPanes(ctx, v.Host(), v.name)
-}
-
 // syncRepo brings a VM made from an older snapshot up to date, so the
 // agent doesn't branch off stale code. It moves only a clean default
 // branch that can fast-forward: an earlier agent's branch, edits or
-// commits on the same VM stay as they are.
-// A clone without origin/HEAD (git init and remote add) has no default
-// branch to move, so it only fetches.
+// commits on the same VM stay as they are. A clone without origin/HEAD
+// (git init and remote add) has no default branch to move, so it only
+// fetches.
 const syncRepo = `git fetch -q origin && if b=$(git symbolic-ref --short refs/remotes/origin/HEAD 2>/dev/null); then b=${b#origin/}; ` +
 	`if [ "$(git branch --show-current)" = "$b" ] && [ -z "$(git status --porcelain)" ]; then git merge -q --ff-only "origin/$b" || true; fi; fi`
 
 // Start updates the repo and starts agent a in a new tab, with task as
 // its first message; an empty task starts it idle. Each call starts one
 // more agent.
-func (v *VM) Start(ctx context.Context, a Agent, task string) (Pane, error) {
+func (v *VM) Start(ctx context.Context, a Agent, task string) error {
 	if _, err := v.Run(ctx, syncRepo); err != nil {
-		return Pane{}, fmt.Errorf("update repo: %w", err)
+		return fmt.Errorf("update repo: %w", err)
 	}
-	p, err := rexStart(ctx, v.Host(), v.name, v.dir, a.Name, a.argv(task))
-	if err != nil {
-		return Pane{}, fmt.Errorf("start %s on %s: %w", a.Name, v.Host(), err)
+	if err := rexStart(ctx, v.Host(), v.name, v.dir, a.Name, a.argv(task)); err != nil {
+		return fmt.Errorf("start %s on %s: %w", a.Name, v.Host(), err)
 	}
-	return p, nil
+	return v.loadPanes(ctx)
 }
 
 // Remove deletes VM name and its Rex host. A VM boxd already deleted
@@ -174,7 +202,7 @@ func (h *Herd) Remove(ctx context.Context, name string) error {
 	if err != nil {
 		return fmt.Errorf("list machines: %w", err)
 	}
-	if slices.ContainsFunc(ms, func(m Machine) bool { return m.Name == name }) {
+	if slices.ContainsFunc(ms, func(m machine) bool { return m.Name == name }) {
 		if err := removeMachine(ctx, name); err != nil {
 			return fmt.Errorf("remove %s: %w", name, err)
 		}
@@ -192,26 +220,17 @@ func (h *Herd) Remove(ctx context.Context, name string) error {
 	return nil
 }
 
-// Fleet is what List found, for people to read: each machine with its
-// agents, and the Rex hosts whose VMs are gone.
+// Fleet is every VM List found, and the Rex hosts whose VMs are gone.
 type Fleet struct {
-	Entries []Entry
+	VMs     []*VM
 	Orphans []string
 }
 
-// Entry is a boxd machine and the tabs in its Rex session. Note says
-// why the tabs are unknown.
-type Entry struct {
-	Machine
-	Panes Panes
-	Note  string
-}
-
-// List reports every VM, the state of each agent on it, and Rex hosts
-// left without a VM. A VM that can't be reached is reported, not an
-// error: the others are still worth seeing. Only running VMs with a Rex
-// host are asked about their tabs: ssh would wake a stopped one, and a
-// VM herd didn't make has no session to ask about.
+// List returns every VM with its tabs, and Rex hosts left without a VM.
+// A VM that can't be reached is reported, not an error: the others are
+// still worth seeing. Only running VMs with a Rex host are asked about
+// their tabs: ssh would wake a stopped one, and a VM herd didn't make
+// has no session to ask about.
 func (h *Herd) List(ctx context.Context) (Fleet, error) {
 	ms, err := machines(ctx)
 	if err != nil {
@@ -221,22 +240,21 @@ func (h *Herd) List(ctx context.Context) (Fleet, error) {
 	if err != nil {
 		return Fleet{}, fmt.Errorf("list Rex hosts: %w", err)
 	}
-	f := Fleet{Entries: make([]Entry, len(ms))}
+	f := Fleet{VMs: make([]*VM, len(ms))}
 	var wg sync.WaitGroup
 	for i, m := range ms {
-		f.Entries[i].Machine = m
+		vm := &VM{name: m.Name, dir: h.Dir, status: m.Status}
+		f.VMs[i] = vm
 		switch {
 		case m.Status != "running":
-		case !slices.Contains(hosts, hostOf(m.Name)):
-			f.Entries[i].Note = "no Rex host; herd up " + m.Name
+		case !slices.Contains(hosts, vm.Host()):
+			vm.note = "no Rex host; herd up " + m.Name
 		default:
 			// Each VM is a few ssh round trips away; asking them one by one
 			// made ls take seconds per VM.
 			wg.Go(func() {
-				ps, err := rexPanes(ctx, hostOf(m.Name), m.Name)
-				f.Entries[i].Panes = ps
-				if err != nil {
-					f.Entries[i].Note = fmt.Sprintf("unreachable: %v", err)
+				if err := vm.loadPanes(ctx); err != nil {
+					vm.note = fmt.Sprintf("unreachable: %v", err)
 				}
 			})
 		}
@@ -244,7 +262,7 @@ func (h *Herd) List(ctx context.Context) (Fleet, error) {
 	wg.Wait()
 	for _, host := range hosts {
 		name, ok := strings.CutSuffix(host, hostSuffix)
-		if ok && !slices.ContainsFunc(ms, func(m Machine) bool { return m.Name == name }) {
+		if ok && !slices.ContainsFunc(ms, func(m machine) bool { return m.Name == name }) {
 			f.Orphans = append(f.Orphans, host)
 		}
 	}
@@ -252,49 +270,15 @@ func (h *Herd) List(ctx context.Context) (Fleet, error) {
 }
 
 func (f Fleet) String() string {
-	if len(f.Entries) == 0 && len(f.Orphans) == 0 {
+	if len(f.VMs) == 0 && len(f.Orphans) == 0 {
 		return "no VMs\n"
 	}
 	var b strings.Builder
-	name, status := 0, 0
-	for _, e := range f.Entries {
-		name, status = max(name, len(e.Name)), max(status, len(e.Status))
-	}
-	for _, e := range f.Entries {
-		fmt.Fprintf(&b, "%-*s  %-*s  ttl %s\n", name, e.Name, status, e.Status, e.TTL)
-		if e.Note != "" {
-			fmt.Fprintf(&b, "  %s\n", e.Note)
-			continue
-		}
-		for line := range strings.Lines(e.Panes.String()) {
-			b.WriteString("  " + line)
-		}
+	for _, vm := range f.VMs {
+		b.WriteString(vm.String())
 	}
 	for _, host := range f.Orphans {
 		fmt.Fprintf(&b, "%s: Rex host without a VM; herd rm %s\n", host, strings.TrimSuffix(host, hostSuffix))
-	}
-	return b.String()
-}
-
-// Panes are the tabs of a VM's Rex session.
-type Panes []Pane
-
-// String prints a line per tab: its label, its program's state ("-" if
-// it sent none) and message.
-func (ps Panes) String() string {
-	label := 0
-	for _, p := range ps {
-		label = max(label, len(p.Label))
-	}
-	var b strings.Builder
-	for _, p := range ps {
-		state := p.Status.State
-		if state == "" {
-			state = "-"
-		}
-		line := fmt.Sprintf("%-*s  %-7s  %s", label, p.Label, state, p.Status.Msg)
-		b.WriteString(strings.TrimRight(line, " "))
-		b.WriteByte('\n')
 	}
 	return b.String()
 }

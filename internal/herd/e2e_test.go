@@ -85,14 +85,14 @@ func TestOnARealVM(t *testing.T) {
 		t.Errorf("List lacks\n%s\nin\n%s", vm, f)
 	}
 
-	// Start fast-forwards a clean main that fell behind origin, and
-	// leaves a dirty one where it is.
-	quiet := herd.Agent{Name: "quiet", Cmd: []string{"true"}}
+	// Up fast-forwards a clean main that fell behind origin, and leaves
+	// a dirty one where it is.
 	out, err = vm.Run(ctx, "git switch -q main && git reset -q --hard origin/main~1 && git rev-parse origin/main")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := vm.Start(ctx, quiet, ""); err != nil {
+	vm, err = h.Up(ctx, "herd-e2e")
+	if err != nil {
 		t.Fatal(err)
 	}
 	head, err := vm.Run(ctx, "git rev-parse HEAD")
@@ -105,7 +105,8 @@ func TestOnARealVM(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := vm.Start(ctx, quiet, ""); err != nil {
+	vm, err = h.Up(ctx, "herd-e2e")
+	if err != nil {
 		t.Fatal(err)
 	}
 	head, err = vm.Run(ctx, "git rev-parse HEAD")

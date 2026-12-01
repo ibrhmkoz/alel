@@ -54,7 +54,8 @@ func checkName(name string) error {
 var errNoRepo = errors.New("no snapshot or repo dir: run herd in a repo, or pass -snapshot and -dir")
 
 // Up makes VM name ready for agents and returns it: running, reachable
-// over ssh, with Files copied, a Rex host and a session in Dir.
+// over ssh, with Files copied, the repo up to date, a Rex host and a
+// session in Dir.
 func (h *Herd) Up(ctx context.Context, name string) (*VM, error) {
 	if err := checkName(name); err != nil {
 		return nil, err
@@ -85,6 +86,9 @@ func (h *Herd) Up(ctx context.Context, name string) (*VM, error) {
 		if err := vm.Write(ctx, f.Path, f.Content); err != nil {
 			return nil, err
 		}
+	}
+	if _, err := vm.Run(ctx, syncRepo); err != nil {
+		return nil, fmt.Errorf("update repo: %w", err)
 	}
 	hosts, err := rexHosts(ctx)
 	if err != nil {
@@ -179,13 +183,9 @@ func (v *VM) Write(ctx context.Context, path, content string) error {
 const syncRepo = `git fetch -q origin && if b=$(git symbolic-ref --short refs/remotes/origin/HEAD 2>/dev/null); then b=${b#origin/}; ` +
 	`if [ "$(git branch --show-current)" = "$b" ] && [ -z "$(git status --porcelain)" ]; then git merge -q --ff-only "origin/$b" || true; fi; fi`
 
-// Start updates the repo and starts agent a in a new tab, with task as
-// its first message; an empty task starts it idle. Each call starts one
-// more agent.
+// Start starts agent a in a new tab, with task as its first message;
+// an empty task starts it idle. Each call starts one more agent.
 func (v *VM) Start(ctx context.Context, a Agent, task string) error {
-	if _, err := v.Run(ctx, syncRepo); err != nil {
-		return fmt.Errorf("update repo: %w", err)
-	}
 	if err := rexStart(ctx, v.Host(), v.name, v.dir, a.Name, a.argv(task)); err != nil {
 		return fmt.Errorf("start %s on %s: %w", a.Name, v.Host(), err)
 	}

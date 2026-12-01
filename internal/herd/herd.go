@@ -103,12 +103,12 @@ func (h *Herd) Up(ctx context.Context, name string) (*VM, error) {
 	if err != nil {
 		return nil, fmt.Errorf("list sessions on %s: %w", vm.Host(), err)
 	}
-	if !slices.Contains(sessions, name) {
+	if _, ok := sessions[name]; !ok {
 		if err := rexNewSession(ctx, vm.Host(), name, h.Dir); err != nil {
 			return nil, fmt.Errorf("new session on %s: %w", vm.Host(), err)
 		}
 	}
-	return vm, vm.loadPanes(ctx)
+	return vm, vm.loadTabs(ctx)
 }
 
 // VM is a boxd VM and the tabs of its Rex session, each with the state
@@ -116,43 +116,36 @@ func (h *Herd) Up(ctx context.Context, name string) (*VM, error) {
 type VM struct {
 	name, dir string
 	status    string // boxd's: running, stopped, ...
-	panes     []pane // as of the last Up, Start or List
-	note      string // why panes are unknown
+	tabs      []*Tab // as of the last Up, Start or List
+	note      string // why tabs are unknown
 }
 
 // Host is the VM's Rex host and ssh alias.
 func (v *VM) Host() string { return hostOf(v.name) }
 
-func (v *VM) loadPanes(ctx context.Context) error {
-	ps, err := rexPanes(ctx, v.Host(), v.name)
+func (v *VM) loadTabs(ctx context.Context) error {
+	sessions, err := rexSessions(ctx, v.Host())
+	if err != nil {
+		return fmt.Errorf("list sessions on %s: %w", v.Host(), err)
+	}
+	tabs, err := rexTabs(ctx, v.Host(), v.name, sessions[v.name])
 	if err != nil {
 		return fmt.Errorf("list tabs on %s: %w", v.Host(), err)
 	}
-	v.panes = ps
+	v.tabs = tabs
 	return nil
 }
 
 // String prints the VM as herd ls does: its name and status, then a
-// line per tab with its label, its program's state ("-" if it sent
-// none) and message.
+// line per tab.
 func (v *VM) String() string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "%s  %s\n", v.name, v.status)
 	if v.note != "" {
 		fmt.Fprintf(&b, "  %s\n", v.note)
 	}
-	label := 0
-	for _, p := range v.panes {
-		label = max(label, len(p.Label))
-	}
-	for _, p := range v.panes {
-		state := p.Status.State
-		if state == "" {
-			state = "-"
-		}
-		line := fmt.Sprintf("  %-*s  %-7s  %s", label, p.Label, state, p.Status.Msg)
-		b.WriteString(strings.TrimRight(line, " "))
-		b.WriteByte('\n')
+	for _, t := range v.tabs {
+		fmt.Fprintf(&b, "  %s\n", t)
 	}
 	return b.String()
 }
@@ -183,13 +176,23 @@ func (v *VM) Write(ctx context.Context, path, content string) error {
 const syncRepo = `git fetch -q origin && if b=$(git symbolic-ref --short refs/remotes/origin/HEAD 2>/dev/null); then b=${b#origin/}; ` +
 	`if [ "$(git branch --show-current)" = "$b" ] && [ -z "$(git status --porcelain)" ]; then git merge -q --ff-only "origin/$b" || true; fi; fi`
 
-// Start starts agent a in a new tab, with task as its first message;
-// an empty task starts it idle. Each call starts one more agent.
-func (v *VM) Start(ctx context.Context, a Agent, task string) error {
-	if err := rexStart(ctx, v.Host(), v.name, v.dir, a.Name, a.argv(task)); err != nil {
-		return fmt.Errorf("start %s on %s: %w", a.Name, v.Host(), err)
+// Start runs argv, such as Claude(task), in a new tab labeled label and
+// returns the tab once it is open, without waiting for the program;
+// Wait does that. Each call starts one more tab. argv runs in a login
+// shell, where mise puts the toolchain on PATH, but as arguments, never
+// shell text, so quotes and $ in a task reach the program untouched.
+func (v *VM) Start(ctx context.Context, label string, argv ...string) (*Tab, error) {
+	sessions, err := rexSessions(ctx, v.Host())
+	if err != nil {
+		return nil, fmt.Errorf("list sessions on %s: %w", v.Host(), err)
 	}
-	return v.loadPanes(ctx)
+	block, err := rexStart(ctx, v.Host(), v.name, v.dir, label, append([]string{"bash", "-lc", `exec "$@"`, "herd"}, argv...))
+	if err != nil {
+		return nil, fmt.Errorf("start %s on %s: %w", label, v.Host(), err)
+	}
+	t := &Tab{host: v.Host(), session: sessions[v.name], block: block, label: label}
+	v.tabs = append(v.tabs, t)
+	return t, nil
 }
 
 // Remove deletes VM name and its Rex host. A VM boxd already deleted
@@ -253,7 +256,7 @@ func (h *Herd) List(ctx context.Context) (Fleet, error) {
 			// Each VM is a few ssh round trips away; asking them one by one
 			// made ls take seconds per VM.
 			wg.Go(func() {
-				if err := vm.loadPanes(ctx); err != nil {
+				if err := vm.loadTabs(ctx); err != nil {
 					vm.note = fmt.Sprintf("unreachable: %v", err)
 				}
 			})

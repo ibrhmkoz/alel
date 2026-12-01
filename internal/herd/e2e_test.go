@@ -2,10 +2,14 @@ package herd_test
 
 import (
 	"context"
+	"errors"
 	"os"
 	"os/exec"
 	"strings"
 	"testing"
+	"time"
+
+	"golang.org/x/sync/errgroup"
 
 	"github.com/ibrhmkoz/allele/internal/herd"
 	"github.com/ibrhmkoz/allele/pkg/assert"
@@ -59,23 +63,90 @@ func TestOnARealVM(t *testing.T) {
 		  shell  -
 	`)
 
-	// A probe stands in for an agent: it saves the task it got and
-	// waits, as an agent would. The task holds what a shell would expand.
-	probe := herd.Agent{Name: "probe", Cmd: []string{"sh", "-c", `printf %s "$1" > /tmp/herd-task; exec sleep 600`, "probe"}}
+	// echo speaks Rex's Program Status Protocol as Claude Code and agy
+	// do: for its task, then for each message, it reports working, then
+	// done with the message as its msg.
+	echo := []string{"sh", "-c", `
+		report() { printf '\033]7501;state=%s:app=echo:msg=%s\033\\' "$1" "$(printf %s "$2" | base64 | tr -d '\n')"; }
+		answer() { report working "$1"; sleep 1; report done "$1"; }
+		answer "$1"
+		while IFS= read -r line; do answer "$line"; done`, "echo"}
 	task := `fix "item 4": it's $HOME, ` + "`id`" + `, -x`
-	if err := vm.Start(ctx, probe, task); err != nil {
+	tab, err := vm.Start(ctx, "echo", append(echo, task)...)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := tab.Wait(ctx); err != nil {
 		t.Fatal(err)
 	}
 	assert.Prints(t, vm, `
 		herd-e2e  running
 		  shell  -
-		  probe  -
+		  echo  done     fix "item 4": it's $HOME, `+"`id`"+`, -x
 	`)
-	out, err = vm.Run(ctx, "for i in $(seq 20); do [ -f /tmp/herd-task ] && break; sleep 1; done; cat /tmp/herd-task")
+
+	if err := tab.Send(ctx, "and run make ci"); err != nil {
+		t.Fatal(err)
+	}
+	if err := tab.Wait(ctx); err != nil {
+		t.Fatal(err)
+	}
+	assert.Prints(t, tab, `
+		echo  done     and run make ci
+	`)
+	screen, err := tab.Screen(ctx)
 	if err != nil {
 		t.Fatal(err)
 	}
-	assert.EqualText(t, out, task)
+	if !strings.Contains(screen, "and run make ci") {
+		t.Errorf("screen lacks the message:\n%s", screen)
+	}
+
+	// Two agents at once: the caller runs each Send and Wait in its own
+	// goroutine and waits for both.
+	a, err := vm.Start(ctx, "a", echo...)
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, err := vm.Start(ctx, "b", echo...)
+	if err != nil {
+		t.Fatal(err)
+	}
+	g, gctx := errgroup.WithContext(ctx)
+	g.Go(func() error {
+		if err := a.Send(gctx, "first"); err != nil {
+			return err
+		}
+		return a.Wait(gctx)
+	})
+	g.Go(func() error {
+		if err := b.Send(gctx, "second"); err != nil {
+			return err
+		}
+		return b.Wait(gctx)
+	})
+	if err := g.Wait(); err != nil {
+		t.Fatal(err)
+	}
+	assert.Prints(t, vm, `
+		herd-e2e  running
+		  shell  -
+		  echo  done     and run make ci
+		  a  done     first
+		  b  done     second
+	`)
+
+	// A program that reports no state leaves Wait waiting until ctx ends.
+	quiet, err := vm.Start(ctx, "sleep", "sleep", "600")
+	if err != nil {
+		t.Fatal(err)
+	}
+	short, cancel := context.WithTimeout(ctx, 3*time.Second)
+	err = quiet.Wait(short)
+	cancel()
+	if !errors.Is(err, context.DeadlineExceeded) {
+		t.Errorf("Wait on a silent program: %v, want the deadline", err)
+	}
 
 	f, err := h.List(ctx)
 	if err != nil {

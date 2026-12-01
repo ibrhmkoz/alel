@@ -17,19 +17,14 @@ type machine struct {
 	Status string `json:"status"`
 }
 
-// pane is a tab in a VM's Rex session and the program in it.
-type pane struct {
-	Label  string
-	Status status
-}
-
 // status is what the program in a tab last said it was doing, by Rex's
 // Program Status Protocol: idle, working, waiting, done or failed, with
 // an optional message. Claude Code sends it; an empty State means the
 // program sent none.
 type status struct {
-	State string `json:"state"`
-	Msg   string `json:"msg"`
+	State     string    `json:"state"`
+	Msg       string    `json:"msg"`
+	UpdatedAt time.Time `json:"updated_at"`
 }
 
 // decode runs argv and decodes its JSON output into v; what names the
@@ -89,20 +84,22 @@ func rexRemoveHost(ctx context.Context, host string) error {
 	return run(ctx, "rex", "hosts", "remove", host)
 }
 
-func rexSessions(ctx context.Context, host string) ([]string, error) {
+// rexSessions maps the labels of the sessions on host to their ids.
+func rexSessions(ctx context.Context, host string) (map[string]string, error) {
 	var out struct {
 		Sessions []struct {
+			ID    string `json:"session_id"`
 			Label string `json:"label"`
 		} `json:"sessions"`
 	}
 	if err := decode(ctx, "rex ls", &out, "rex", "-S", host, "ls", "--json"); err != nil {
 		return nil, err
 	}
-	labels := make([]string, len(out.Sessions))
-	for i, s := range out.Sessions {
-		labels[i] = s.Label
+	ids := make(map[string]string, len(out.Sessions))
+	for _, s := range out.Sessions {
+		ids[s.Label] = s.ID
 	}
-	return labels, nil
+	return ids, nil
 }
 
 func rexNewSession(ctx context.Context, host, name, dir string) error {
@@ -111,33 +108,81 @@ func rexNewSession(ctx context.Context, host, name, dir string) error {
 
 // rexStart runs argv in a new tab of session, without taking focus from
 // whoever watches the session.
-func rexStart(ctx context.Context, host, session, dir, label string, argv []string) error {
-	return run(ctx, append([]string{"rex", "-S", host, "run", "-s", session, "-c", dir, "--label", label, "--focus=false", "--"}, argv...)...)
+// rexStart runs argv in a new tab of session, without taking focus from
+// whoever watches the session, and returns the tab's block id.
+func rexStart(ctx context.Context, host, session, dir, label string, argv []string) (string, error) {
+	var out struct {
+		Blocks []string `json:"block_ids"`
+	}
+	args := append([]string{"rex", "-S", host, "run", "-s", session, "-c", dir, "--label", label, "--focus=false", "--json", "--"}, argv...)
+	if err := decode(ctx, "rex run", &out, args...); err != nil {
+		return "", err
+	}
+	if len(out.Blocks) == 0 {
+		return "", fmt.Errorf("rex run: no block in the result")
+	}
+	return out.Blocks[0], nil
 }
 
-func rexPanes(ctx context.Context, host, session string) ([]pane, error) {
+// rexStatus is the root record of the program in block, or none.
+func rexStatus(ctx context.Context, host, block string) (status, error) {
+	var out struct {
+		Records []status `json:"records"`
+	}
+	if err := decode(ctx, "rex block call", &out, "rex", "-S", host, "block", "call", "-b", block, "program_status"); err != nil {
+		return status{}, err
+	}
+	if len(out.Records) == 0 {
+		return status{}, nil
+	}
+	return out.Records[0], nil
+}
+
+// rexPaste sends text to block as one paste, as a terminal does with
+// the clipboard, so a TUI reads its newlines as text, not as Enter.
+func rexPaste(ctx context.Context, host, session, block, text string) error {
+	args, err := json.Marshal(map[string]any{
+		"session_id": session,
+		"block_id":   block,
+		"event":      map[string]any{"type": "paste", "payload": map[string]string{"text": text}},
+	})
+	if err != nil {
+		return err
+	}
+	return run(ctx, "rex", "-S", host, "api", "call", "-s", session, "block.event", string(args))
+}
+
+func rexKey(ctx context.Context, host, block, key string) error {
+	return run(ctx, "rex", "-S", host, "send-key", "-b", block, key)
+}
+
+func rexCapture(ctx context.Context, host, block string) (string, error) {
+	out, err := command.Exec(ctx, nil, "rex", "-S", host, "capture", "-b", block, "--trim", "--unwrap")
+	return string(out), err
+}
+
+// rexTabs lists the tabs of session (label, id) on host, each with its
+// program's status.
+func rexTabs(ctx context.Context, host, label, session string) ([]*Tab, error) {
 	var out struct {
 		Blocks []struct {
 			ID    string `json:"block_id"`
 			Label string `json:"label"`
 		} `json:"blocks"`
 	}
-	if err := decode(ctx, "rex block ls", &out, "rex", "-S", host, "block", "ls", "-s", session, "--short=false", "--json"); err != nil {
+	if err := decode(ctx, "rex block ls", &out, "rex", "-S", host, "block", "ls", "-s", label, "--short=false", "--json"); err != nil {
 		return nil, err
 	}
-	ps := make([]pane, len(out.Blocks))
+	tabs := make([]*Tab, len(out.Blocks))
 	for i, b := range out.Blocks {
-		ps[i] = pane{Label: b.Label}
+		tabs[i] = &Tab{host: host, session: session, block: b.ID, label: b.Label}
 		// A tab that closed since the listing has no status; it shows as
 		// unknown rather than failing the whole list.
-		var st struct {
-			Records []status `json:"records"`
-		}
-		if decode(ctx, "rex block call", &st, "rex", "-S", host, "block", "call", "-b", b.ID, "program_status") == nil && len(st.Records) > 0 {
-			ps[i].Status = st.Records[0]
+		if st, err := rexStatus(ctx, host, b.ID); err == nil {
+			tabs[i].status = st
 		}
 	}
-	return ps, nil
+	return tabs, nil
 }
 
 // sshReady waits until host answers ssh: boxd writes a new VM's ssh

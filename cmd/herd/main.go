@@ -89,6 +89,12 @@ func run(ctx context.Context, args []string, h herd.Herd, stdout, stderr io.Writ
 
 var errUsage = errors.New("usage")
 
+// agents are the command lines herd run starts, by name.
+var agents = map[string]func(task string) []string{
+	"claude": herd.Claude,
+	"agy":    herd.Agy,
+}
+
 func command(ctx context.Context, args []string, f *herd.Herd, stdout io.Writer) error {
 	if len(args) == 0 {
 		return errUsage
@@ -102,7 +108,7 @@ func command(ctx context.Context, args []string, f *herd.Herd, stdout io.Writer)
 		}
 		_, _ = fmt.Fprint(stdout, vm)
 	case cmd == "run" && (len(args) == 2 || len(args) == 3):
-		a, ok := herd.AgentNamed(args[1])
+		agent, ok := agents[args[1]]
 		if !ok {
 			return fmt.Errorf("no agent %q; claude or agy", args[1])
 		}
@@ -114,7 +120,7 @@ func command(ctx context.Context, args []string, f *herd.Herd, stdout io.Writer)
 		if err != nil {
 			return err
 		}
-		if err := vm.Start(ctx, a, task); err != nil {
+		if _, err := vm.Start(ctx, args[1], agent(task)...); err != nil {
 			return err
 		}
 		// The Rex app shows another host's sessions only once you switch

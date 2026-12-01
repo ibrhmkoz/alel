@@ -39,16 +39,11 @@ func TestUpNeedsASnapshotAndADir(t *testing.T) {
 	}
 }
 
-func TestAgentNamed(t *testing.T) {
-	for _, name := range []string{"claude", "agy"} {
-		a, ok := herd.AgentNamed(name)
-		if !ok || a.Name != name {
-			t.Errorf("AgentNamed(%q) = %v, %v", name, a.Name, ok)
-		}
-	}
-	if _, ok := herd.AgentNamed("vim"); ok {
-		t.Error(`AgentNamed("vim") found an agent`)
-	}
+func TestAgentCommandLines(t *testing.T) {
+	assert.EqualText(t, fmt.Sprintf("%q", herd.Claude("-fix item 4")), `["claude" "--permission-mode" "bypassPermissions" "--" "-fix item 4"]`)
+	assert.EqualText(t, fmt.Sprintf("%q", herd.Claude("")), `["claude" "--permission-mode" "bypassPermissions"]`)
+	assert.EqualText(t, fmt.Sprintf("%q", herd.Agy("review PR 18")), `["agy" "--dangerously-skip-permissions" "-i" "review PR 18"]`)
+	assert.EqualText(t, fmt.Sprintf("%q", herd.Agy("")), `["agy" "--dangerously-skip-permissions"]`)
 }
 
 func TestEmptyFleet(t *testing.T) {

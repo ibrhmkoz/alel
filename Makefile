@@ -53,7 +53,7 @@ mutate:
 # herd against a real VM from the allele-base snapshot: about two
 # minutes, one of the org's machine slots, removed at the end.
 e2e:
-	REX_E2E=1 HERD_E2E=1 go test -count=1 ./pkg/rex ./internal/herd
+	REX_E2E=1 HERD_E2E=1 go test -count=1 -race ./pkg/rex ./internal/herd
 
 measurements:
 	uv run marimo run docs/measurements.py

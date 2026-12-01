@@ -49,18 +49,12 @@ func TestTalkToAProgram(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := b.Wait(ctx); err != nil {
-		t.Fatal(err)
-	}
 	assert.Prints(t, b, `
 		echo  done     fix item 4
 	`)
 
 	// The message holds what a shell would expand; it arrives as typed.
 	if err := b.Send(ctx, `it's "$HOME", `+"`id`"); err != nil {
-		t.Fatal(err)
-	}
-	if err := b.Wait(ctx); err != nil {
 		t.Fatal(err)
 	}
 	assert.Prints(t, b, `
@@ -99,7 +93,7 @@ func TestTalkToAProgram(t *testing.T) {
 	}
 }
 
-func TestWaitOnASilentProgramEndsWithCtx(t *testing.T) {
+func TestRunOfASilentProgramEndsWithCtx(t *testing.T) {
 	if os.Getenv("REX_E2E") == "" {
 		t.Skip("set REX_E2E=1; see make e2e")
 	}
@@ -114,17 +108,12 @@ func TestWaitOnASilentProgramEndsWithCtx(t *testing.T) {
 			t.Errorf("cleanup: %v", err)
 		}
 	})
-	b, err := s.Run(ctx, "sleep", dir, "sleep", "600")
-	if err != nil {
-		t.Fatal(err)
-	}
-
 	short, cancel := context.WithTimeout(ctx, 2*time.Second)
 	defer cancel()
-	err = b.Wait(short)
+	b, err := s.Run(short, "sleep", dir, "sleep", "600")
 
 	if !errors.Is(err, context.DeadlineExceeded) {
-		t.Errorf("Wait = %v, want the deadline", err)
+		t.Errorf("Run = %v, want the deadline", err)
 	}
 	assert.Prints(t, b, `
 		sleep  -

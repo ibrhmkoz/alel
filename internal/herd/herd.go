@@ -89,7 +89,7 @@ func (h *Herd) Up(ctx context.Context, name string) (*VM, error) {
 			return nil, err
 		}
 	}
-	if _, err := vm.Run(ctx, syncRepo); err != nil {
+	if _, err := vm.Exec(ctx, syncRepo); err != nil {
 		return nil, fmt.Errorf("update repo: %w", err)
 	}
 	hosts, err := rex.Hosts(ctx)
@@ -117,8 +117,10 @@ type VM struct {
 	name, dir string
 	status    string // boxd's: running, stopped, ...
 	session   *rex.Session
-	tabs      []*rex.Block // as of the last Up, Start or List
-	note      string       // why tabs are unknown
+	note      string // why tabs are unknown
+
+	mu   sync.Mutex   // guards tabs: Start and Run may run at once
+	tabs []*rex.Block // as of the last Up, Start, Run or List
 }
 
 // Host is the VM's Rex host and ssh alias.
@@ -150,7 +152,9 @@ func (v *VM) loadTabs(ctx context.Context) error {
 	if err != nil {
 		return fmt.Errorf("list tabs on %s: %w", v.Host(), err)
 	}
+	v.mu.Lock()
 	v.tabs = tabs
+	v.mu.Unlock()
 	return nil
 }
 
@@ -162,14 +166,16 @@ func (v *VM) String() string {
 	if v.note != "" {
 		fmt.Fprintf(&b, "  %s\n", v.note)
 	}
+	v.mu.Lock()
+	defer v.mu.Unlock()
 	for _, t := range v.tabs {
 		fmt.Fprintf(&b, "  %s\n", t)
 	}
 	return b.String()
 }
 
-// Run runs script in the repo, in a login shell, and returns its stdout.
-func (v *VM) Run(ctx context.Context, script string) (string, error) {
+// Exec runs script in the repo, in a login shell, and returns its stdout.
+func (v *VM) Exec(ctx context.Context, script string) (string, error) {
 	out, err := sshRun(ctx, v.Host(), v.dir, script)
 	if err != nil {
 		return out, fmt.Errorf("on %s: %w", v.Host(), err)
@@ -194,18 +200,30 @@ func (v *VM) Write(ctx context.Context, path, content string) error {
 const syncRepo = `git fetch -q origin && if b=$(git symbolic-ref --short refs/remotes/origin/HEAD 2>/dev/null); then b=${b#origin/}; ` +
 	`if [ "$(git branch --show-current)" = "$b" ] && [ -z "$(git status --porcelain)" ]; then git merge -q --ff-only "origin/$b" || true; fi; fi`
 
+// Run starts argv as Start does and waits until the program finishes
+// its first turn, as rex.Session.Run does. If the wait fails, it still
+// returns the tab: the program runs on.
+func (v *VM) Run(ctx context.Context, label string, argv ...string) (*rex.Block, error) {
+	b, err := v.Start(ctx, label, argv...)
+	if err != nil {
+		return nil, err
+	}
+	return b, b.Wait(ctx)
+}
+
 // Start runs argv, such as Claude(task), in a new tab labeled label in
-// the repo and returns its block once it is open, without waiting for
-// the program; the block's Wait does that. Each call starts one more
-// tab. argv runs in a login shell, where mise puts the toolchain on
-// PATH, but as arguments, never shell text, so quotes and $ in a task
-// reach the program untouched.
+// the repo and returns the tab once it is open, leaving the program
+// running. Each call starts one more tab. argv runs in a login shell,
+// where mise puts the toolchain on PATH, but as arguments, never shell
+// text, so quotes and $ in a task reach the program untouched.
 func (v *VM) Start(ctx context.Context, label string, argv ...string) (*rex.Block, error) {
-	b, err := v.session.Run(ctx, label, v.dir, append([]string{"bash", "-lc", `exec "$@"`, "herd"}, argv...)...)
+	b, err := v.session.Start(ctx, label, v.dir, append([]string{"bash", "-lc", `exec "$@"`, "herd"}, argv...)...)
 	if err != nil {
 		return nil, fmt.Errorf("start %s on %s: %w", label, v.Host(), err)
 	}
+	v.mu.Lock()
 	v.tabs = append(v.tabs, b)
+	v.mu.Unlock()
 	return b, nil
 }
 

@@ -5,14 +5,17 @@
 //
 //	s, err := rex.Local().NewSession(ctx, "build", "/src/app")
 //	b, err := s.Run(ctx, "claude", "/src/app", "claude", "--", "fix the build")
-//	err = b.Wait(ctx)                   // claude finished its turn
-//	err = b.Send(ctx, "now run the tests")
-//	err = b.Wait(ctx)
-//	fmt.Print(b)                        // claude  done     <its last message>
+//	err = b.Send(ctx, "now run the tests") // returns when claude finishes
+//	fmt.Print(b)                           // claude  done     <its last message>
 //
-// Methods block until done and honor ctx, and leave nothing running
-// behind; to drive several blocks at once, call them from your own
-// goroutines, as in errgroup.
+// As in os/exec, Run and Send block until the program finishes its turn,
+// and Start only starts it, for a caller that leaves it running; Wait
+// waits for it later. A turn ends when the program reports, by Rex's
+// Program Status Protocol (OSC 7501), any state but working; Claude
+// Code and agy do. Every method honors ctx and leaves nothing running
+// behind, so callers drive several blocks from their own goroutines,
+// as in errgroup. Ending ctx stops the waiting, not the program, which
+// runs on in Rex.
 package rex
 
 import (
@@ -115,11 +118,22 @@ func (s *Session) Kill(ctx context.Context) error {
 	return run(ctx, s.server.argv("kill", s.id)...)
 }
 
-// Run starts argv in dir, in a new window of the session labeled label,
-// without taking focus from whoever watches the session, and returns
-// its block once it is open; Wait waits for the program. argv goes to
-// the program as arguments, never through a shell.
+// Run starts argv as Start does and waits until the program finishes
+// its first turn. If the wait fails, it still returns the block: the
+// program runs on.
 func (s *Session) Run(ctx context.Context, label, dir string, argv ...string) (*Block, error) {
+	b, err := s.Start(ctx, label, dir, argv...)
+	if err != nil {
+		return nil, err
+	}
+	return b, b.Wait(ctx)
+}
+
+// Start starts argv in dir, in a new window of the session labeled
+// label, without taking focus from whoever watches the session, and
+// returns its block once it is open. argv goes to the program as
+// arguments, never through a shell.
+func (s *Session) Start(ctx context.Context, label, dir string, argv ...string) (*Block, error) {
 	var out struct {
 		Blocks []string `json:"block_ids"`
 	}
@@ -165,7 +179,7 @@ type Block struct {
 	id, label string
 	status    Status // as of the last call that read it
 	// sent is when the program last reported before the latest Send (or
-	// zero after Run): Wait waits for a report after it.
+	// zero after Start): Wait waits for a report after it.
 	sent time.Time
 }
 
@@ -191,10 +205,10 @@ func (b *Block) readStatus(ctx context.Context) (Status, error) {
 	return out.Records[0], nil
 }
 
-// Wait blocks until the program finishes the turn the latest Run or
-// Send began: until it reports any state but working after that Run or
-// Send. For a program that reports nothing, Wait returns when ctx ends.
-// A finished turn returns at once, so Wait can be called again.
+// Wait blocks until the program finishes the turn the latest Start or
+// Send began: until it reports any state but working after that Start
+// or Send. For a program that reports nothing, Wait returns when ctx
+// ends. A finished turn returns at once, so Wait can be called again.
 func (b *Block) Wait(ctx context.Context) error {
 	// Rex has no stream of status changes yet, so Wait polls; a second
 	// is well below an agent's turn.
@@ -222,9 +236,10 @@ func (b *Block) Wait(ctx context.Context) error {
 	}
 }
 
-// Send types text into the block as one paste and presses Enter: a
-// message to an agent, a line to a shell. Text with newlines stays one
-// message, as when pasted from the clipboard.
+// Send types text into the block as one paste, presses Enter, and
+// waits until the program finishes the turn it began: a message to an
+// agent, a line to a shell. Text with newlines stays one message, as
+// when pasted from the clipboard.
 func (b *Block) Send(ctx context.Context, text string) error {
 	st, err := b.readStatus(ctx)
 	if err != nil {
@@ -245,7 +260,7 @@ func (b *Block) Send(ctx context.Context, text string) error {
 	if err := run(ctx, b.session.server.argv("send-key", "-s", b.session.id, "-b", b.id, "enter")...); err != nil {
 		return fmt.Errorf("send to %s: %w", b.label, err)
 	}
-	return nil
+	return b.Wait(ctx)
 }
 
 // Screen returns what the block shows, with its scrollback.

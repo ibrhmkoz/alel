@@ -13,6 +13,7 @@ import (
 
 	"github.com/ibrhmkoz/allele/internal/herd"
 	"github.com/ibrhmkoz/allele/pkg/assert"
+	"github.com/ibrhmkoz/allele/pkg/rex"
 )
 
 // TestOnARealVM runs herd against real boxd, Rex and ssh: herd only
@@ -48,7 +49,7 @@ func TestOnARealVM(t *testing.T) {
 		herd-e2e  running
 		  shell  -
 	`)
-	out, err := vm.Run(ctx, "cat ~/.herd-e2e/rules.md && pwd")
+	out, err := vm.Exec(ctx, "cat ~/.herd-e2e/rules.md && pwd")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -72,11 +73,8 @@ func TestOnARealVM(t *testing.T) {
 		answer "$1"
 		while IFS= read -r line; do answer "$line"; done`, "echo"}
 	task := `fix "item 4": it's $HOME, ` + "`id`" + `, -x`
-	tab, err := vm.Start(ctx, "echo", append(echo, task)...)
+	tab, err := vm.Run(ctx, "echo", append(echo, task)...)
 	if err != nil {
-		t.Fatal(err)
-	}
-	if err := tab.Wait(ctx); err != nil {
 		t.Fatal(err)
 	}
 	assert.Prints(t, vm, `
@@ -86,9 +84,6 @@ func TestOnARealVM(t *testing.T) {
 	`)
 
 	if err := tab.Send(ctx, "and run make ci"); err != nil {
-		t.Fatal(err)
-	}
-	if err := tab.Wait(ctx); err != nil {
 		t.Fatal(err)
 	}
 	assert.Prints(t, tab, `
@@ -102,51 +97,39 @@ func TestOnARealVM(t *testing.T) {
 		t.Errorf("screen lacks the message:\n%s", screen)
 	}
 
-	// Two agents at once: the caller runs each Send and Wait in its own
-	// goroutine and waits for both.
-	a, err := vm.Start(ctx, "a", echo...)
-	if err != nil {
-		t.Fatal(err)
-	}
-	b, err := vm.Start(ctx, "b", echo...)
-	if err != nil {
-		t.Fatal(err)
-	}
+	// Two agents at once: each Run blocks, so the caller runs them in
+	// goroutines and waits for both.
+	var a, b *rex.Block
 	g, gctx := errgroup.WithContext(ctx)
-	g.Go(func() error {
-		if err := a.Send(gctx, "first"); err != nil {
-			return err
-		}
-		return a.Wait(gctx)
+	g.Go(func() (err error) {
+		a, err = vm.Run(gctx, "a", append(echo, "first")...)
+		return err
 	})
-	g.Go(func() error {
-		if err := b.Send(gctx, "second"); err != nil {
-			return err
-		}
-		return b.Wait(gctx)
+	g.Go(func() (err error) {
+		b, err = vm.Run(gctx, "b", append(echo, "second")...)
+		return err
 	})
 	if err := g.Wait(); err != nil {
 		t.Fatal(err)
 	}
-	assert.Prints(t, vm, `
-		herd-e2e  running
-		  shell  -
-		  echo  done     and run make ci
-		  a  done     first
-		  b  done     second
+	assert.Prints(t, a, `
+		a  done     first
+	`)
+	assert.Prints(t, b, `
+		b  done     second
 	`)
 
-	// A program that reports no state leaves Wait waiting until ctx ends.
-	quiet, err := vm.Start(ctx, "sleep", "sleep", "600")
-	if err != nil {
-		t.Fatal(err)
-	}
-	short, cancel := context.WithTimeout(ctx, 3*time.Second)
-	err = quiet.Wait(short)
+	// A program that reports no state ends Run's wait only with ctx;
+	// the tab stays.
+	short, cancel := context.WithTimeout(ctx, 5*time.Second)
+	quiet, err := vm.Run(short, "sleep", "sleep", "600")
 	cancel()
 	if !errors.Is(err, context.DeadlineExceeded) {
-		t.Errorf("Wait on a silent program: %v, want the deadline", err)
+		t.Errorf("Run of a silent program: %v, want the deadline", err)
 	}
+	assert.Prints(t, quiet, `
+		sleep  -
+	`)
 
 	f, err := h.List(ctx)
 	if err != nil {
@@ -158,7 +141,7 @@ func TestOnARealVM(t *testing.T) {
 
 	// Up fast-forwards a clean main that fell behind origin, and leaves
 	// a dirty one where it is.
-	out, err = vm.Run(ctx, "git switch -q main && git reset -q --hard origin/main~1 && git rev-parse origin/main")
+	out, err = vm.Exec(ctx, "git switch -q main && git reset -q --hard origin/main~1 && git rev-parse origin/main")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -166,13 +149,13 @@ func TestOnARealVM(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	head, err := vm.Run(ctx, "git rev-parse HEAD")
+	head, err := vm.Exec(ctx, "git rev-parse HEAD")
 	if err != nil {
 		t.Fatal(err)
 	}
 	assert.EqualText(t, head, out)
 
-	out, err = vm.Run(ctx, "git reset -q --hard origin/main~1 && echo x >> README.md && git rev-parse HEAD")
+	out, err = vm.Exec(ctx, "git reset -q --hard origin/main~1 && echo x >> README.md && git rev-parse HEAD")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -180,7 +163,7 @@ func TestOnARealVM(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	head, err = vm.Run(ctx, "git rev-parse HEAD")
+	head, err = vm.Exec(ctx, "git rev-parse HEAD")
 	if err != nil {
 		t.Fatal(err)
 	}

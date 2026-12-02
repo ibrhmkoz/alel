@@ -89,14 +89,18 @@ func (h *Kovan) Up(ctx context.Context, name string) (*VM, error) {
 	if err := rex.EnsureHost(ctx, vm.Host(), "ssh://"+m.Host()); err != nil {
 		return nil, fmt.Errorf("add Rex host %s: %w", vm.Host(), err)
 	}
-	vm.session, err = findSession(ctx, name)
-	if errors.Is(err, errNoSession) {
-		vm.session, err = rex.Host(vm.Host()).NewSession(ctx, name, h.Dir)
+	srv := rex.Host(vm.Host())
+	ss, err := srv.Sessions(ctx, rex.SessionFilter{Label: name})
+	if err != nil {
+		return nil, fmt.Errorf("list sessions on %s: %w", vm.Host(), err)
+	}
+	if len(ss) > 0 {
+		vm.session = ss[0]
+	} else {
+		vm.session, err = srv.NewSession(ctx, name, h.Dir)
 		if err != nil {
 			return nil, fmt.Errorf("new session on %s: %w", vm.Host(), err)
 		}
-	} else if err != nil {
-		return nil, err
 	}
 	return vm, nil
 }
@@ -121,22 +125,6 @@ type VM struct {
 
 // Host is the VM's Rex host label, NAME.kovan.
 func (v *VM) Host() string { return rexHost(v.machine.Name()) }
-
-var errNoSession = errors.New("no Rex session")
-
-// findSession finds the session of VM name, named as the VM, on its Rex
-// host.
-func findSession(ctx context.Context, name string) (*rex.Session, error) {
-	host := rexHost(name)
-	ss, err := rex.Host(host).Sessions(ctx, rex.SessionFilter{Label: name})
-	if err != nil {
-		return nil, fmt.Errorf("list sessions on %s: %w", host, err)
-	}
-	if len(ss) == 0 {
-		return nil, fmt.Errorf("%s on %s: %w", name, host, errNoSession)
-	}
-	return ss[0], nil
-}
 
 // Info returns the VM and its tabs as they are now.
 func (v *VM) Info(ctx context.Context) (VMInfo, error) {
@@ -261,14 +249,19 @@ func (h *Kovan) List(ctx context.Context) (Fleet, error) {
 		// Each VM is a few ssh round trips away; asking them one by one
 		// made ls take seconds per VM.
 		wg.Go(func() {
-			s, err := findSession(ctx, m.Name)
+			host := rexHost(m.Name)
+			ss, err := rex.Host(host).Sessions(ctx, rex.SessionFilter{Label: m.Name})
 			if err != nil {
-				f.VMs[i].Note = fmt.Sprintf("unreachable: %v", err)
+				f.VMs[i].Note = fmt.Sprintf("unreachable: list sessions on %s: %v", host, err)
 				return
 			}
-			tabs, err := s.Blocks(ctx)
+			if len(ss) == 0 {
+				f.VMs[i].Note = "no Rex session; kovan up " + m.Name
+				return
+			}
+			tabs, err := ss[0].Blocks(ctx)
 			if err != nil {
-				f.VMs[i].Note = fmt.Sprintf("unreachable: list tabs on %s: %v", rexHost(m.Name), err)
+				f.VMs[i].Note = fmt.Sprintf("unreachable: list tabs on %s: %v", host, err)
 				return
 			}
 			f.VMs[i].Tabs = tabs

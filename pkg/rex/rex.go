@@ -120,14 +120,14 @@ func (s *Server) Sessions(ctx context.Context, filter SessionFilter) ([]*Session
 	if err := command.Decode(ctx, &out, s.argv("ls", "--json")...); err != nil {
 		return nil, err
 	}
-	var ss []*Session
+	var sessions []*Session
 	for _, o := range out.Sessions {
 		if filter.Label != "" && o.Label != filter.Label {
 			continue
 		}
-		ss = append(ss, &Session{server: s, id: o.ID, label: o.Label})
+		sessions = append(sessions, &Session{server: s, id: o.ID, label: o.Label})
 	}
-	return ss, nil
+	return sessions, nil
 }
 
 // NewSession makes session label, its first block a shell in dir.
@@ -209,8 +209,8 @@ func (s *Session) Blocks(ctx context.Context) ([]BlockInfo, error) {
 		// A block that closed since the listing has no status; it shows
 		// as unknown rather than failing the whole list.
 		wg.Go(func() {
-			if st, err := b.Status(ctx); err == nil {
-				infos[i].Status = st
+			if status, err := b.Status(ctx); err == nil {
+				infos[i].Status = status
 			}
 		})
 	}
@@ -251,15 +251,15 @@ type Status struct {
 
 // String prints the state, "-" if the program sent no report, and the
 // message if there is one: "[-]", "[done]", "[done]: fix item 4".
-func (st Status) String() string {
-	state := st.State
+func (s Status) String() string {
+	state := s.State
 	if state == "" {
 		state = "-"
 	}
-	if st.Msg == "" {
+	if s.Msg == "" {
 		return "[" + state + "]"
 	}
-	return "[" + state + "]: " + st.Msg
+	return "[" + state + "]: " + s.Msg
 }
 
 // Status returns the program's last report, read now.
@@ -277,8 +277,8 @@ func (b *Block) Status(ctx context.Context) (Status, error) {
 }
 
 func turnAfter(since time.Time) func(Status) bool {
-	return func(st Status) bool {
-		return st.State != "" && st.State != "working" && st.UpdatedAt.After(since)
+	return func(status Status) bool {
+		return status.State != "" && status.State != "working" && status.UpdatedAt.After(since)
 	}
 }
 
@@ -288,7 +288,7 @@ func (b *Block) poll(ctx context.Context, ok func(Status) bool) (Status, error) 
 	tick := time.NewTicker(time.Second)
 	defer tick.Stop()
 	for {
-		st, err := b.Status(ctx)
+		status, err := b.Status(ctx)
 		// A deadline that ends rex mid-call kills it; the caller asked for
 		// the deadline, not "signal: killed".
 		if ctx.Err() != nil {
@@ -297,8 +297,8 @@ func (b *Block) poll(ctx context.Context, ok func(Status) bool) (Status, error) 
 		if err != nil {
 			return Status{}, fmt.Errorf("%s: %w", b.label, err)
 		}
-		if ok(st) {
-			return st, nil
+		if ok(status) {
+			return status, nil
 		}
 		select {
 		case <-ctx.Done():
@@ -312,7 +312,7 @@ func (b *Block) poll(ctx context.Context, ok func(Status) bool) (Status, error) 
 // turn it began to end. It first waits for the program to stop working,
 // so a message sent mid-turn doesn't take that turn's end for its own.
 func (b *Block) Send(ctx context.Context, text string) error {
-	idle := func(st Status) bool { return st.State != "working" }
+	idle := func(status Status) bool { return status.State != "working" }
 	if b.firstTurn {
 		idle = turnAfter(time.Time{})
 	}

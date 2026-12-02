@@ -46,21 +46,21 @@ func TestTalkToAProgram(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	st, err := b.Status(ctx)
+	status, err := b.Status(ctx)
 	if err != nil {
 		t.Fatal(err)
 	}
-	assert.Prints(t, st, "[done]: fix item 4")
+	assert.Prints(t, status, "[done]: fix item 4")
 
 	// The message holds what a shell would expand; it arrives as typed.
 	if err := b.Send(ctx, `it's "$HOME", `+"`id`"); err != nil {
 		t.Fatal(err)
 	}
-	st, err = b.Status(ctx)
+	status, err = b.Status(ctx)
 	if err != nil {
 		t.Fatal(err)
 	}
-	assert.Prints(t, st, `[done]: it's "$HOME", `+"`id`")
+	assert.Prints(t, status, `[done]: it's "$HOME", `+"`id`")
 
 	// Start returns mid-turn; Send waits for that turn before it types.
 	busy, err := s.Start(ctx, "busy", dir, append(echo, "long task")...)
@@ -70,11 +70,11 @@ func TestTalkToAProgram(t *testing.T) {
 	if err := busy.Send(ctx, "next"); err != nil {
 		t.Fatal(err)
 	}
-	st, err = busy.Status(ctx)
+	status, err = busy.Status(ctx)
 	if err != nil {
 		t.Fatal(err)
 	}
-	assert.Prints(t, st, "[done]: next")
+	assert.Prints(t, status, "[done]: next")
 
 	screen, err := b.Screen(ctx)
 	if err != nil {
@@ -84,36 +84,36 @@ func TestTalkToAProgram(t *testing.T) {
 		t.Errorf("screen lacks the message:\n%s", screen)
 	}
 
-	bs, err := s.Blocks(ctx)
+	blocks, err := s.Blocks(ctx)
 	if err != nil {
 		t.Fatal(err)
 	}
-	assert.EqualText(t, fmt.Sprint(bs), `[shell [-] echo [done]: it's "$HOME", `+"`id` busy [done]: next]")
+	assert.EqualText(t, fmt.Sprint(blocks), `[shell [-] echo [done]: it's "$HOME", `+"`id` busy [done]: next]")
 
-	ss, err := rex.Local().Sessions(ctx, rex.SessionFilter{})
+	sessions, err := rex.Local().Sessions(ctx, rex.SessionFilter{})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !slices.ContainsFunc(ss, func(o *rex.Session) bool { return o.Label() == "rex-test" }) {
-		t.Errorf("rex-test not among %v", ss)
+	if !slices.ContainsFunc(sessions, func(o *rex.Session) bool { return o.Label() == "rex-test" }) {
+		t.Errorf("rex-test not among %v", sessions)
 	}
 
 	// A filter keeps only the sessions of its label: this one, and any a
 	// run that died halfway left behind.
-	ss, err = rex.Local().Sessions(ctx, rex.SessionFilter{Label: "rex-test"})
+	sessions, err = rex.Local().Sessions(ctx, rex.SessionFilter{Label: "rex-test"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(ss) == 0 || slices.ContainsFunc(ss, func(o *rex.Session) bool { return o.Label() != "rex-test" }) {
-		t.Errorf("Sessions labeled rex-test = %v", ss)
+	if len(sessions) == 0 || slices.ContainsFunc(sessions, func(o *rex.Session) bool { return o.Label() != "rex-test" }) {
+		t.Errorf("Sessions labeled rex-test = %v", sessions)
 	}
 
-	ss, err = rex.Local().Sessions(ctx, rex.SessionFilter{Label: "rex-test-nothing"})
+	sessions, err = rex.Local().Sessions(ctx, rex.SessionFilter{Label: "rex-test-nothing"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(ss) != 0 {
-		t.Errorf("Sessions labeled rex-test-nothing = %v, want none", ss)
+	if len(sessions) != 0 {
+		t.Errorf("Sessions labeled rex-test-nothing = %v, want none", sessions)
 	}
 }
 
@@ -139,11 +139,11 @@ func TestRunOfASilentProgramEndsWithCtx(t *testing.T) {
 	if !errors.Is(err, context.DeadlineExceeded) {
 		t.Errorf("Run = %v, want the deadline", err)
 	}
-	st, err := b.Status(ctx)
+	status, err := b.Status(ctx)
 	if err != nil {
 		t.Fatal(err)
 	}
-	assert.Prints(t, st, "[-]")
+	assert.Prints(t, status, "[-]")
 }
 
 func TestHosts(t *testing.T) {

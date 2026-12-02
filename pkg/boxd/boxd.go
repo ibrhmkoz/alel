@@ -45,11 +45,11 @@ func List(ctx context.Context) ([]Info, error) {
 	if err := command.Decode(ctx, &raw, "boxd", "machine", "list", "--json"); err != nil {
 		return nil, err
 	}
-	ms := make([]Info, len(raw))
+	machines := make([]Info, len(raw))
 	for i, r := range raw {
-		ms[i] = Info{Name: r.Name, Status: r.Status}
+		machines[i] = Info{Name: r.Name, Status: r.Status}
 	}
-	return ms, nil
+	return machines, nil
 }
 
 // Ensure returns machine name once it answers ssh, making it if it
@@ -57,11 +57,11 @@ func List(ctx context.Context) ([]Info, error) {
 // ttl (such as "7d") apply only to a new machine: an existing one keeps
 // its own.
 func Ensure(ctx context.Context, name, snapshot, ttl string) (*Machine, error) {
-	ms, err := List(ctx)
+	machines, err := List(ctx)
 	if err != nil {
 		return nil, err
 	}
-	if !slices.ContainsFunc(ms, func(i Info) bool { return i.Name == name }) {
+	if !slices.ContainsFunc(machines, func(i Info) bool { return i.Name == name }) {
 		// On a terminal boxd asks "Connect now?" and waits; Exec's empty
 		// stdin skips the question.
 		if err := command.Run(ctx, "boxd", "machine", "new", name, "--from-snapshot", snapshot, "--delete-after", ttl); err != nil {
@@ -118,11 +118,11 @@ func (m *Machine) Write(ctx context.Context, file, content string) error {
 func Remove(ctx context.Context, name string) error {
 	rmErr := command.Run(ctx, "boxd", "machine", "rm", "-y", name)
 	for range 30 {
-		ms, err := List(ctx)
+		machines, err := List(ctx)
 		if err != nil {
 			return err
 		}
-		if !slices.ContainsFunc(ms, func(i Info) bool { return i.Name == name }) {
+		if !slices.ContainsFunc(machines, func(i Info) bool { return i.Name == name }) {
 			return nil
 		}
 		if rmErr != nil {

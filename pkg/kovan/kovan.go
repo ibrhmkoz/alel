@@ -90,15 +90,15 @@ func Up(ctx context.Context, name string, cfg Config) (*VM, error) {
 	if err := rex.EnsureHost(ctx, vm.Host(), "ssh://"+m.Host()); err != nil {
 		return nil, fmt.Errorf("add Rex host %s: %w", vm.Host(), err)
 	}
-	srv := rex.Remote(vm.Host())
-	ss, err := srv.Sessions(ctx, rex.SessionFilter{Label: name})
+	server := rex.Remote(vm.Host())
+	sessions, err := server.Sessions(ctx, rex.SessionFilter{Label: name})
 	if err != nil {
 		return nil, fmt.Errorf("list sessions on %s: %w", vm.Host(), err)
 	}
-	if len(ss) > 0 {
-		vm.session = ss[0]
+	if len(sessions) > 0 {
+		vm.session = sessions[0]
 	} else {
-		vm.session, err = srv.NewSession(ctx, name, cfg.Dir)
+		vm.session, err = server.NewSession(ctx, name, cfg.Dir)
 		if err != nil {
 			return nil, fmt.Errorf("new session on %s: %w", vm.Host(), err)
 		}
@@ -228,7 +228,7 @@ type Fleet struct {
 // their tabs: ssh would wake a stopped one, and a VM kovan didn't make
 // has no session to ask about.
 func List(ctx context.Context) (Fleet, error) {
-	ms, err := boxd.List(ctx)
+	machines, err := boxd.List(ctx)
 	if err != nil {
 		return Fleet{}, fmt.Errorf("list machines: %w", err)
 	}
@@ -236,46 +236,46 @@ func List(ctx context.Context) (Fleet, error) {
 	if err != nil {
 		return Fleet{}, fmt.Errorf("list Rex hosts: %w", err)
 	}
-	f := Fleet{VMs: make([]VMInfo, len(ms))}
+	fleet := Fleet{VMs: make([]VMInfo, len(machines))}
 	var wg sync.WaitGroup
-	for i, m := range ms {
-		f.VMs[i] = VMInfo{Name: m.Name, Status: m.Status}
+	for i, m := range machines {
+		fleet.VMs[i] = VMInfo{Name: m.Name, Status: m.Status}
 		if m.Status != "running" {
 			continue
 		}
 		if !slices.Contains(hosts, rexHost(m.Name)) {
-			f.VMs[i].Note = "no Rex host; kovan up " + m.Name
+			fleet.VMs[i].Note = "no Rex host; kovan up " + m.Name
 			continue
 		}
 		// Each VM is a few ssh round trips away; asking them one by one
 		// made ls take seconds per VM.
 		wg.Go(func() {
 			host := rexHost(m.Name)
-			ss, err := rex.Remote(host).Sessions(ctx, rex.SessionFilter{Label: m.Name})
+			sessions, err := rex.Remote(host).Sessions(ctx, rex.SessionFilter{Label: m.Name})
 			if err != nil {
-				f.VMs[i].Note = fmt.Sprintf("unreachable: list sessions on %s: %v", host, err)
+				fleet.VMs[i].Note = fmt.Sprintf("unreachable: list sessions on %s: %v", host, err)
 				return
 			}
-			if len(ss) == 0 {
-				f.VMs[i].Note = "no Rex session; kovan up " + m.Name
+			if len(sessions) == 0 {
+				fleet.VMs[i].Note = "no Rex session; kovan up " + m.Name
 				return
 			}
-			tabs, err := ss[0].Blocks(ctx)
+			tabs, err := sessions[0].Blocks(ctx)
 			if err != nil {
-				f.VMs[i].Note = fmt.Sprintf("unreachable: list tabs on %s: %v", host, err)
+				fleet.VMs[i].Note = fmt.Sprintf("unreachable: list tabs on %s: %v", host, err)
 				return
 			}
-			f.VMs[i].Tabs = tabs
+			fleet.VMs[i].Tabs = tabs
 		})
 	}
 	wg.Wait()
 	for _, host := range hosts {
 		name, ok := vmName(host)
-		if ok && !slices.ContainsFunc(ms, func(m boxd.Info) bool { return m.Name == name }) {
-			f.Orphans = append(f.Orphans, host)
+		if ok && !slices.ContainsFunc(machines, func(m boxd.Info) bool { return m.Name == name }) {
+			fleet.Orphans = append(fleet.Orphans, host)
 		}
 	}
-	return f, nil
+	return fleet, nil
 }
 
 func (f Fleet) String() string {

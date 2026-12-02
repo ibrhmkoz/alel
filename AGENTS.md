@@ -43,3 +43,15 @@ assert.Prints(t, info, `
 ## Code that composes external tools: test against the real tools
 
 When a package only composes CLIs (boxd, rex, ssh), don't put interfaces and fakes in front of them: the interfaces mirror the CLIs and the fakes only test themselves. Call the commands directly and test against the real tools in an e2e test behind an env var (see `pkg/kovan/e2e_test.go`, `make e2e`). Keep only the parts that need no tool (validation, formatting) as fast tests.
+
+## Naming: spell words out, avoid cryptic abbreviations
+
+Use well-known abbreviations (`vm`, `ctx`, `err`, `cfg`, `dir`, `id`, `ttl`, `cmd`, `num`, loop indices `i`, `j`) and short receiver names, but spell out everything else. Don't invent two-letter shorthands like `ss`, `ms`, `bs`, `fl`, `st`, or `srv`:
+
+```go
+// No
+ss, err := srv.Sessions(ctx, rex.SessionFilter{Label: name})
+
+// Yes
+sessions, err := server.Sessions(ctx, rex.SessionFilter{Label: name})
+```

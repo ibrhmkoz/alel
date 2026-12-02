@@ -102,11 +102,11 @@ func TestOnARealVM(t *testing.T) {
 	if err := tab.Send(ctx, "and run make ci"); err != nil {
 		t.Fatal(err)
 	}
-	st, err := tab.Status(ctx)
+	status, err := tab.Status(ctx)
 	if err != nil {
 		t.Fatal(err)
 	}
-	assert.Prints(t, st, "[done]: and run make ci")
+	assert.Prints(t, status, "[done]: and run make ci")
 	screen, err := tab.Screen(ctx)
 	if err != nil {
 		t.Fatal(err)
@@ -128,16 +128,16 @@ func TestOnARealVM(t *testing.T) {
 	if err := g.Wait(); err != nil {
 		t.Fatal(err)
 	}
-	st, err = a.Status(ctx)
+	status, err = a.Status(ctx)
 	if err != nil {
 		t.Fatal(err)
 	}
-	assert.Prints(t, st, "[done]: first")
-	st, err = b.Status(ctx)
+	assert.Prints(t, status, "[done]: first")
+	status, err = b.Status(ctx)
 	if err != nil {
 		t.Fatal(err)
 	}
-	assert.Prints(t, st, "[done]: second")
+	assert.Prints(t, status, "[done]: second")
 
 	short, cancel := context.WithTimeout(ctx, 5*time.Second)
 	quiet, err := vm.Run(short, "sleep", "sleep", "600")
@@ -145,11 +145,11 @@ func TestOnARealVM(t *testing.T) {
 	if !errors.Is(err, context.DeadlineExceeded) {
 		t.Errorf("Run of a silent program: %v, want the deadline", err)
 	}
-	st, err = quiet.Status(ctx)
+	status, err = quiet.Status(ctx)
 	if err != nil {
 		t.Fatal(err)
 	}
-	assert.Prints(t, st, "[-]")
+	assert.Prints(t, status, "[-]")
 
 	// List and Info read the same tabs, in Rex's order.
 	info, err = vm.Info(ctx)
@@ -170,11 +170,11 @@ func TestOnARealVM(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	st, err = claude.Status(ctx)
+	status, err = claude.Status(ctx)
 	if err != nil {
 		t.Fatal(err)
 	}
-	assert.Prints(t, st, "[done]")
+	assert.Prints(t, status, "[done]")
 	screen, err = claude.Screen(ctx)
 	if err != nil {
 		t.Fatal(err)

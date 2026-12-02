@@ -133,11 +133,11 @@ func command(ctx context.Context, args []string, cfg kovan.Config, stdout io.Wri
 		// to it; nothing outside the app can switch it yet.
 		_, _ = fmt.Fprintf(stdout, "%swatch it: Rex app, Switch Host, %s\n", info, vm.Host())
 	case cmd == "ls" && len(args) == 0:
-		fl, err := kovan.List(ctx)
+		fleet, err := kovan.List(ctx)
 		if err != nil {
 			return err
 		}
-		_, _ = fmt.Fprint(stdout, fl)
+		_, _ = fmt.Fprint(stdout, fleet)
 	case cmd == "rm" && len(args) == 1:
 		if err := kovan.Remove(ctx, args[0]); err != nil {
 			return err

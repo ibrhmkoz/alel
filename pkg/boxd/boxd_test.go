@@ -63,22 +63,22 @@ func TestMachine(t *testing.T) {
 	}
 	assert.EqualText(t, out, "a\n$HOME\n")
 
-	ms, err := boxd.List(ctx)
+	machines, err := boxd.List(ctx)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !slices.Contains(ms, boxd.Info{Name: "boxd-e2e", Status: "running"}) {
-		t.Errorf("boxd-e2e not listed as running: %v", ms)
+	if !slices.Contains(machines, boxd.Info{Name: "boxd-e2e", Status: "running"}) {
+		t.Errorf("boxd-e2e not listed as running: %v", machines)
 	}
 
 	if err := boxd.Remove(ctx, "boxd-e2e"); err != nil {
 		t.Fatal(err)
 	}
-	ms, err = boxd.List(ctx)
+	machines, err = boxd.List(ctx)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if slices.ContainsFunc(ms, func(i boxd.Info) bool { return i.Name == "boxd-e2e" }) {
+	if slices.ContainsFunc(machines, func(i boxd.Info) bool { return i.Name == "boxd-e2e" }) {
 		t.Errorf("boxd-e2e still listed after Remove")
 	}
 

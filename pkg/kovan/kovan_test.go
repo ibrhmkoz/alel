@@ -64,13 +64,36 @@ func TestVMInfoPrintsNameStatusNoteAndTabs(t *testing.T) {
 
 func TestFleetPrintsVMsThenOrphans(t *testing.T) {
 	assert.Prints(t, kovan.Fleet{
-		VMs:     []kovan.VMInfo{{Name: "feat-a", Status: "running", Tabs: []rex.BlockInfo{{Label: "shell"}}}, {Name: "feat-b", Status: "stopped"}},
-		Orphans: []string{"feat-c.kovan"},
+		VMs: []kovan.VMInfo{
+			{
+				Name:   "feat-a",
+				Status: "running",
+				Tabs: []rex.BlockInfo{
+					{Label: "shell"},
+					{Label: "claude", Status: rex.Status{State: "working", Msg: "running make ci"}},
+					{Label: "agy", Status: rex.Status{State: "done", Msg: "reviewed PR 18"}},
+				},
+			},
+			{
+				Name:   "feat-b",
+				Status: "running",
+				Note:   "no Rex host; kovan up feat-b",
+			},
+			{
+				Name:   "feat-c",
+				Status: "stopped",
+			},
+		},
+		Orphans: []string{"feat-d.kovan"},
 	}, `
 		feat-a  running
 		  shell [-]
-		feat-b  stopped
-		feat-c.kovan: Rex host without a VM; kovan rm feat-c
+		  claude [working]: running make ci
+		  agy [done]: reviewed PR 18
+		feat-b  running
+		  no Rex host; kovan up feat-b
+		feat-c  stopped
+		feat-d.kovan: Rex host without a VM; kovan rm feat-d
 	`)
 }
 

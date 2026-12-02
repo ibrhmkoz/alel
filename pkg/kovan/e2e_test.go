@@ -255,7 +255,7 @@ func TestOrphanHost(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(f.String(), "kovan-orphan.kovan: Rex host without a VM; kovan rm kovan-orphan\n") {
+	if !strings.Contains(f.String(), "kovan-orphan  gone; kovan rm kovan-orphan\n") {
 		t.Fatalf("no orphan line in\n%s", f)
 	}
 

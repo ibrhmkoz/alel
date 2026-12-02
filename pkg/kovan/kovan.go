@@ -290,7 +290,7 @@ func (f Fleet) String() string {
 	}
 	for _, host := range f.Orphans {
 		name, _ := vmName(host)
-		fmt.Fprintf(&b, "%s: Rex host without a VM; kovan rm %s\n", host, name)
+		fmt.Fprintf(&b, "%s  gone; kovan rm %s\n", name, name)
 	}
 	return b.String()
 }

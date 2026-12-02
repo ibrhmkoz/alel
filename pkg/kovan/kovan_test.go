@@ -93,7 +93,7 @@ func TestFleetPrintsVMsThenOrphans(t *testing.T) {
 		feat-b  running
 		  not ready; kovan up feat-b
 		feat-c  stopped
-		feat-d.kovan: Rex host without a VM; kovan rm feat-d
+		feat-d  gone; kovan rm feat-d
 	`)
 }
 
@@ -103,9 +103,8 @@ func TestEmptyFleet(t *testing.T) {
 	`)
 }
 
-func TestFleetOrphans(t *testing.T) {
-	assert.Prints(t, kovan.Fleet{Orphans: []string{"feat-a.kovan", "feat-b.kovan"}}, `
-		feat-a.kovan: Rex host without a VM; kovan rm feat-a
-		feat-b.kovan: Rex host without a VM; kovan rm feat-b
+func TestFleetOfOnlyOrphans(t *testing.T) {
+	assert.Prints(t, kovan.Fleet{Orphans: []string{"feat-a.kovan"}}, `
+		feat-a  gone; kovan rm feat-a
 	`)
 }

@@ -243,7 +243,7 @@ func TestOrphanHost(t *testing.T) {
 	}
 	ctx := t.Context()
 	h := &kovan.Kovan{}
-	if err := rex.AddHost(ctx, "kovan-orphan.kovan", "ssh://kovan-orphan.boxd"); err != nil {
+	if err := rex.EnsureHost(ctx, "kovan-orphan.kovan", "ssh://kovan-orphan.boxd"); err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() {

@@ -9,7 +9,7 @@
 //
 // A host is not a Server but a record: a label and how to reach a
 // remote machine, such as ssh://devbox. Rex keeps hosts in your home,
-// so every device that follows it sees them. [AddHost] makes one; then
+// so every device that follows it sees them. [EnsureHost] makes one; then
 // rex -S label, the Rex app's Switch Host, and Host(label) reach the
 // daemon on that machine.
 //
@@ -26,6 +26,8 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"slices"
+	"strings"
 	"sync"
 	"time"
 
@@ -51,14 +53,34 @@ func Hosts(ctx context.Context) ([]string, error) {
 	return labels, nil
 }
 
-// AddHost records host label, reached at endpoint, such as ssh://devbox.
-func AddHost(ctx context.Context, label, endpoint string) error {
+// EnsureHost adds host label pointing to endpoint (such as ssh://devbox).
+// If label already exists, it does nothing and keeps the existing endpoint.
+func EnsureHost(ctx context.Context, label, endpoint string) error {
+	ok, err := hasHost(ctx, label)
+	if err != nil || ok {
+		return err
+	}
 	return command.Run(ctx, "rex", "hosts", "add", label, endpoint)
 }
 
-// RemoveHost deletes the record of host label.
+// RemoveHost deletes the record of host label. A host already gone is
+// no error.
 func RemoveHost(ctx context.Context, label string) error {
+	ok, err := hasHost(ctx, label)
+	if err != nil || !ok {
+		return err
+	}
 	return command.Run(ctx, "rex", "hosts", "remove", label)
+}
+
+// hasHost reports whether a host of label exists. Rex compares host
+// labels ignoring case, so hasHost does too.
+func hasHost(ctx context.Context, label string) (bool, error) {
+	hosts, err := Hosts(ctx)
+	if err != nil {
+		return false, err
+	}
+	return slices.ContainsFunc(hosts, func(h string) bool { return strings.EqualFold(h, label) }), nil
 }
 
 // Server is a running Rex daemon, the one that holds sessions: on this
@@ -71,7 +93,7 @@ type Server struct {
 func Local() *Server { return &Server{} }
 
 // Host is the Rex daemon on the machine host label reaches, as
-// rex -S label does. The host must be recorded first; see [AddHost].
+// rex -S label does. The host must be recorded first; see [EnsureHost].
 func Host(label string) *Server { return &Server{host: label} }
 
 func (s *Server) argv(args ...string) []string {

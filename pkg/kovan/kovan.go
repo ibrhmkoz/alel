@@ -49,9 +49,8 @@ func checkName(name string) error {
 	return nil
 }
 
-// rexHost is the Rex host label of VM name. kovan owns the label, apart
-// from boxd's ssh host, so List can tell its hosts from ones added by
-// hand for boxd machines.
+// rexHost returns the Rex host label for a VM (e.g. "feat-a" -> "feat-a.kovan").
+// The ".kovan" suffix marks hosts managed by kovan so List ignores other Rex hosts.
 func rexHost(name string) string { return name + ".kovan" }
 
 // vmName is the VM whose Rex host is label, if label is one of kovan's.
@@ -87,14 +86,8 @@ func (h *Kovan) Up(ctx context.Context, name string) (*VM, error) {
 	if _, err := vm.Exec(ctx, syncRepo); err != nil {
 		return nil, fmt.Errorf("update repo: %w", err)
 	}
-	hosts, err := rex.Hosts(ctx)
-	if err != nil {
-		return nil, fmt.Errorf("list Rex hosts: %w", err)
-	}
-	if !slices.Contains(hosts, vm.Host()) {
-		if err := rex.AddHost(ctx, vm.Host(), "ssh://"+m.Host()); err != nil {
-			return nil, fmt.Errorf("add Rex host %s: %w", vm.Host(), err)
-		}
+	if err := rex.EnsureHost(ctx, vm.Host(), "ssh://"+m.Host()); err != nil {
+		return nil, fmt.Errorf("add Rex host %s: %w", vm.Host(), err)
 	}
 	vm.session, err = findSession(ctx, name)
 	if errors.Is(err, errNoSession) {
@@ -208,15 +201,8 @@ func (h *Kovan) Remove(ctx context.Context, name string) error {
 	if err := boxd.Remove(ctx, name); err != nil {
 		return fmt.Errorf("remove %s: %w", name, err)
 	}
-	host := rexHost(name)
-	hosts, err := rex.Hosts(ctx)
-	if err != nil {
-		return fmt.Errorf("list Rex hosts: %w", err)
-	}
-	if slices.Contains(hosts, host) {
-		if err := rex.RemoveHost(ctx, host); err != nil {
-			return fmt.Errorf("remove Rex host %s: %w", host, err)
-		}
+	if err := rex.RemoveHost(ctx, rexHost(name)); err != nil {
+		return fmt.Errorf("remove Rex host %s: %w", rexHost(name), err)
 	}
 	return nil
 }

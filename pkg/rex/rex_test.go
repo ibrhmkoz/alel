@@ -133,8 +133,17 @@ func TestHosts(t *testing.T) {
 		t.Skip("set REX_E2E=1; see make e2e")
 	}
 	ctx := t.Context()
+	t.Cleanup(func() {
+		if err := rex.RemoveHost(context.Background(), "rex-test.invalid"); err != nil {
+			t.Errorf("cleanup: %v", err)
+		}
+	})
 
-	if err := rex.AddHost(ctx, "rex-test.invalid", "ssh://rex-test.invalid"); err != nil {
+	// A second EnsureHost finds the host instead of failing on it.
+	if err := rex.EnsureHost(ctx, "rex-test.invalid", "ssh://rex-test.invalid"); err != nil {
+		t.Fatal(err)
+	}
+	if err := rex.EnsureHost(ctx, "rex-test.invalid", "ssh://rex-test.invalid"); err != nil {
 		t.Fatal(err)
 	}
 	hosts, err := rex.Hosts(ctx)
@@ -142,9 +151,13 @@ func TestHosts(t *testing.T) {
 		t.Fatal(err)
 	}
 	if !slices.Contains(hosts, "rex-test.invalid") {
-		t.Errorf("added host missing from %v", hosts)
+		t.Errorf("ensured host missing from %v", hosts)
 	}
 
+	// Removing a host that's gone succeeds.
+	if err := rex.RemoveHost(ctx, "rex-test.invalid"); err != nil {
+		t.Fatal(err)
+	}
 	if err := rex.RemoveHost(ctx, "rex-test.invalid"); err != nil {
 		t.Fatal(err)
 	}

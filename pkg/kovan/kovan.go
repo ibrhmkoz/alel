@@ -265,27 +265,29 @@ func (h *Kovan) List(ctx context.Context) (Fleet, error) {
 	f := Fleet{VMs: make([]VMInfo, len(ms))}
 	var wg sync.WaitGroup
 	for i, m := range ms {
-		vm := &f.VMs[i]
-		*vm = VMInfo{Name: m.Name, Status: m.Status}
-		switch {
-		case m.Status != "running":
-		case !slices.Contains(hosts, rexHost(m.Name)):
-			vm.Note = "no Rex host; kovan up " + m.Name
-		default:
-			// Each VM is a few ssh round trips away; asking them one by one
-			// made ls take seconds per VM.
-			wg.Go(func() {
-				s, err := findSession(ctx, m.Name)
-				if err == nil {
-					if vm.Tabs, err = s.Blocks(ctx); err != nil {
-						err = fmt.Errorf("list tabs on %s: %w", rexHost(m.Name), err)
-					}
-				}
-				if err != nil {
-					vm.Note = fmt.Sprintf("unreachable: %v", err)
-				}
-			})
+		f.VMs[i] = VMInfo{Name: m.Name, Status: m.Status}
+		if m.Status != "running" {
+			continue
 		}
+		if !slices.Contains(hosts, rexHost(m.Name)) {
+			f.VMs[i].Note = "no Rex host; kovan up " + m.Name
+			continue
+		}
+		// Each VM is a few ssh round trips away; asking them one by one
+		// made ls take seconds per VM.
+		wg.Go(func() {
+			s, err := findSession(ctx, m.Name)
+			if err != nil {
+				f.VMs[i].Note = fmt.Sprintf("unreachable: %v", err)
+				return
+			}
+			tabs, err := s.Blocks(ctx)
+			if err != nil {
+				f.VMs[i].Note = fmt.Sprintf("unreachable: list tabs on %s: %v", rexHost(m.Name), err)
+				return
+			}
+			f.VMs[i].Tabs = tabs
+		})
 	}
 	wg.Wait()
 	for _, host := range hosts {

@@ -1,10 +1,10 @@
-// Command herd runs coding agents on throwaway boxd VMs, each in a tab
+// Command kovan runs coding agents on throwaway boxd VMs, each in a tab
 // of the VM's Rex session, where a laptop or phone can watch it:
 //
-//	herd up NAME                  VM NAME from the repo's snapshot, ready for agents
-//	herd run NAME AGENT [TASK]    AGENT (claude or agy) on it, TASK its first message
-//	herd ls                       VMs and what each agent is doing
-//	herd rm NAME                  VM and its Rex host gone
+//	kovan up NAME                  VM NAME from the repo's snapshot, ready for agents
+//	kovan run NAME AGENT [TASK]    AGENT (claude or agy) on it, TASK its first message
+//	kovan ls                       VMs and what each agent is doing
+//	kovan rm NAME                  VM and its Rex host gone
 //
 // Run it in a repo: VMs start from the boxd snapshot REPO-base, with the
 // repo in /home/boxd/REPO. up and rm are idempotent; run starts one
@@ -23,7 +23,7 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/ibrhmkoz/alel/pkg/herd"
+	"github.com/ibrhmkoz/alel/pkg/kovan"
 )
 
 func main() {
@@ -37,32 +37,32 @@ func main() {
 
 // The laptop's Claude Code instructions go in as a rules file: on boxd
 // the VM's own ~/.claude/CLAUDE.md links to boxd's AGENTS.md.
-func defaults(top, home string, readFile func(string) ([]byte, error)) herd.Herd {
-	h := herd.Herd{TTL: herd.DefaultTTL}
+func defaults(top, home string, readFile func(string) ([]byte, error)) kovan.Kovan {
+	h := kovan.Kovan{TTL: kovan.DefaultTTL}
 	if top != "" {
 		repo := filepath.Base(top)
 		h.Snapshot, h.Dir = repo+"-base", "/home/boxd/"+repo
 	}
 	if home != "" {
 		if b, err := readFile(filepath.Join(home, ".claude", "CLAUDE.md")); err == nil {
-			h.Files = append(h.Files, herd.File{Path: ".claude/rules/laptop-CLAUDE.md", Content: string(b)})
+			h.Files = append(h.Files, kovan.File{Path: ".claude/rules/laptop-CLAUDE.md", Content: string(b)})
 		}
 	}
 	return h
 }
 
-const usage = `usage: herd [flags] COMMAND
+const usage = `usage: kovan [flags] COMMAND
 
-  herd up NAME                  VM NAME from the snapshot, ready for agents
-  herd run NAME AGENT [TASK]    AGENT (claude or agy) on it, TASK its first message
-  herd ls                       VMs and what each agent is doing
-  herd rm NAME                  VM and its Rex host gone
+  kovan up NAME                  VM NAME from the snapshot, ready for agents
+  kovan run NAME AGENT [TASK]    AGENT (claude or agy) on it, TASK its first message
+  kovan ls                       VMs and what each agent is doing
+  kovan rm NAME                  VM and its Rex host gone
 
 flags:
 `
 
-func run(ctx context.Context, args []string, h herd.Herd, stdout, stderr io.Writer) int {
-	fs := flag.NewFlagSet("herd", flag.ContinueOnError)
+func run(ctx context.Context, args []string, h kovan.Kovan, stdout, stderr io.Writer) int {
+	fs := flag.NewFlagSet("kovan", flag.ContinueOnError)
 	fs.SetOutput(stderr)
 	fs.Usage = func() {
 		_, _ = fmt.Fprint(stderr, usage)
@@ -80,7 +80,7 @@ func run(ctx context.Context, args []string, h herd.Herd, stdout, stderr io.Writ
 		return 2
 	}
 	if err != nil {
-		_, _ = fmt.Fprintln(stderr, "herd:", err)
+		_, _ = fmt.Fprintln(stderr, "kovan:", err)
 		return 1
 	}
 	return 0
@@ -89,11 +89,11 @@ func run(ctx context.Context, args []string, h herd.Herd, stdout, stderr io.Writ
 var errUsage = errors.New("usage")
 
 var agents = map[string]func(task string) []string{
-	"claude": herd.Claude,
-	"agy":    herd.Agy,
+	"claude": kovan.Claude,
+	"agy":    kovan.Agy,
 }
 
-func command(ctx context.Context, args []string, f *herd.Herd, stdout io.Writer) error {
+func command(ctx context.Context, args []string, f *kovan.Kovan, stdout io.Writer) error {
 	if len(args) == 0 {
 		return errUsage
 	}

@@ -1,4 +1,4 @@
-package herd
+package kovan
 
 // Claude is the command line that starts Claude Code on task. The VM is
 // throwaway, so it skips permission prompts: nobody may be watching to

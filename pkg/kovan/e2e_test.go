@@ -1,4 +1,4 @@
-package herd_test
+package kovan_test
 
 import (
 	"context"
@@ -12,59 +12,59 @@ import (
 	"golang.org/x/sync/errgroup"
 
 	"github.com/ibrhmkoz/alel/pkg/assert"
-	"github.com/ibrhmkoz/alel/pkg/herd"
+	"github.com/ibrhmkoz/alel/pkg/kovan"
 	"github.com/ibrhmkoz/alel/pkg/rex"
 )
 
-// It makes VM herd-e2e (a minute, a machine slot, a cent, a short
-// Claude turn), so it runs only with HERD_E2E=1, as make e2e sets.
+// It makes VM kovan-e2e (a minute, a machine slot, a cent, a short
+// Claude turn), so it runs only with KOVAN_E2E=1, as make e2e sets.
 func TestOnARealVM(t *testing.T) {
-	if os.Getenv("HERD_E2E") == "" {
-		t.Skip("set HERD_E2E=1 to make a boxd VM; see make e2e")
+	if os.Getenv("KOVAN_E2E") == "" {
+		t.Skip("set KOVAN_E2E=1 to make a boxd VM; see make e2e")
 	}
 	ctx := t.Context()
-	h := &herd.Herd{
+	h := &kovan.Kovan{
 		Snapshot: "alel-base", TTL: "1h", Dir: "/home/boxd/alel",
-		Files: []herd.File{{Path: ".herd-e2e/rules.md", Content: "be brief\n"}},
+		Files: []kovan.File{{Path: ".kovan-e2e/rules.md", Content: "be brief\n"}},
 	}
-	// A run that died halfway leaves herd-e2e behind; start clean.
-	if err := h.Remove(ctx, "herd-e2e"); err != nil {
+	// A run that died halfway leaves kovan-e2e behind; start clean.
+	if err := h.Remove(ctx, "kovan-e2e"); err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() {
-		if err := h.Remove(context.Background(), "herd-e2e"); err != nil {
-			t.Errorf("cleanup: %v; remove VM herd-e2e by hand", err)
+		if err := h.Remove(context.Background(), "kovan-e2e"); err != nil {
+			t.Errorf("cleanup: %v; remove VM kovan-e2e by hand", err)
 		}
 	})
 
-	vm, err := h.Up(ctx, "herd-e2e")
+	vm, err := h.Up(ctx, "kovan-e2e")
 	if err != nil {
 		t.Fatal(err)
 	}
-	assert.EqualText(t, vm.Host(), "herd-e2e.herd")
+	assert.EqualText(t, vm.Host(), "kovan-e2e.kovan")
 	hosts, err := rex.Hosts(ctx)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !slices.Contains(hosts, "herd-e2e.herd") {
-		t.Errorf("Rex hosts %q lack herd-e2e.herd", hosts)
+	if !slices.Contains(hosts, "kovan-e2e.kovan") {
+		t.Errorf("Rex hosts %q lack kovan-e2e.kovan", hosts)
 	}
 	assert.Prints(t, vm, `
-		herd-e2e  running
+		kovan-e2e  running
 		  shell  -
 	`)
-	out, err := vm.Exec(ctx, "cat ~/.herd-e2e/rules.md && pwd")
+	out, err := vm.Exec(ctx, "cat ~/.kovan-e2e/rules.md && pwd")
 	if err != nil {
 		t.Fatal(err)
 	}
 	assert.EqualText(t, out, "be brief\n/home/boxd/alel\n")
 
-	vm, err = h.Up(ctx, "herd-e2e")
+	vm, err = h.Up(ctx, "kovan-e2e")
 	if err != nil {
 		t.Fatal(err)
 	}
 	assert.Prints(t, vm, `
-		herd-e2e  running
+		kovan-e2e  running
 		  shell  -
 	`)
 
@@ -82,7 +82,7 @@ func TestOnARealVM(t *testing.T) {
 		t.Fatal(err)
 	}
 	assert.Prints(t, vm, `
-		herd-e2e  running
+		kovan-e2e  running
 		  shell  -
 		  echo  done     fix "item 4": it's $HOME, `+"`id`"+`, -x
 	`)
@@ -133,7 +133,7 @@ func TestOnARealVM(t *testing.T) {
 
 	// List shows the tabs in Rex's order; Up reads them the same way,
 	// while the two Runs above added theirs in whichever order they won.
-	vm, err = h.Up(ctx, "herd-e2e")
+	vm, err = h.Up(ctx, "kovan-e2e")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -147,7 +147,7 @@ func TestOnARealVM(t *testing.T) {
 
 	// Claude reports done with no message, so its answers are read off
 	// the screen.
-	claude, err := vm.Run(ctx, "claude", herd.Claude("Reply with only the word PONG.")...)
+	claude, err := vm.Run(ctx, "claude", kovan.Claude("Reply with only the word PONG.")...)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -178,7 +178,7 @@ func TestOnARealVM(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	vm, err = h.Up(ctx, "herd-e2e")
+	vm, err = h.Up(ctx, "kovan-e2e")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -192,7 +192,7 @@ func TestOnARealVM(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	vm, err = h.Up(ctx, "herd-e2e")
+	vm, err = h.Up(ctx, "kovan-e2e")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -202,31 +202,31 @@ func TestOnARealVM(t *testing.T) {
 	}
 	assert.EqualText(t, head, out)
 
-	if err := h.Remove(ctx, "herd-e2e"); err != nil {
+	if err := h.Remove(ctx, "kovan-e2e"); err != nil {
 		t.Fatal(err)
 	}
 	f, err = h.List(ctx)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if strings.Contains(f.String(), "herd-e2e") {
-		t.Errorf("herd-e2e still listed:\n%s", f)
+	if strings.Contains(f.String(), "kovan-e2e") {
+		t.Errorf("kovan-e2e still listed:\n%s", f)
 	}
 }
 
 // No VM is made: a Rex host alone stands in for one whose VM boxd
 // deleted for its TTL.
 func TestOrphanHost(t *testing.T) {
-	if os.Getenv("HERD_E2E") == "" {
-		t.Skip("set HERD_E2E=1; see make e2e")
+	if os.Getenv("KOVAN_E2E") == "" {
+		t.Skip("set KOVAN_E2E=1; see make e2e")
 	}
 	ctx := t.Context()
-	h := &herd.Herd{}
-	if err := rex.AddHost(ctx, "herd-orphan.herd", "ssh://herd-orphan.boxd"); err != nil {
+	h := &kovan.Kovan{}
+	if err := rex.AddHost(ctx, "kovan-orphan.kovan", "ssh://kovan-orphan.boxd"); err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() {
-		if err := h.Remove(context.Background(), "herd-orphan"); err != nil {
+		if err := h.Remove(context.Background(), "kovan-orphan"); err != nil {
 			t.Errorf("cleanup: %v", err)
 		}
 	})
@@ -235,18 +235,18 @@ func TestOrphanHost(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(f.String(), "herd-orphan.herd: Rex host without a VM; herd rm herd-orphan\n") {
+	if !strings.Contains(f.String(), "kovan-orphan.kovan: Rex host without a VM; kovan rm kovan-orphan\n") {
 		t.Fatalf("no orphan line in\n%s", f)
 	}
 
-	if err := h.Remove(ctx, "herd-orphan"); err != nil {
+	if err := h.Remove(ctx, "kovan-orphan"); err != nil {
 		t.Fatal(err)
 	}
 	f, err = h.List(ctx)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if strings.Contains(f.String(), "herd-orphan") {
-		t.Errorf("herd-orphan still listed:\n%s", f)
+	if strings.Contains(f.String(), "kovan-orphan") {
+		t.Errorf("kovan-orphan still listed:\n%s", f)
 	}
 }

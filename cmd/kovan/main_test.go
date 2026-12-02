@@ -7,16 +7,16 @@ import (
 	"testing"
 
 	"github.com/ibrhmkoz/alel/pkg/assert"
-	"github.com/ibrhmkoz/alel/pkg/herd"
+	"github.com/ibrhmkoz/alel/pkg/kovan"
 )
 
-// These cases all stop before herd runs boxd, rex or ssh; the commands
-// themselves run against a real VM in pkg/herd's e2e test.
+// These cases all stop before kovan runs boxd, rex or ssh; the commands
+// themselves run against a real VM in pkg/kovan's e2e test.
 
-func herdCmd(t *testing.T, args ...string) (code int, stdout, stderr string) {
+func kovanCmd(t *testing.T, args ...string) (code int, stdout, stderr string) {
 	t.Helper()
 	var out, errOut strings.Builder
-	h := herd.Herd{Snapshot: "alel-base", TTL: "7d", Dir: "/home/boxd/alel"}
+	h := kovan.Kovan{Snapshot: "alel-base", TTL: "7d", Dir: "/home/boxd/alel"}
 	code = run(t.Context(), args, h, &out, &errOut)
 	return code, out.String(), errOut.String()
 }
@@ -26,18 +26,18 @@ func TestBadUsageShowsHelp(t *testing.T) {
 		{}, {"up"}, {"up", "a", "b"}, {"run", "a"}, {"run", "a", "claude", "task", "x"},
 		{"ls", "x"}, {"rm"}, {"rm", "a", "b"}, {"deploy"}, {"deploy", "x"}, {"deploy", "x", "y"}, {"-nope"},
 	} {
-		code, out, errOut := herdCmd(t, args...)
+		code, out, errOut := kovanCmd(t, args...)
 
-		if code != 2 || out != "" || strings.Count(errOut, "usage: herd") != 1 {
+		if code != 2 || out != "" || strings.Count(errOut, "usage: kovan") != 1 {
 			t.Errorf("%q: exit %d, stdout %q, stderr %q", args, code, out, errOut)
 		}
 	}
 }
 
 func TestUsageListsCommandsAndFlags(t *testing.T) {
-	_, _, errOut := herdCmd(t)
+	_, _, errOut := kovanCmd(t)
 
-	for _, want := range []string{"herd up NAME", "herd run NAME AGENT [TASK]", "herd ls", "herd rm NAME", "-snapshot string", `(default "alel-base")`, "-ttl string", "-dir string"} {
+	for _, want := range []string{"kovan up NAME", "kovan run NAME AGENT [TASK]", "kovan ls", "kovan rm NAME", "-snapshot string", `(default "alel-base")`, "-ttl string", "-dir string"} {
 		if !strings.Contains(errOut, want) {
 			t.Errorf("usage lacks %q:\n%s", want, errOut)
 		}
@@ -45,30 +45,30 @@ func TestUsageListsCommandsAndFlags(t *testing.T) {
 }
 
 func TestUnknownAgent(t *testing.T) {
-	code, out, errOut := herdCmd(t, "run", "feat-a", "vim")
+	code, out, errOut := kovanCmd(t, "run", "feat-a", "vim")
 
 	if code != 1 || out != "" {
 		t.Errorf("exit %d, stdout %q", code, out)
 	}
-	assert.EqualText(t, errOut, `herd: no agent "vim"; claude or agy`+"\n")
+	assert.EqualText(t, errOut, `kovan: no agent "vim"; claude or agy`+"\n")
 }
 
 func TestBadNameFailsBeforeAnyCommandRuns(t *testing.T) {
-	code, _, errOut := herdCmd(t, "rm", "-rf")
+	code, _, errOut := kovanCmd(t, "rm", "-rf")
 
 	if code != 1 {
 		t.Errorf("exit %d", code)
 	}
-	assert.EqualText(t, errOut, `herd: bad VM name "-rf": lowercase letters, digits and inner dashes, at most 63`+"\n")
+	assert.EqualText(t, errOut, `kovan: bad VM name "-rf": lowercase letters, digits and inner dashes, at most 63`+"\n")
 }
 
-func TestFlagsReachHerd(t *testing.T) {
-	code, _, errOut := herdCmd(t, "-snapshot", "", "up", "feat-a")
+func TestFlagsReachKovan(t *testing.T) {
+	code, _, errOut := kovanCmd(t, "-snapshot", "", "up", "feat-a")
 
 	if code != 1 {
 		t.Errorf("exit %d", code)
 	}
-	assert.EqualText(t, errOut, "herd: no snapshot or repo dir: run herd in a repo, or pass -snapshot and -dir\n")
+	assert.EqualText(t, errOut, "kovan: no snapshot or repo dir: run kovan in a repo, or pass -snapshot and -dir\n")
 }
 
 func TestDefaults(t *testing.T) {

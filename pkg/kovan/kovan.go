@@ -1,13 +1,13 @@
-// Package herd runs coding agents on throwaway boxd VMs, each agent in
+// Package kovan runs coding agents on throwaway boxd VMs, each agent in
 // its own tab of the VM's Rex session, so a laptop or a phone can watch
 // it and type to it, and it keeps working while they are away.
 //
-// A Herd is the collection of one repo's VMs: Up gives a ready VM,
+// A Kovan is the collection of one repo's VMs: Up gives a ready VM,
 // Remove takes it away, List shows them all. A VM is a boxd machine
 // (package boxd) and a Rex session named as the machine on the Rex host
-// NAME.herd (package rex), which reaches the machine over ssh. Up and Remove are idempotent: Up on a ready
+// NAME.kovan (package rex), which reaches the machine over ssh. Up and Remove are idempotent: Up on a ready
 // VM and Remove on a missing one succeed and change nothing.
-package herd
+package kovan
 
 import (
 	"context"
@@ -22,8 +22,8 @@ import (
 	"github.com/ibrhmkoz/alel/pkg/rex"
 )
 
-// Herd holds the VM settings shared by every VM of one repo.
-type Herd struct {
+// Kovan holds the VM settings shared by every VM of one repo.
+type Kovan struct {
 	Snapshot string // boxd snapshot new VMs start from
 	TTL      string // boxd deletes a VM this long after it was made; DefaultTTL if empty
 	Dir      string // the repo on the VM
@@ -49,15 +49,15 @@ func checkName(name string) error {
 	return nil
 }
 
-// rexHost is the Rex host label of VM name. herd owns the label, apart
+// rexHost is the Rex host label of VM name. kovan owns the label, apart
 // from boxd's ssh host, so List can tell its hosts from ones added by
 // hand for boxd machines.
-func rexHost(name string) string { return name + ".herd" }
+func rexHost(name string) string { return name + ".kovan" }
 
-// vmName is the VM whose Rex host is label, if label is one of herd's.
-func vmName(label string) (string, bool) { return strings.CutSuffix(label, ".herd") }
+// vmName is the VM whose Rex host is label, if label is one of kovan's.
+func vmName(label string) (string, bool) { return strings.CutSuffix(label, ".kovan") }
 
-var errNoRepo = errors.New("no snapshot or repo dir: run herd in a repo, or pass -snapshot and -dir")
+var errNoRepo = errors.New("no snapshot or repo dir: run kovan in a repo, or pass -snapshot and -dir")
 
 func find(ms []*boxd.Machine, name string) *boxd.Machine {
 	i := slices.IndexFunc(ms, func(m *boxd.Machine) bool { return m.Name() == name })
@@ -69,7 +69,7 @@ func find(ms []*boxd.Machine, name string) *boxd.Machine {
 
 // Up makes VM name ready for agents and returns it: running, with Files
 // copied, the repo synced, and a Rex session in Dir.
-func (h *Herd) Up(ctx context.Context, name string) (*VM, error) {
+func (h *Kovan) Up(ctx context.Context, name string) (*VM, error) {
 	if err := checkName(name); err != nil {
 		return nil, err
 	}
@@ -136,12 +136,12 @@ type VM struct {
 	tabs []*rex.Block // as of the last Up, Start, Run or List
 }
 
-// Host is the VM's Rex host label, NAME.herd.
+// Host is the VM's Rex host label, NAME.kovan.
 func (v *VM) Host() string { return rexHost(v.machine.Name()) }
 
 var (
 	errNoSession = errors.New("no Rex session")
-	errListed    = errors.New("a VM from List only prints itself; herd up it for one that runs")
+	errListed    = errors.New("a VM from List only prints itself; kovan up it for one that runs")
 )
 
 // findSession finds the VM's session, named as the VM.
@@ -174,7 +174,7 @@ func (v *VM) loadTabs(ctx context.Context) error {
 	return nil
 }
 
-// String prints the VM and its tabs as herd ls does.
+// String prints the VM and its tabs as kovan ls does.
 func (v *VM) String() string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "%s  %s\n", v.machine.Name(), v.machine.Status())
@@ -250,12 +250,12 @@ func (v *VM) Start(ctx context.Context, label string, argv ...string) (*rex.Bloc
 // on PATH. argv stays arguments, never shell text, so quotes and $ in a
 // task reach the program untouched.
 func loginShell(argv []string) []string {
-	return append([]string{"bash", "-lc", `exec "$@"`, "herd"}, argv...)
+	return append([]string{"bash", "-lc", `exec "$@"`, "kovan"}, argv...)
 }
 
 // Remove deletes VM name and its Rex host. A VM boxd already deleted
 // for its TTL leaves the host behind; Remove takes that too.
-func (h *Herd) Remove(ctx context.Context, name string) error {
+func (h *Kovan) Remove(ctx context.Context, name string) error {
 	if err := checkName(name); err != nil {
 		return err
 	}
@@ -281,7 +281,7 @@ func (h *Herd) Remove(ctx context.Context, name string) error {
 	return nil
 }
 
-// Fleet is every VM List found, and the Rex hosts (NAME.herd) whose VMs
+// Fleet is every VM List found, and the Rex hosts (NAME.kovan) whose VMs
 // are gone.
 type Fleet struct {
 	VMs     []*VM
@@ -291,10 +291,10 @@ type Fleet struct {
 // List returns every VM with its tabs, and Rex hosts left without a VM.
 // A VM that can't be reached is reported, not an error: the others are
 // still worth seeing. Only running VMs with a Rex host are asked about
-// their tabs: ssh would wake a stopped one, and a VM herd didn't make
+// their tabs: ssh would wake a stopped one, and a VM kovan didn't make
 // has no session to ask about. The VMs only print themselves: List
 // can't know each one's repo.
-func (h *Herd) List(ctx context.Context) (Fleet, error) {
+func (h *Kovan) List(ctx context.Context) (Fleet, error) {
 	ms, err := boxd.List(ctx)
 	if err != nil {
 		return Fleet{}, fmt.Errorf("list machines: %w", err)
@@ -311,7 +311,7 @@ func (h *Herd) List(ctx context.Context) (Fleet, error) {
 		switch {
 		case m.Status() != "running":
 		case !slices.Contains(hosts, vm.Host()):
-			vm.note = "no Rex host; herd up " + m.Name()
+			vm.note = "no Rex host; kovan up " + m.Name()
 		default:
 			// Each VM is a few ssh round trips away; asking them one by one
 			// made ls take seconds per VM.
@@ -342,7 +342,7 @@ func (f Fleet) String() string {
 	}
 	for _, host := range f.Orphans {
 		name, _ := vmName(host)
-		fmt.Fprintf(&b, "%s: Rex host without a VM; herd rm %s\n", host, name)
+		fmt.Fprintf(&b, "%s: Rex host without a VM; kovan rm %s\n", host, name)
 	}
 	return b.String()
 }

@@ -41,20 +41,20 @@ test:
 # every PR merged since, and the step ran minutes instead of a second.
 BASE ?= $(shell git merge-base HEAD origin/main 2>/dev/null || echo main)
 FLAGS ?=
-# pkg/rex, pkg/boxd and pkg/herd are tested against the real Rex and boxd
-# (make e2e), which a run per mutant can't afford: boxd makes a VM. cmd/herd is out
+# pkg/rex, pkg/boxd and pkg/kovan are tested against the real Rex and boxd
+# (make e2e), which a run per mutant can't afford: boxd makes a VM. cmd/kovan is out
 # too: a mutant of its dispatch (len(args) == 1 to >= 1) turns a usage
 # test like "up a b" into a real "up a", which makes a VM.
-MUTATE_PKGS = $(shell go list ./... | grep -v -e /pkg/rex$$ -e /pkg/boxd$$ -e /pkg/herd$$ -e /cmd/herd$$)
+MUTATE_PKGS = $(shell go list ./... | grep -v -e /pkg/rex$$ -e /pkg/boxd$$ -e /pkg/kovan$$ -e /cmd/kovan$$)
 mutate:
 	go run ./cmd/alel $(FLAGS) -strict -diff $(BASE) $(MUTATE_PKGS)
 
 # pkg/rex against this machine's Rex (a session for a few seconds), and
-# pkg/boxd and pkg/herd against real VMs from the alel-base snapshot:
+# pkg/boxd and pkg/kovan against real VMs from the alel-base snapshot:
 # about three minutes, both of a no-payment org's two machine slots, a
 # few cents of credit and a short Claude Code turn; removed at the end.
 e2e:
-	REX_E2E=1 BOXD_E2E=1 HERD_E2E=1 go test -count=1 -race ./pkg/rex ./pkg/boxd ./pkg/herd
+	REX_E2E=1 BOXD_E2E=1 KOVAN_E2E=1 go test -count=1 -race ./pkg/rex ./pkg/boxd ./pkg/kovan
 
 measurements:
 	uv run marimo run docs/measurements.py

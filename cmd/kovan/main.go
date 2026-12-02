@@ -31,24 +31,24 @@ func main() {
 	defer stop()
 	repo, _ := exec.Command("git", "rev-parse", "--show-toplevel").Output() //alel:ignore outside a repo, flags name the snapshot and dir
 	home, _ := os.UserHomeDir()                                             //alel:ignore no home only means no files to copy
-	h := defaults(strings.TrimSpace(string(repo)), home, os.ReadFile)
-	os.Exit(run(ctx, os.Args[1:], h, os.Stdout, os.Stderr))
+	cfg := defaults(strings.TrimSpace(string(repo)), home, os.ReadFile)
+	os.Exit(run(ctx, os.Args[1:], cfg, os.Stdout, os.Stderr))
 }
 
 // The laptop's Claude Code instructions go in as a rules file: on boxd
 // the VM's own ~/.claude/CLAUDE.md links to boxd's AGENTS.md.
-func defaults(top, home string, readFile func(string) ([]byte, error)) kovan.Kovan {
-	h := kovan.Kovan{TTL: kovan.DefaultTTL}
+func defaults(top, home string, readFile func(string) ([]byte, error)) kovan.Config {
+	cfg := kovan.Config{TTL: kovan.DefaultTTL}
 	if top != "" {
 		repo := filepath.Base(top)
-		h.Snapshot, h.Dir = repo+"-base", "/home/boxd/"+repo
+		cfg.Snapshot, cfg.Dir = repo+"-base", "/home/boxd/"+repo
 	}
 	if home != "" {
 		if b, err := readFile(filepath.Join(home, ".claude", "CLAUDE.md")); err == nil {
-			h.Files = append(h.Files, kovan.File{Path: ".claude/rules/laptop-CLAUDE.md", Content: string(b)})
+			cfg.Files = append(cfg.Files, kovan.File{Path: ".claude/rules/laptop-CLAUDE.md", Content: string(b)})
 		}
 	}
-	return h
+	return cfg
 }
 
 const usage = `usage: kovan [flags] COMMAND
@@ -61,20 +61,20 @@ const usage = `usage: kovan [flags] COMMAND
 flags:
 `
 
-func run(ctx context.Context, args []string, h kovan.Kovan, stdout, stderr io.Writer) int {
+func run(ctx context.Context, args []string, cfg kovan.Config, stdout, stderr io.Writer) int {
 	fs := flag.NewFlagSet("kovan", flag.ContinueOnError)
 	fs.SetOutput(stderr)
 	fs.Usage = func() {
 		_, _ = fmt.Fprint(stderr, usage)
 		fs.PrintDefaults()
 	}
-	fs.StringVar(&h.Snapshot, "snapshot", h.Snapshot, "boxd snapshot new VMs start from")
-	fs.StringVar(&h.TTL, "ttl", h.TTL, "boxd deletes a new VM this long after making it")
-	fs.StringVar(&h.Dir, "dir", h.Dir, "the repo's directory on the VM")
+	fs.StringVar(&cfg.Snapshot, "snapshot", cfg.Snapshot, "boxd snapshot new VMs start from")
+	fs.StringVar(&cfg.TTL, "ttl", cfg.TTL, "boxd deletes a new VM this long after making it")
+	fs.StringVar(&cfg.Dir, "dir", cfg.Dir, "the repo's directory on the VM")
 	if err := fs.Parse(args); err != nil {
 		return 2
 	}
-	err := command(ctx, fs.Args(), &h, stdout)
+	err := command(ctx, fs.Args(), cfg, stdout)
 	if errors.Is(err, errUsage) {
 		fs.Usage()
 		return 2
@@ -93,14 +93,14 @@ var agents = map[string]func(task string) []string{
 	"agy":    kovan.Agy,
 }
 
-func command(ctx context.Context, args []string, f *kovan.Kovan, stdout io.Writer) error {
+func command(ctx context.Context, args []string, cfg kovan.Config, stdout io.Writer) error {
 	if len(args) == 0 {
 		return errUsage
 	}
 	cmd, args := args[0], args[1:]
 	switch {
 	case cmd == "up" && len(args) == 1:
-		vm, err := f.Up(ctx, args[0])
+		vm, err := kovan.Up(ctx, args[0], cfg)
 		if err != nil {
 			return err
 		}
@@ -118,7 +118,7 @@ func command(ctx context.Context, args []string, f *kovan.Kovan, stdout io.Write
 		if len(args) == 3 {
 			task = args[2]
 		}
-		vm, err := f.Up(ctx, args[0])
+		vm, err := kovan.Up(ctx, args[0], cfg)
 		if err != nil {
 			return err
 		}
@@ -133,13 +133,13 @@ func command(ctx context.Context, args []string, f *kovan.Kovan, stdout io.Write
 		// to it; nothing outside the app can switch it yet.
 		_, _ = fmt.Fprintf(stdout, "%swatch it: Rex app, Switch Host, %s\n", info, vm.Host())
 	case cmd == "ls" && len(args) == 0:
-		fl, err := f.List(ctx)
+		fl, err := kovan.List(ctx)
 		if err != nil {
 			return err
 		}
 		_, _ = fmt.Fprint(stdout, fl)
 	case cmd == "rm" && len(args) == 1:
-		if err := f.Remove(ctx, args[0]); err != nil {
+		if err := kovan.Remove(ctx, args[0]); err != nil {
 			return err
 		}
 		_, _ = fmt.Fprintf(stdout, "%s gone\n", args[0])

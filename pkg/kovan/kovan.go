@@ -2,11 +2,12 @@
 // its own tab of the VM's Rex session, so a laptop or a phone can watch
 // it and type to it, and it keeps working while they are away.
 //
-// A Kovan is the collection of one repo's VMs: Up gives a ready VM,
-// Remove takes it away, List shows them all. A VM is a boxd machine
-// (package boxd) and a Rex session named as the machine on the Rex host
-// NAME.kovan (package rex), which reaches the machine over ssh. Up and Remove are idempotent: Up on a ready
-// VM and Remove on a missing one succeed and change nothing.
+// Up gives a ready VM, made as a repo's Config says; List shows every VM
+// of the boxd org, whatever its repo; Remove takes one away. A VM is a
+// boxd machine (package boxd) and a Rex session named as the machine on
+// the Rex host NAME.kovan (package rex), which reaches the machine over
+// ssh. Up and Remove are idempotent: Up on a ready VM and Remove on a
+// missing one succeed and change nothing.
 package kovan
 
 import (
@@ -22,8 +23,8 @@ import (
 	"github.com/ibrhmkoz/alel/pkg/rex"
 )
 
-// Kovan holds the VM settings shared by every VM of one repo.
-type Kovan struct {
+// Config holds the settings Up makes a repo's VMs with.
+type Config struct {
 	Snapshot string // boxd snapshot new VMs start from
 	TTL      string // boxd deletes a VM this long after it was made; DefaultTTL if empty
 	Dir      string // the repo on the VM
@@ -60,25 +61,25 @@ var errNoRepo = errors.New("no snapshot or repo dir: run kovan in a repo, or pas
 
 // Up makes VM name ready for agents and returns it: running, with Files
 // copied, the repo synced, and a Rex session in Dir.
-func (h *Kovan) Up(ctx context.Context, name string) (*VM, error) {
+func Up(ctx context.Context, name string, cfg Config) (*VM, error) {
 	if err := checkName(name); err != nil {
 		return nil, err
 	}
-	if h.Snapshot == "" || h.Dir == "" {
+	if cfg.Snapshot == "" || cfg.Dir == "" {
 		return nil, errNoRepo
 	}
-	ttl := h.TTL
+	ttl := cfg.TTL
 	if ttl == "" {
 		ttl = DefaultTTL
 	}
-	m, err := boxd.Ensure(ctx, name, h.Snapshot, ttl)
+	m, err := boxd.Ensure(ctx, name, cfg.Snapshot, ttl)
 	if err != nil {
 		return nil, fmt.Errorf("ensure %s: %w", name, err)
 	}
-	vm := &VM{machine: m, dir: h.Dir}
+	vm := &VM{machine: m, dir: cfg.Dir}
 	// Files go over on every Up, not just the first: the laptop's copy
 	// may have changed since.
-	for _, f := range h.Files {
+	for _, f := range cfg.Files {
 		if err := m.Write(ctx, f.Path, f.Content); err != nil {
 			return nil, fmt.Errorf("copy %s to %s: %w", f.Path, m.Host(), err)
 		}
@@ -97,7 +98,7 @@ func (h *Kovan) Up(ctx context.Context, name string) (*VM, error) {
 	if len(ss) > 0 {
 		vm.session = ss[0]
 	} else {
-		vm.session, err = srv.NewSession(ctx, name, h.Dir)
+		vm.session, err = srv.NewSession(ctx, name, cfg.Dir)
 		if err != nil {
 			return nil, fmt.Errorf("new session on %s: %w", vm.Host(), err)
 		}
@@ -181,7 +182,7 @@ func loginShell(argv []string) []string {
 
 // Remove deletes VM name and its Rex host. A VM boxd already deleted
 // for its TTL leaves the host behind; Remove takes that too.
-func (h *Kovan) Remove(ctx context.Context, name string) error {
+func Remove(ctx context.Context, name string) error {
 	if err := checkName(name); err != nil {
 		return err
 	}
@@ -226,7 +227,7 @@ type Fleet struct {
 // still worth seeing. Only running VMs with a Rex host are asked about
 // their tabs: ssh would wake a stopped one, and a VM kovan didn't make
 // has no session to ask about.
-func (h *Kovan) List(ctx context.Context) (Fleet, error) {
+func List(ctx context.Context) (Fleet, error) {
 	ms, err := boxd.List(ctx)
 	if err != nil {
 		return Fleet{}, fmt.Errorf("list machines: %w", err)

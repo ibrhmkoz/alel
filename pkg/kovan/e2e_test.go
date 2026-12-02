@@ -23,21 +23,21 @@ func TestOnARealVM(t *testing.T) {
 		t.Skip("set KOVAN_E2E=1 to make a boxd VM; see make e2e")
 	}
 	ctx := t.Context()
-	h := &kovan.Kovan{
+	cfg := kovan.Config{
 		Snapshot: "alel-base", TTL: "1h", Dir: "/home/boxd/alel",
 		Files: []kovan.File{{Path: ".kovan-e2e/rules.md", Content: "be brief\n"}},
 	}
 	// A run that died halfway leaves kovan-e2e behind; start clean.
-	if err := h.Remove(ctx, "kovan-e2e"); err != nil {
+	if err := kovan.Remove(ctx, "kovan-e2e"); err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() {
-		if err := h.Remove(context.Background(), "kovan-e2e"); err != nil {
+		if err := kovan.Remove(context.Background(), "kovan-e2e"); err != nil {
 			t.Errorf("cleanup: %v; remove VM kovan-e2e by hand", err)
 		}
 	})
 
-	vm, err := h.Up(ctx, "kovan-e2e")
+	vm, err := kovan.Up(ctx, "kovan-e2e", cfg)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -63,7 +63,7 @@ func TestOnARealVM(t *testing.T) {
 	}
 	assert.EqualText(t, out, "be brief\n/home/boxd/alel\n")
 
-	vm, err = h.Up(ctx, "kovan-e2e")
+	vm, err = kovan.Up(ctx, "kovan-e2e", cfg)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -156,7 +156,7 @@ func TestOnARealVM(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	f, err := h.List(ctx)
+	f, err := kovan.List(ctx)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -199,7 +199,7 @@ func TestOnARealVM(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	vm, err = h.Up(ctx, "kovan-e2e")
+	vm, err = kovan.Up(ctx, "kovan-e2e", cfg)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -213,7 +213,7 @@ func TestOnARealVM(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	vm, err = h.Up(ctx, "kovan-e2e")
+	vm, err = kovan.Up(ctx, "kovan-e2e", cfg)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -223,10 +223,10 @@ func TestOnARealVM(t *testing.T) {
 	}
 	assert.EqualText(t, head, out)
 
-	if err := h.Remove(ctx, "kovan-e2e"); err != nil {
+	if err := kovan.Remove(ctx, "kovan-e2e"); err != nil {
 		t.Fatal(err)
 	}
-	f, err = h.List(ctx)
+	f, err = kovan.List(ctx)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -242,17 +242,16 @@ func TestOrphanHost(t *testing.T) {
 		t.Skip("set KOVAN_E2E=1; see make e2e")
 	}
 	ctx := t.Context()
-	h := &kovan.Kovan{}
 	if err := rex.EnsureHost(ctx, "kovan-orphan.kovan", "ssh://kovan-orphan.boxd"); err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() {
-		if err := h.Remove(context.Background(), "kovan-orphan"); err != nil {
+		if err := kovan.Remove(context.Background(), "kovan-orphan"); err != nil {
 			t.Errorf("cleanup: %v", err)
 		}
 	})
 
-	f, err := h.List(ctx)
+	f, err := kovan.List(ctx)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -260,10 +259,10 @@ func TestOrphanHost(t *testing.T) {
 		t.Fatalf("no orphan line in\n%s", f)
 	}
 
-	if err := h.Remove(ctx, "kovan-orphan"); err != nil {
+	if err := kovan.Remove(ctx, "kovan-orphan"); err != nil {
 		t.Fatal(err)
 	}
-	f, err = h.List(ctx)
+	f, err = kovan.List(ctx)
 	if err != nil {
 		t.Fatal(err)
 	}

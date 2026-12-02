@@ -11,10 +11,10 @@ import (
 )
 
 func TestBadNamesAreRefusedBeforeAnythingRuns(t *testing.T) {
-	h := &kovan.Kovan{Snapshot: "alel-base", TTL: "7d", Dir: "/home/boxd/alel"}
+	cfg := kovan.Config{Snapshot: "alel-base", TTL: "7d", Dir: "/home/boxd/alel"}
 	for _, name := range []string{"", "-rf", "Feat", "feat_a", "feat.a", "a-", "feat a", strings.Repeat("a", 64)} {
-		vm, errUp := h.Up(t.Context(), name)
-		errRm := h.Remove(t.Context(), name)
+		vm, errUp := kovan.Up(t.Context(), name, cfg)
+		errRm := kovan.Remove(t.Context(), name)
 
 		if vm != nil {
 			t.Errorf("%q: Up gave a VM", name)
@@ -27,11 +27,11 @@ func TestBadNamesAreRefusedBeforeAnythingRuns(t *testing.T) {
 }
 
 func TestUpNeedsASnapshotAndADir(t *testing.T) {
-	for _, h := range []*kovan.Kovan{
+	for _, cfg := range []kovan.Config{
 		{TTL: "7d", Dir: "/home/boxd/alel"},
 		{TTL: "7d", Snapshot: "alel-base"},
 	} {
-		_, err := h.Up(t.Context(), "feat-a")
+		_, err := kovan.Up(t.Context(), "feat-a", cfg)
 
 		assert.EqualText(t, fmt.Sprint(err), "no snapshot or repo dir: run kovan in a repo, or pass -snapshot and -dir")
 	}

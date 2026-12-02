@@ -27,7 +27,7 @@ When a test needs ceremony to check something (list everything, find one item, b
 
 ```go
 // No: a helper that digs one VM out of the list and masks its name and TTL.
-assert.Prints(t, entry(t, h, name), `...`)
+assert.Prints(t, entry(t, name), `...`)
 
 // Yes: the VM's info prints itself.
 info, err := vm.Info(ctx)

@@ -16,8 +16,8 @@ import (
 func kovanCmd(t *testing.T, args ...string) (code int, stdout, stderr string) {
 	t.Helper()
 	var out, errOut strings.Builder
-	h := kovan.Kovan{Snapshot: "alel-base", TTL: "7d", Dir: "/home/boxd/alel"}
-	code = run(t.Context(), args, h, &out, &errOut)
+	cfg := kovan.Config{Snapshot: "alel-base", TTL: "7d", Dir: "/home/boxd/alel"}
+	code = run(t.Context(), args, cfg, &out, &errOut)
 	return code, out.String(), errOut.String()
 }
 

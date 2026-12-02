@@ -246,7 +246,7 @@ func List(ctx context.Context) (Fleet, error) {
 			continue
 		}
 		if !slices.Contains(hosts, rexHost(m.Name)) {
-			fleet.VMs[i].Note = "no Rex host; kovan up " + m.Name
+			fleet.VMs[i].Note = "not ready; kovan up " + m.Name
 			continue
 		}
 		// Each VM is a few ssh round trips away; asking them one by one
@@ -259,7 +259,7 @@ func List(ctx context.Context) (Fleet, error) {
 				return
 			}
 			if len(sessions) == 0 {
-				fleet.VMs[i].Note = "no Rex session; kovan up " + m.Name
+				fleet.VMs[i].Note = "not ready; kovan up " + m.Name
 				return
 			}
 			tabs, err := sessions[0].Blocks(ctx)

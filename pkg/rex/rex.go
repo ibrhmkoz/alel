@@ -2,6 +2,17 @@
 // on PATH, and talks to the programs in its blocks as a person at the
 // keyboard does.
 //
+// A [Server] is a running Rex daemon: [Local] is the one on this
+// machine, [Host] the one on a remote machine. The hierarchy is
+// [Server] → [Session] → [Block]: a server holds sessions, a session
+// holds blocks, and a block is a terminal with a program in it.
+//
+// A host is not a Server but a record: a label and how to reach a
+// remote machine, such as ssh://devbox. Rex keeps hosts in your home,
+// so every device that follows it sees them. [AddHost] makes one; then
+// rex -S label, the Rex app's Switch Host, and Host(label) reach the
+// daemon on that machine.
+//
 //	s, err := rex.Local().NewSession(ctx, "build", "/src/app")
 //	b, err := s.Run(ctx, "claude", "/src/app", "claude", "--", "fix the build")
 //	err = b.Send(ctx, "now run the tests")
@@ -22,7 +33,7 @@ import (
 	"github.com/ibrhmkoz/alel/pkg/command"
 )
 
-// Hosts returns the labels of the hosts this machine knows.
+// Hosts returns the labels of your hosts.
 func Hosts(ctx context.Context) ([]string, error) {
 	var out struct {
 		Hosts []struct {
@@ -41,25 +52,27 @@ func Hosts(ctx context.Context) ([]string, error) {
 	return labels, nil
 }
 
-// AddHost adds host label, reached at endpoint, such as ssh://devbox.
+// AddHost records host label, reached at endpoint, such as ssh://devbox.
 func AddHost(ctx context.Context, label, endpoint string) error {
 	return command.Run(ctx, "rex", "hosts", "add", label, endpoint)
 }
 
-// RemoveHost removes host label.
+// RemoveHost deletes the record of host label.
 func RemoveHost(ctx context.Context, label string) error {
 	return command.Run(ctx, "rex", "hosts", "remove", label)
 }
 
-// Server is a Rex server: this machine's, or a host's.
+// Server is a running Rex daemon, the one that holds sessions: on this
+// machine (Local) or on the machine a host reaches (Host).
 type Server struct {
 	host string // a host's label; empty for this machine
 }
 
-// Local is this machine's server.
+// Local is the Rex daemon on this machine.
 func Local() *Server { return &Server{} }
 
-// Host is the server of host label, as in rex -S label.
+// Host is the Rex daemon on the machine host label reaches, as
+// rex -S label does. The host must be recorded first; see [AddHost].
 func Host(label string) *Server { return &Server{host: label} }
 
 func (s *Server) argv(args ...string) []string {

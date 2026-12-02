@@ -61,7 +61,7 @@ func Ensure(ctx context.Context, name, snapshot, ttl string) (*Machine, error) {
 		}
 	}
 	m := &Machine{name: name, status: "running"}
-	return m, m.Ready(ctx)
+	return m, m.ready(ctx)
 }
 
 // Name is the machine's name.
@@ -73,9 +73,9 @@ func (m *Machine) Host() string { return m.name + ".boxd" }
 // Status is the machine's state as of List, or "running" from Ensure.
 func (m *Machine) Status() string { return m.status }
 
-// Ready waits until the machine answers ssh, waking it if boxd scaled
+// ready waits until the machine answers ssh, waking it if boxd scaled
 // it to zero.
-func (m *Machine) Ready(ctx context.Context) error {
+func (m *Machine) ready(ctx context.Context) error {
 	const tries = 30
 	var err error
 	for i := range tries {

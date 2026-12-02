@@ -22,7 +22,7 @@ func TestMachine(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	m, err := boxd.Ensure(ctx, "boxd-e2e", "alel-base", "1h")
+	m, err := boxd.Ensure(ctx, "boxd-e2e", boxd.Spec{Snapshot: "alel-base", TTL: "1h", Labels: map[string]string{"owner": "boxd-e2e"}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -37,7 +37,7 @@ func TestMachine(t *testing.T) {
 	if err := m.Write(ctx, ".boxd-e2e/mark", "first\n"); err != nil {
 		t.Fatal(err)
 	}
-	m, err = boxd.Ensure(ctx, "boxd-e2e", "alel-base", "1h")
+	m, err = boxd.Ensure(ctx, "boxd-e2e", boxd.Spec{Snapshot: "alel-base", TTL: "1h", Labels: map[string]string{"owner": "boxd-e2e", "round": "2"}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -63,7 +63,7 @@ func TestMachine(t *testing.T) {
 	}
 	assert.EqualText(t, out, "a\n$HOME\n")
 
-	machines, err := boxd.List(ctx)
+	machines, err := boxd.List(ctx, boxd.Filter{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -71,10 +71,27 @@ func TestMachine(t *testing.T) {
 		t.Errorf("boxd-e2e not listed as running: %v", machines)
 	}
 
+	// The first Ensure labeled the new machine; the second added its
+	// label to the machine it found.
+	machines, err = boxd.List(ctx, boxd.Filter{Labels: map[string]string{"owner": "boxd-e2e", "round": "2"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Contains(machines, boxd.Info{Name: "boxd-e2e", Status: "running"}) {
+		t.Errorf("boxd-e2e not listed with both labels: %v", machines)
+	}
+	machines, err = boxd.List(ctx, boxd.Filter{Labels: map[string]string{"owner": "nobody"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if slices.ContainsFunc(machines, func(i boxd.Info) bool { return i.Name == "boxd-e2e" }) {
+		t.Errorf("boxd-e2e listed for owner=nobody: %v", machines)
+	}
+
 	if err := boxd.Remove(ctx, "boxd-e2e"); err != nil {
 		t.Fatal(err)
 	}
-	machines, err = boxd.List(ctx)
+	machines, err = boxd.List(ctx, boxd.Filter{})
 	if err != nil {
 		t.Fatal(err)
 	}

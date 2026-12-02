@@ -3,7 +3,7 @@
 // it and type to it, and it keeps working while they are away.
 //
 // Up gives a ready VM, made as a repo's Config says; List shows every VM
-// of the boxd org, whatever its repo; Remove takes one away. A VM is a
+// Up made, whatever its repo; Remove takes one away. A VM is a
 // boxd machine (package boxd) and a Rex session named as the machine on
 // the Rex host NAME.kovan (package rex), which reaches the machine over
 // ssh. Up and Remove are idempotent: Up on a ready VM and Remove on a
@@ -57,6 +57,10 @@ func rexHost(name string) string { return name + ".kovan" }
 // vmName is the VM whose Rex host is label, if label is one of kovan's.
 func vmName(label string) (string, bool) { return strings.CutSuffix(label, ".kovan") }
 
+// ownLabels marks the boxd machines Up makes, so List leaves out ones
+// made by hand. It is a func, not a var: a shared map could be changed.
+func ownLabels() map[string]string { return map[string]string{"managed-by": "kovan"} }
+
 var errNoRepo = errors.New("no snapshot or repo dir: run kovan in a repo, or pass -snapshot and -dir")
 
 // Up makes VM name ready for agents and returns it: running, with Files
@@ -72,7 +76,7 @@ func Up(ctx context.Context, name string, cfg Config) (*VM, error) {
 	if ttl == "" {
 		ttl = DefaultTTL
 	}
-	m, err := boxd.Ensure(ctx, name, cfg.Snapshot, ttl)
+	m, err := boxd.Ensure(ctx, name, boxd.Spec{Snapshot: cfg.Snapshot, TTL: ttl, Labels: ownLabels()})
 	if err != nil {
 		return nil, fmt.Errorf("ensure %s: %w", name, err)
 	}
@@ -222,13 +226,11 @@ type Fleet struct {
 	Orphans []string
 }
 
-// List returns every VM with its tabs, and Rex hosts left without a VM.
-// A VM that can't be reached is reported, not an error: the others are
-// still worth seeing. Only running VMs with a Rex host are asked about
-// their tabs: ssh would wake a stopped one, and a VM kovan didn't make
-// has no session to ask about.
+// List returns all kovan VMs (with their tabs) and orphan Rex hosts.
+// Unreachable VMs are noted in VMInfo.Note instead of failing the call.
+// Stopped VMs are not queried so ssh does not wake them.
 func List(ctx context.Context) (Fleet, error) {
-	machines, err := boxd.List(ctx)
+	machines, err := boxd.List(ctx, boxd.Filter{Labels: ownLabels()})
 	if err != nil {
 		return Fleet{}, fmt.Errorf("list machines: %w", err)
 	}

@@ -1,9 +1,11 @@
 // Package boxd drives boxd (boxd.sh) machines, scale-to-zero Linux
-// VMs, through the boxd CLI and ssh on PATH: list, ensure (create from a
-// snapshot or reuse), run scripts, write files, remove.
+// VMs, through the boxd CLI and ssh on PATH: list by label, ensure
+// (create from a snapshot or reuse), run scripts, write files, remove.
 //
-//	m, err := boxd.Ensure(ctx, "feat-a", "alel-base", "7d") // returns once ssh answers
+//	spec := boxd.Spec{Snapshot: "alel-base", TTL: "7d", Labels: map[string]string{"managed-by": "kovan"}}
+//	m, err := boxd.Ensure(ctx, "feat-a", spec) // returns once ssh answers
 //	out, err := m.Exec(ctx, "/home/boxd/alel", "make ci")
+//	machines, err := boxd.List(ctx, boxd.Filter{Labels: spec.Labels})
 //	err = boxd.Remove(ctx, "feat-a")
 //
 // List returns plain Info, not Machines: a listed machine may be asleep
@@ -18,6 +20,7 @@ package boxd
 import (
 	"context"
 	"fmt"
+	"maps"
 	"path"
 	"slices"
 	"strings"
@@ -36,13 +39,20 @@ type Machine struct {
 	name string
 }
 
-// List returns the org's machines.
-func List(ctx context.Context) ([]Info, error) {
+// Filter picks machines by label. A zero Filter matches every machine.
+type Filter struct {
+	Labels map[string]string // a machine must have every one, with its value
+}
+
+// List returns the org's machines that filter matches. boxd does the
+// matching.
+func List(ctx context.Context, filter Filter) ([]Info, error) {
 	var raw []struct {
 		Name   string `json:"name"`
 		Status string `json:"status"`
 	}
-	if err := command.Decode(ctx, &raw, "boxd", "machine", "list", "--json"); err != nil {
+	args := append([]string{"boxd", "machine", "list", "--json"}, labelFlags(filter.Labels)...)
+	if err := command.Decode(ctx, &raw, args...); err != nil {
 		return nil, err
 	}
 	machines := make([]Info, len(raw))
@@ -52,24 +62,50 @@ func List(ctx context.Context) ([]Info, error) {
 	return machines, nil
 }
 
+// Spec is how Ensure makes a machine.
+type Spec struct {
+	Snapshot string            // the snapshot a new machine starts from
+	TTL      string            // boxd deletes a new machine this long after making it, such as "7d"
+	Labels   map[string]string // set on a new machine, and added to an existing one
+}
+
 // Ensure returns machine name once it answers ssh, making it if it
-// doesn't exist and waking it if boxd scaled it to zero. snapshot and
-// ttl (such as "7d") apply only to a new machine: an existing one keeps
-// its own.
-func Ensure(ctx context.Context, name, snapshot, ttl string) (*Machine, error) {
-	machines, err := List(ctx)
+// doesn't exist and waking it if boxd scaled it to zero. An existing
+// machine keeps its snapshot and TTL, which boxd can't change, but gets
+// spec's labels, so a machine Ensure returned always matches a Filter
+// of them.
+func Ensure(ctx context.Context, name string, spec Spec) (*Machine, error) {
+	machines, err := List(ctx, Filter{})
 	if err != nil {
 		return nil, err
 	}
-	if !slices.ContainsFunc(machines, func(i Info) bool { return i.Name == name }) {
+	if slices.ContainsFunc(machines, func(i Info) bool { return i.Name == name }) {
+		// boxd sets one label per call.
+		for _, key := range slices.Sorted(maps.Keys(spec.Labels)) {
+			if err := command.Run(ctx, "boxd", "machine", "label", "set", name, key, spec.Labels[key]); err != nil {
+				return nil, err
+			}
+		}
+	} else {
 		// On a terminal boxd asks "Connect now?" and waits; Exec's empty
 		// stdin skips the question.
-		if err := command.Run(ctx, "boxd", "machine", "new", name, "--from-snapshot", snapshot, "--delete-after", ttl); err != nil {
+		args := append([]string{"boxd", "machine", "new", name, "--from-snapshot", spec.Snapshot, "--delete-after", spec.TTL}, labelFlags(spec.Labels)...)
+		if err := command.Run(ctx, args...); err != nil {
 			return nil, err
 		}
 	}
 	m := &Machine{name: name}
 	return m, m.ready(ctx)
+}
+
+// labelFlags turns labels into boxd's repeated --label key=value, in key
+// order so the command line doesn't change from run to run.
+func labelFlags(labels map[string]string) []string {
+	flags := []string{}
+	for _, key := range slices.Sorted(maps.Keys(labels)) {
+		flags = append(flags, "--label", key+"="+labels[key])
+	}
+	return flags
 }
 
 // Name is the machine's name.
@@ -118,7 +154,7 @@ func (m *Machine) Write(ctx context.Context, file, content string) error {
 func Remove(ctx context.Context, name string) error {
 	rmErr := command.Run(ctx, "boxd", "machine", "rm", "-y", name)
 	for range 30 {
-		machines, err := List(ctx)
+		machines, err := List(ctx, Filter{})
 		if err != nil {
 			return err
 		}

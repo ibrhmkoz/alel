@@ -48,3 +48,10 @@ func TestEmptyFleet(t *testing.T) {
 		no VMs
 	`)
 }
+
+func TestFleetOrphans(t *testing.T) {
+	assert.Prints(t, herd.Fleet{Orphans: []string{"feat-a.herd", "feat-b.herd"}}, `
+		feat-a.herd: Rex host without a VM; herd rm feat-a
+		feat-b.herd: Rex host without a VM; herd rm feat-b
+	`)
+}

@@ -10,18 +10,6 @@ import (
 	"github.com/ibrhmkoz/alel/pkg/boxd"
 )
 
-func TestHostNames(t *testing.T) {
-	assert.EqualText(t, boxd.Host("feat-a"), "feat-a.boxd")
-
-	name, ok := boxd.NameOf("feat-a.boxd")
-	if !ok || name != "feat-a" {
-		t.Errorf(`NameOf("feat-a.boxd") = %q, %v`, name, ok)
-	}
-	if _, ok := boxd.NameOf("studio"); ok {
-		t.Error(`NameOf("studio") found a machine`)
-	}
-}
-
 // It makes machine boxd-e2e (half a minute, a machine slot, a cent), so
 // it runs only with BOXD_E2E=1, as make e2e sets.
 func TestMachine(t *testing.T) {
@@ -51,6 +39,7 @@ func TestMachine(t *testing.T) {
 			t.Errorf("cleanup: %v; remove machine boxd-e2e by hand", err)
 		}
 	})
+	assert.EqualText(t, m.Host(), "boxd-e2e.boxd")
 
 	// A second Ensure finds the machine instead of making another.
 	if err := m.Write(ctx, ".boxd-e2e/mark", "first\n"); err != nil {

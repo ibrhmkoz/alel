@@ -68,13 +68,7 @@ func Ensure(ctx context.Context, name, snapshot, ttl string) (*Machine, error) {
 func (m *Machine) Name() string { return m.name }
 
 // Host is the machine's ssh host.
-func (m *Machine) Host() string { return Host(m.name) }
-
-// Host is the ssh host of machine name, whether or not it exists.
-func Host(name string) string { return name + ".boxd" }
-
-// NameOf is the machine name whose ssh host is host, if host is one.
-func NameOf(host string) (string, bool) { return strings.CutSuffix(host, ".boxd") }
+func (m *Machine) Host() string { return m.name + ".boxd" }
 
 // Status is the machine's state as of List, or "running" from Ensure.
 func (m *Machine) Status() string { return m.status }

@@ -4,8 +4,8 @@
 //
 // A Herd is the collection of one repo's VMs: Up gives a ready VM,
 // Remove takes it away, List shows them all. A VM is a boxd machine
-// (package boxd) and a Rex session named as the machine on its host
-// NAME.boxd (package rex). Up and Remove are idempotent: Up on a ready
+// (package boxd) and a Rex session named as the machine on the Rex host
+// NAME.herd (package rex), which reaches the machine over ssh. Up and Remove are idempotent: Up on a ready
 // VM and Remove on a missing one succeed and change nothing.
 package herd
 
@@ -49,6 +49,14 @@ func checkName(name string) error {
 	return nil
 }
 
+// rexHost is the Rex host label of VM name. herd owns the label, apart
+// from boxd's ssh host, so List can tell its hosts from ones added by
+// hand for boxd machines.
+func rexHost(name string) string { return name + ".herd" }
+
+// vmName is the VM whose Rex host is label, if label is one of herd's.
+func vmName(label string) (string, bool) { return strings.CutSuffix(label, ".herd") }
+
 var errNoRepo = errors.New("no snapshot or repo dir: run herd in a repo, or pass -snapshot and -dir")
 
 func find(ms []*boxd.Machine, name string) *boxd.Machine {
@@ -91,14 +99,14 @@ func (h *Herd) Up(ctx context.Context, name string) (*VM, error) {
 	if err != nil {
 		return nil, fmt.Errorf("list Rex hosts: %w", err)
 	}
-	if !slices.Contains(hosts, m.Host()) {
-		if err := rex.AddHost(ctx, m.Host(), "ssh://"+m.Host()); err != nil {
-			return nil, fmt.Errorf("add Rex host %s: %w", m.Host(), err)
+	if !slices.Contains(hosts, vm.Host()) {
+		if err := rex.AddHost(ctx, vm.Host(), "ssh://"+m.Host()); err != nil {
+			return nil, fmt.Errorf("add Rex host %s: %w", vm.Host(), err)
 		}
 	}
 	if err := vm.findSession(ctx); errors.Is(err, errNoSession) {
-		if vm.session, err = rex.Host(m.Host()).NewSession(ctx, name, h.Dir); err != nil {
-			return nil, fmt.Errorf("new session on %s: %w", m.Host(), err)
+		if vm.session, err = rex.Host(vm.Host()).NewSession(ctx, name, h.Dir); err != nil {
+			return nil, fmt.Errorf("new session on %s: %w", vm.Host(), err)
 		}
 	} else if err != nil {
 		return nil, err
@@ -128,8 +136,8 @@ type VM struct {
 	tabs []*rex.Block // as of the last Up, Start, Run or List
 }
 
-// Host is the VM's Rex host and ssh alias.
-func (v *VM) Host() string { return v.machine.Host() }
+// Host is the VM's Rex host label, NAME.herd.
+func (v *VM) Host() string { return rexHost(v.machine.Name()) }
 
 var (
 	errNoSession = errors.New("no Rex session")
@@ -188,7 +196,7 @@ func (v *VM) Exec(ctx context.Context, script string) (string, error) {
 	}
 	out, err := v.machine.Exec(ctx, v.dir, script)
 	if err != nil {
-		return out, fmt.Errorf("on %s: %w", v.Host(), err)
+		return out, fmt.Errorf("on %s: %w", v.machine.Host(), err)
 	}
 	return out, nil
 }
@@ -199,7 +207,7 @@ func (v *VM) Write(ctx context.Context, path, content string) error {
 		return errListed
 	}
 	if err := v.machine.Write(ctx, path, content); err != nil {
-		return fmt.Errorf("copy %s to %s: %w", path, v.Host(), err)
+		return fmt.Errorf("copy %s to %s: %w", path, v.machine.Host(), err)
 	}
 	return nil
 }
@@ -260,7 +268,7 @@ func (h *Herd) Remove(ctx context.Context, name string) error {
 			return fmt.Errorf("remove %s: %w", name, err)
 		}
 	}
-	host := boxd.Host(name)
+	host := rexHost(name)
 	hosts, err := rex.Hosts(ctx)
 	if err != nil {
 		return fmt.Errorf("list Rex hosts: %w", err)
@@ -273,7 +281,8 @@ func (h *Herd) Remove(ctx context.Context, name string) error {
 	return nil
 }
 
-// Fleet is every VM List found, and the Rex hosts whose VMs are gone.
+// Fleet is every VM List found, and the Rex hosts (NAME.herd) whose VMs
+// are gone.
 type Fleet struct {
 	VMs     []*VM
 	Orphans []string
@@ -301,7 +310,7 @@ func (h *Herd) List(ctx context.Context) (Fleet, error) {
 		f.VMs[i] = vm
 		switch {
 		case m.Status() != "running":
-		case !slices.Contains(hosts, m.Host()):
+		case !slices.Contains(hosts, vm.Host()):
 			vm.note = "no Rex host; herd up " + m.Name()
 		default:
 			// Each VM is a few ssh round trips away; asking them one by one
@@ -315,7 +324,7 @@ func (h *Herd) List(ctx context.Context) (Fleet, error) {
 	}
 	wg.Wait()
 	for _, host := range hosts {
-		name, ok := boxd.NameOf(host)
+		name, ok := vmName(host)
 		if ok && find(ms, name) == nil {
 			f.Orphans = append(f.Orphans, host)
 		}
@@ -332,7 +341,7 @@ func (f Fleet) String() string {
 		b.WriteString(vm.String())
 	}
 	for _, host := range f.Orphans {
-		name, _ := boxd.NameOf(host)
+		name, _ := vmName(host)
 		fmt.Fprintf(&b, "%s: Rex host without a VM; herd rm %s\n", host, name)
 	}
 	return b.String()

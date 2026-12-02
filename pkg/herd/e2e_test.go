@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"os"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -39,6 +40,14 @@ func TestOnARealVM(t *testing.T) {
 	vm, err := h.Up(ctx, "herd-e2e")
 	if err != nil {
 		t.Fatal(err)
+	}
+	assert.EqualText(t, vm.Host(), "herd-e2e.herd")
+	hosts, err := rex.Hosts(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Contains(hosts, "herd-e2e.herd") {
+		t.Errorf("Rex hosts %q lack herd-e2e.herd", hosts)
 	}
 	assert.Prints(t, vm, `
 		herd-e2e  running
@@ -213,7 +222,7 @@ func TestOrphanHost(t *testing.T) {
 	}
 	ctx := t.Context()
 	h := &herd.Herd{}
-	if err := rex.AddHost(ctx, "herd-orphan.boxd", "ssh://herd-orphan.boxd"); err != nil {
+	if err := rex.AddHost(ctx, "herd-orphan.herd", "ssh://herd-orphan.boxd"); err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() {
@@ -226,7 +235,7 @@ func TestOrphanHost(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(f.String(), "herd-orphan.boxd: Rex host without a VM; herd rm herd-orphan\n") {
+	if !strings.Contains(f.String(), "herd-orphan.herd: Rex host without a VM; herd rm herd-orphan\n") {
 		t.Fatalf("no orphan line in\n%s", f)
 	}
 

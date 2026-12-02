@@ -47,7 +47,7 @@ func TestTalkToAProgram(t *testing.T) {
 		t.Fatal(err)
 	}
 	assert.Prints(t, b, `
-		echo  done     fix item 4
+		echo [done]: fix item 4
 	`)
 
 	// The message holds what a shell would expand; it arrives as typed.
@@ -55,7 +55,7 @@ func TestTalkToAProgram(t *testing.T) {
 		t.Fatal(err)
 	}
 	assert.Prints(t, b, `
-		echo  done     it's "$HOME", `+"`id`"+`
+		echo [done]: it's "$HOME", `+"`id`"+`
 	`)
 
 	// Start returns mid-turn; Send waits for that turn before it types.
@@ -64,13 +64,13 @@ func TestTalkToAProgram(t *testing.T) {
 		t.Fatal(err)
 	}
 	assert.Prints(t, busy, `
-		busy  -
+		busy [-]
 	`)
 	if err := busy.Send(ctx, "next"); err != nil {
 		t.Fatal(err)
 	}
 	assert.Prints(t, busy, `
-		busy  done     next
+		busy [done]: next
 	`)
 
 	screen, err := b.Screen(ctx)
@@ -85,7 +85,7 @@ func TestTalkToAProgram(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	assert.EqualText(t, fmt.Sprint(bs), `[shell  - echo  done     it's "$HOME", `+"`id` busy  done     next]")
+	assert.EqualText(t, fmt.Sprint(bs), `[shell [-] echo [done]: it's "$HOME", `+"`id` busy [done]: next]")
 
 	ss, err := rex.Local().Sessions(ctx)
 	if err != nil {
@@ -119,7 +119,7 @@ func TestRunOfASilentProgramEndsWithCtx(t *testing.T) {
 		t.Errorf("Run = %v, want the deadline", err)
 	}
 	assert.Prints(t, b, `
-		sleep  -
+		sleep [-]
 	`)
 }
 

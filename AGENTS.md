@@ -32,7 +32,7 @@ assert.Prints(t, entry(t, h, name), `...`)
 // Yes: the VM prints itself.
 assert.Prints(t, vm, `
 	kovan-e2e  running
-	  shell  -
+	  shell [-]
 `)
 ```
 

@@ -26,7 +26,6 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"strings"
 	"sync"
 	"time"
 
@@ -310,5 +309,8 @@ func (b *Block) String() string {
 	if state == "" {
 		state = "-"
 	}
-	return strings.TrimRight(fmt.Sprintf("%s  %-7s  %s", b.label, state, b.status.Msg), " ")
+	if b.status.Msg == "" {
+		return fmt.Sprintf("%s [%s]", b.label, state)
+	}
+	return fmt.Sprintf("%s [%s]: %s", b.label, state, b.status.Msg)
 }

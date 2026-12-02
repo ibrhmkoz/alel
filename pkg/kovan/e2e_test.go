@@ -51,7 +51,7 @@ func TestOnARealVM(t *testing.T) {
 	}
 	assert.Prints(t, vm, `
 		kovan-e2e  running
-		  shell  -
+		  shell [-]
 	`)
 	out, err := vm.Exec(ctx, "cat ~/.kovan-e2e/rules.md && pwd")
 	if err != nil {
@@ -65,7 +65,7 @@ func TestOnARealVM(t *testing.T) {
 	}
 	assert.Prints(t, vm, `
 		kovan-e2e  running
-		  shell  -
+		  shell [-]
 	`)
 
 	// echo speaks Rex's Program Status Protocol as Claude Code and agy
@@ -83,15 +83,15 @@ func TestOnARealVM(t *testing.T) {
 	}
 	assert.Prints(t, vm, `
 		kovan-e2e  running
-		  shell  -
-		  echo  done     fix "item 4": it's $HOME, `+"`id`"+`, -x
+		  shell [-]
+		  echo [done]: fix "item 4": it's $HOME, `+"`id`"+`, -x
 	`)
 
 	if err := tab.Send(ctx, "and run make ci"); err != nil {
 		t.Fatal(err)
 	}
 	assert.Prints(t, tab, `
-		echo  done     and run make ci
+		echo [done]: and run make ci
 	`)
 	screen, err := tab.Screen(ctx)
 	if err != nil {
@@ -115,10 +115,10 @@ func TestOnARealVM(t *testing.T) {
 		t.Fatal(err)
 	}
 	assert.Prints(t, a, `
-		a  done     first
+		a [done]: first
 	`)
 	assert.Prints(t, b, `
-		b  done     second
+		b [done]: second
 	`)
 
 	short, cancel := context.WithTimeout(ctx, 5*time.Second)
@@ -128,7 +128,7 @@ func TestOnARealVM(t *testing.T) {
 		t.Errorf("Run of a silent program: %v, want the deadline", err)
 	}
 	assert.Prints(t, quiet, `
-		sleep  -
+		sleep [-]
 	`)
 
 	// List shows the tabs in Rex's order; Up reads them the same way,
@@ -152,7 +152,7 @@ func TestOnARealVM(t *testing.T) {
 		t.Fatal(err)
 	}
 	assert.Prints(t, claude, `
-		claude  done
+		claude [done]
 	`)
 	screen, err = claude.Screen(ctx)
 	if err != nil {

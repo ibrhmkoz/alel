@@ -37,17 +37,6 @@ npx skills add ibrhmkoz/alel
 
 Prebuilt binaries for macOS, Linux, and Windows are on [Releases](https://github.com/ibrhmkoz/alel/releases). Run `alel -version` to verify.
 
-### Coming from allele
-
-`alel` was named `allele` up to v0.4.18 ("alel" is the Turkish word). Moving over:
-
-- Install `alel` as above, then `brew uninstall allele` or `rm "$(go env GOPATH)/bin/allele"`.
-- Rename `//allele:ignore` to `//alel:ignore` in your code: `alel` no longer reads the old comment, so those lines get mutated again.
-  ```sh
-  git grep -l 'allele:ignore' -- '*.go' | xargs sed -i.bak 's#allele:ignore#alel:ignore#g'
-  ```
-- Old GitHub links redirect here, but Go needs the new module path: `go install github.com/ibrhmkoz/alel/cmd/alel@latest`.
-
 ## Usage
 
 | Command | What it does |

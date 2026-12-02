@@ -25,14 +25,15 @@ exit
 
 [`scripts/devbox-bootstrap.sh`](../scripts/devbox-bootstrap.sh) makes sure the apt basics (git, make, curl, build-essential) and gh are there, installs mise and the toolchain from `mise.lock`, clones the repo into `~/alel`, then runs `go mod download` and `make ci` so the snapshot carries the module and build caches. It is idempotent: a rerun on a ready VM takes about a second. On a 2 vCPU boxd VM the first run takes about 1.5 minutes.
 
-From the laptop, install the Rex server (it asks before each change; `--yes` skips the questions), then save the snapshot:
+From the laptop, install the Rex server (it asks before each change; `--yes` skips the questions), seal its `host-id` so every VM from the snapshot gets its own identity, then save the snapshot:
 
 ```sh
 rex server install ssh://alel-base.boxd
+ssh alel-base.boxd 'systemctl --user stop rex.service && rm -f ~/.local/state/rex/host-id'
 boxd snapshots save alel-base alel-base
 ```
 
-The snapshot keeps memory too, so every VM made from it boots with the Rex server already running. Once it is saved, the base VM can go: a plan without a payment method allows only 2 machines, and the snapshot is all feature VMs need.
+`rex.socket` stays enabled in the snapshot, so each VM auto-starts `rex.service` with a fresh `host-id` on first connect (otherwise the Rex app merges VMs from the same snapshot into one host). Once it is saved, the base VM can go: a plan without a payment method allows only 2 machines, and the snapshot is all feature VMs need.
 
 ```sh
 boxd machine rm -y alel-base

@@ -144,7 +144,7 @@ cmd_refresh() {
 	fi
 	create "$VM_BASE" --from-snapshot "$VM_BASE" --delete-after 1h
 	wait_ssh "$VM_BASE"
-	ssh "$VM_BASE.boxd" 'bash -lc "cd ~/alel && git pull -q --ff-only && scripts/devbox-bootstrap.sh && scripts/devbox-agents.sh"'
+	ssh "$VM_BASE.boxd" 'bash -lc "cd ~/alel && git pull -q --ff-only && scripts/devbox-bootstrap.sh && scripts/devbox-agents.sh && systemctl --user stop rex.service && rm -f ~/.local/state/rex/host-id"'
 	boxd snapshots save "$VM_BASE" "$VM_BASE"
 	boxd machine rm -y "$VM_BASE"
 }

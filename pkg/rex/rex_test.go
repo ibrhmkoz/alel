@@ -90,12 +90,30 @@ func TestTalkToAProgram(t *testing.T) {
 	}
 	assert.EqualText(t, fmt.Sprint(bs), `[shell [-] echo [done]: it's "$HOME", `+"`id` busy [done]: next]")
 
-	ss, err := rex.Local().Sessions(ctx)
+	ss, err := rex.Local().Sessions(ctx, rex.SessionFilter{})
 	if err != nil {
 		t.Fatal(err)
 	}
 	if !slices.ContainsFunc(ss, func(o *rex.Session) bool { return o.Label() == "rex-test" }) {
 		t.Errorf("rex-test not among %v", ss)
+	}
+
+	// A filter keeps only the sessions of its label: this one, and any a
+	// run that died halfway left behind.
+	ss, err = rex.Local().Sessions(ctx, rex.SessionFilter{Label: "rex-test"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(ss) == 0 || slices.ContainsFunc(ss, func(o *rex.Session) bool { return o.Label() != "rex-test" }) {
+		t.Errorf("Sessions labeled rex-test = %v", ss)
+	}
+
+	ss, err = rex.Local().Sessions(ctx, rex.SessionFilter{Label: "rex-test-nothing"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(ss) != 0 {
+		t.Errorf("Sessions labeled rex-test-nothing = %v, want none", ss)
 	}
 }
 

@@ -128,15 +128,14 @@ var errNoSession = errors.New("no Rex session")
 // host.
 func findSession(ctx context.Context, name string) (*rex.Session, error) {
 	host := rexHost(name)
-	ss, err := rex.Host(host).Sessions(ctx)
+	ss, err := rex.Host(host).Sessions(ctx, rex.SessionFilter{Label: name})
 	if err != nil {
 		return nil, fmt.Errorf("list sessions on %s: %w", host, err)
 	}
-	i := slices.IndexFunc(ss, func(s *rex.Session) bool { return s.Label() == name })
-	if i < 0 {
+	if len(ss) == 0 {
 		return nil, fmt.Errorf("%s on %s: %w", name, host, errNoSession)
 	}
-	return ss[i], nil
+	return ss[0], nil
 }
 
 // Info returns the VM and its tabs as they are now.

@@ -103,8 +103,14 @@ func (s *Server) argv(args ...string) []string {
 	return append([]string{"rex", "-S", s.host}, args...)
 }
 
-// Sessions returns the server's sessions.
-func (s *Server) Sessions(ctx context.Context) ([]*Session, error) {
+// SessionFilter picks sessions by what they were made with. Zero fields
+// match any session.
+type SessionFilter struct {
+	Label string // exact; labels need not be unique, so several may match
+}
+
+// Sessions returns the server's sessions that filter matches.
+func (s *Server) Sessions(ctx context.Context, filter SessionFilter) ([]*Session, error) {
 	var out struct {
 		Sessions []struct {
 			ID    string `json:"session_id"`
@@ -114,9 +120,12 @@ func (s *Server) Sessions(ctx context.Context) ([]*Session, error) {
 	if err := command.Decode(ctx, &out, s.argv("ls", "--json")...); err != nil {
 		return nil, err
 	}
-	ss := make([]*Session, len(out.Sessions))
-	for i, o := range out.Sessions {
-		ss[i] = &Session{server: s, id: o.ID, label: o.Label}
+	var ss []*Session
+	for _, o := range out.Sessions {
+		if filter.Label != "" && o.Label != filter.Label {
+			continue
+		}
+		ss = append(ss, &Session{server: s, id: o.ID, label: o.Label})
 	}
 	return ss, nil
 }

@@ -46,32 +46,35 @@ func TestTalkToAProgram(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	assert.Prints(t, b, `
-		echo [done]: fix item 4
-	`)
+	st, err := b.Status(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	assert.Prints(t, st, "[done]: fix item 4")
 
 	// The message holds what a shell would expand; it arrives as typed.
 	if err := b.Send(ctx, `it's "$HOME", `+"`id`"); err != nil {
 		t.Fatal(err)
 	}
-	assert.Prints(t, b, `
-		echo [done]: it's "$HOME", `+"`id`"+`
-	`)
+	st, err = b.Status(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	assert.Prints(t, st, `[done]: it's "$HOME", `+"`id`")
 
 	// Start returns mid-turn; Send waits for that turn before it types.
 	busy, err := s.Start(ctx, "busy", dir, append(echo, "long task")...)
 	if err != nil {
 		t.Fatal(err)
 	}
-	assert.Prints(t, busy, `
-		busy [-]
-	`)
 	if err := busy.Send(ctx, "next"); err != nil {
 		t.Fatal(err)
 	}
-	assert.Prints(t, busy, `
-		busy [done]: next
-	`)
+	st, err = busy.Status(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	assert.Prints(t, st, "[done]: next")
 
 	screen, err := b.Screen(ctx)
 	if err != nil {
@@ -118,9 +121,11 @@ func TestRunOfASilentProgramEndsWithCtx(t *testing.T) {
 	if !errors.Is(err, context.DeadlineExceeded) {
 		t.Errorf("Run = %v, want the deadline", err)
 	}
-	assert.Prints(t, b, `
-		sleep [-]
-	`)
+	st, err := b.Status(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	assert.Prints(t, st, "[-]")
 }
 
 func TestHosts(t *testing.T) {

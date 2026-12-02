@@ -29,8 +29,12 @@ When a test needs ceremony to check something (list everything, find one item, b
 // No: a helper that digs one VM out of the list and masks its name and TTL.
 assert.Prints(t, entry(t, h, name), `...`)
 
-// Yes: the VM prints itself.
-assert.Prints(t, vm, `
+// Yes: the VM's info prints itself.
+info, err := vm.Info(ctx)
+if err != nil {
+	t.Fatal(err)
+}
+assert.Prints(t, info, `
 	kovan-e2e  running
 	  shell [-]
 `)

@@ -157,8 +157,9 @@ func (s *Session) Start(ctx context.Context, label, dir string, argv ...string) 
 }
 
 // Blocks returns the session's blocks, each with what its program last
-// reported.
-func (s *Session) Blocks(ctx context.Context) ([]*Block, error) {
+// reported. It returns plain BlockInfo, not Blocks: only Start and Run
+// hand out a Block to talk to.
+func (s *Session) Blocks(ctx context.Context) ([]BlockInfo, error) {
 	var out struct {
 		Blocks []struct {
 			ID    string `json:"block_id"`
@@ -168,36 +169,41 @@ func (s *Session) Blocks(ctx context.Context) ([]*Block, error) {
 	if err := command.Decode(ctx, &out, s.server.argv("block", "ls", "-s", s.id, "--short=false", "--json")...); err != nil {
 		return nil, err
 	}
-	bs := make([]*Block, len(out.Blocks))
+	infos := make([]BlockInfo, len(out.Blocks))
 	var wg sync.WaitGroup
 	for i, o := range out.Blocks {
+		infos[i].Label = o.Label
 		b := &Block{session: s, id: o.ID, label: o.Label}
-		bs[i] = b
 		// Each status is a round trip to the server, over ssh for a host.
 		// A block that closed since the listing has no status; it shows
 		// as unknown rather than failing the whole list.
 		wg.Go(func() {
-			if st, err := b.readStatus(ctx); err == nil {
-				b.status = st
+			if st, err := b.Status(ctx); err == nil {
+				infos[i].Status = st
 			}
 		})
 	}
 	wg.Wait()
-	return bs, nil
+	return infos, nil
 }
+
+// BlockInfo is a block's label and what its program last reported.
+type BlockInfo struct {
+	Label  string
+	Status Status
+}
+
+// String prints the label and status, as in "claude [done]: fix item 4".
+func (i BlockInfo) String() string { return i.Label + " " + i.Status.String() }
 
 // Block is a terminal in a session and the program in it. Every rex
 // call on a block names its session too: without one, rex looks in the
 // session of the terminal it runs in ($REX_BLOCK), not the block's.
 //
-// String may run while a Send does, as when one goroutine prints a VM
-// whose agent another goroutine talks to; two Sends to one block may not.
+// Status may run while a Send does; two Sends to one block may not.
 type Block struct {
 	session   *Session
 	id, label string
-
-	mu     sync.Mutex
-	status Status // as of the last call that read it
 	// firstTurn is true from Start until a report shows the program's
 	// first turn ended. Until then an empty status means "not started
 	// yet", not "idle", so Send must not type into it.
@@ -212,7 +218,21 @@ type Status struct {
 	UpdatedAt time.Time `json:"updated_at"`
 }
 
-func (b *Block) readStatus(ctx context.Context) (Status, error) {
+// String prints the state, "-" if the program sent no report, and the
+// message if there is one: "[-]", "[done]", "[done]: fix item 4".
+func (st Status) String() string {
+	state := st.State
+	if state == "" {
+		state = "-"
+	}
+	if st.Msg == "" {
+		return "[" + state + "]"
+	}
+	return "[" + state + "]: " + st.Msg
+}
+
+// Status returns the program's last report, read now.
+func (b *Block) Status(ctx context.Context) (Status, error) {
 	var out struct {
 		Records []Status `json:"records"`
 	}
@@ -237,7 +257,7 @@ func (b *Block) poll(ctx context.Context, ok func(Status) bool) (Status, error) 
 	tick := time.NewTicker(time.Second)
 	defer tick.Stop()
 	for {
-		st, err := b.readStatus(ctx)
+		st, err := b.Status(ctx)
 		// A deadline that ends rex mid-call kills it; the caller asked for
 		// the deadline, not "signal: killed".
 		if ctx.Err() != nil {
@@ -246,9 +266,6 @@ func (b *Block) poll(ctx context.Context, ok func(Status) bool) (Status, error) 
 		if err != nil {
 			return Status{}, fmt.Errorf("%s: %w", b.label, err)
 		}
-		b.mu.Lock()
-		b.status = st
-		b.mu.Unlock()
 		if ok(st) {
 			return st, nil
 		}
@@ -298,19 +315,4 @@ func (b *Block) Screen(ctx context.Context) (string, error) {
 		return "", fmt.Errorf("%s: %w", b.label, err)
 	}
 	return string(out), nil
-}
-
-// String is the block's label and status as of the last call that read
-// it.
-func (b *Block) String() string {
-	b.mu.Lock()
-	defer b.mu.Unlock()
-	state := b.status.State
-	if state == "" {
-		state = "-"
-	}
-	if b.status.Msg == "" {
-		return fmt.Sprintf("%s [%s]", b.label, state)
-	}
-	return fmt.Sprintf("%s [%s]: %s", b.label, state, b.status.Msg)
 }

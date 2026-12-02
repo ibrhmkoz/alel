@@ -104,7 +104,11 @@ func command(ctx context.Context, args []string, f *kovan.Kovan, stdout io.Write
 		if err != nil {
 			return err
 		}
-		_, _ = fmt.Fprint(stdout, vm)
+		info, err := vm.Info(ctx)
+		if err != nil {
+			return err
+		}
+		_, _ = fmt.Fprint(stdout, info)
 	case cmd == "run" && (len(args) == 2 || len(args) == 3):
 		agent, ok := agents[args[1]]
 		if !ok {
@@ -121,9 +125,13 @@ func command(ctx context.Context, args []string, f *kovan.Kovan, stdout io.Write
 		if _, err := vm.Start(ctx, args[1], agent(task)...); err != nil {
 			return err
 		}
+		info, err := vm.Info(ctx)
+		if err != nil {
+			return err
+		}
 		// The Rex app shows another host's sessions only once you switch
 		// to it; nothing outside the app can switch it yet.
-		_, _ = fmt.Fprintf(stdout, "%swatch it: Rex app, Switch Host, %s\n", vm, vm.Host())
+		_, _ = fmt.Fprintf(stdout, "%swatch it: Rex app, Switch Host, %s\n", info, vm.Host())
 	case cmd == "ls" && len(args) == 0:
 		fl, err := f.List(ctx)
 		if err != nil {

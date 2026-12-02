@@ -76,7 +76,7 @@ func (h *Kovan) Up(ctx context.Context, name string) (*VM, error) {
 	if err != nil {
 		return nil, fmt.Errorf("ensure %s: %w", name, err)
 	}
-	vm := &VM{name: name, status: "running", machine: m, dir: h.Dir}
+	vm := &VM{machine: m, dir: h.Dir}
 	// Files go over on every Up, not just the first: the laptop's copy
 	// may have changed since.
 	for _, f := range h.Files {
@@ -96,14 +96,16 @@ func (h *Kovan) Up(ctx context.Context, name string) (*VM, error) {
 			return nil, fmt.Errorf("add Rex host %s: %w", vm.Host(), err)
 		}
 	}
-	if err := vm.findSession(ctx); errors.Is(err, errNoSession) {
-		if vm.session, err = rex.Host(vm.Host()).NewSession(ctx, name, h.Dir); err != nil {
+	vm.session, err = findSession(ctx, name)
+	if errors.Is(err, errNoSession) {
+		vm.session, err = rex.Host(vm.Host()).NewSession(ctx, name, h.Dir)
+		if err != nil {
 			return nil, fmt.Errorf("new session on %s: %w", vm.Host(), err)
 		}
 	} else if err != nil {
 		return nil, err
 	}
-	return vm, vm.loadTabs(ctx)
+	return vm, nil
 }
 
 // syncRepo brings a VM made from an older snapshot up to date, so the
@@ -115,78 +117,46 @@ func (h *Kovan) Up(ctx context.Context, name string) (*VM, error) {
 const syncRepo = `git fetch -q origin && if b=$(git symbolic-ref --short refs/remotes/origin/HEAD 2>/dev/null); then b=${b#origin/}; ` +
 	`if [ "$(git branch --show-current)" = "$b" ] && [ -z "$(git status --porcelain)" ]; then git merge -q --ff-only "origin/$b" || true; fi; fi`
 
-// VM is a boxd machine and the tabs of its Rex session, each with the
-// state its program last reported. Up returns a VM that can Exec, Write,
-// Run and Start; one from List only prints itself.
+// VM is a running boxd machine with a Rex session in its repo, as Up
+// returns it: it can Exec, Write, Run and Start. Info reads what it shows
+// now; List gives the same view of every VM without a VM to drive.
 type VM struct {
-	name, status string
-	machine      *boxd.Machine // nil in a VM from List
-	dir          string        // the repo; empty in a VM from List
-	session      *rex.Session
-	note         string // why tabs are unknown
-
-	mu   sync.Mutex   // guards tabs: Start and Run may run at once
-	tabs []*rex.Block // as of the last Up, Start, Run or List
+	machine *boxd.Machine
+	dir     string // the repo
+	session *rex.Session
 }
 
 // Host is the VM's Rex host label, NAME.kovan.
-func (v *VM) Host() string { return rexHost(v.name) }
+func (v *VM) Host() string { return rexHost(v.machine.Name()) }
 
-var (
-	errNoSession = errors.New("no Rex session")
-	errListed    = errors.New("a VM from List only prints itself; kovan up it for one that runs")
-)
+var errNoSession = errors.New("no Rex session")
 
-// findSession finds the VM's session, named as the VM.
-func (v *VM) findSession(ctx context.Context) error {
-	ss, err := rex.Host(v.Host()).Sessions(ctx)
+// findSession finds the session of VM name, named as the VM, on its Rex
+// host.
+func findSession(ctx context.Context, name string) (*rex.Session, error) {
+	host := rexHost(name)
+	ss, err := rex.Host(host).Sessions(ctx)
 	if err != nil {
-		return fmt.Errorf("list sessions on %s: %w", v.Host(), err)
+		return nil, fmt.Errorf("list sessions on %s: %w", host, err)
 	}
-	i := slices.IndexFunc(ss, func(s *rex.Session) bool { return s.Label() == v.name })
+	i := slices.IndexFunc(ss, func(s *rex.Session) bool { return s.Label() == name })
 	if i < 0 {
-		return fmt.Errorf("%s on %s: %w", v.name, v.Host(), errNoSession)
+		return nil, fmt.Errorf("%s on %s: %w", name, host, errNoSession)
 	}
-	v.session = ss[i]
-	return nil
+	return ss[i], nil
 }
 
-func (v *VM) loadTabs(ctx context.Context) error {
-	if v.session == nil {
-		if err := v.findSession(ctx); err != nil {
-			return err
-		}
-	}
+// Info returns the VM and its tabs as they are now.
+func (v *VM) Info(ctx context.Context) (VMInfo, error) {
 	tabs, err := v.session.Blocks(ctx)
 	if err != nil {
-		return fmt.Errorf("list tabs on %s: %w", v.Host(), err)
+		return VMInfo{}, fmt.Errorf("list tabs on %s: %w", v.Host(), err)
 	}
-	v.mu.Lock()
-	v.tabs = tabs
-	v.mu.Unlock()
-	return nil
-}
-
-// String prints the VM and its tabs as kovan ls does.
-func (v *VM) String() string {
-	var b strings.Builder
-	fmt.Fprintf(&b, "%s  %s\n", v.name, v.status)
-	if v.note != "" {
-		fmt.Fprintf(&b, "  %s\n", v.note)
-	}
-	v.mu.Lock()
-	defer v.mu.Unlock()
-	for _, t := range v.tabs {
-		fmt.Fprintf(&b, "  %s\n", t)
-	}
-	return b.String()
+	return VMInfo{Name: v.machine.Name(), Status: "running", Tabs: tabs}, nil
 }
 
 // Exec runs script in the repo, in a login shell, and returns its stdout.
 func (v *VM) Exec(ctx context.Context, script string) (string, error) {
-	if v.machine == nil {
-		return "", errListed
-	}
 	out, err := v.machine.Exec(ctx, v.dir, script)
 	if err != nil {
 		return out, fmt.Errorf("on %s: %w", v.machine.Host(), err)
@@ -196,9 +166,6 @@ func (v *VM) Exec(ctx context.Context, script string) (string, error) {
 
 // Write puts content in file, a path relative to the home directory.
 func (v *VM) Write(ctx context.Context, path, content string) error {
-	if v.machine == nil {
-		return errListed
-	}
 	if err := v.machine.Write(ctx, path, content); err != nil {
 		return fmt.Errorf("copy %s to %s: %w", path, v.machine.Host(), err)
 	}
@@ -208,15 +175,7 @@ func (v *VM) Write(ctx context.Context, path, content string) error {
 // Run starts argv in a new tab and waits for its first turn to end. If
 // the wait fails, it still returns the tab: the program runs on.
 func (v *VM) Run(ctx context.Context, label string, argv ...string) (*rex.Block, error) {
-	if v.machine == nil || v.session == nil {
-		return nil, errListed
-	}
 	b, err := v.session.Run(ctx, label, v.dir, loginShell(argv)...)
-	if b != nil {
-		v.mu.Lock()
-		v.tabs = append(v.tabs, b)
-		v.mu.Unlock()
-	}
 	if err != nil {
 		return b, fmt.Errorf("run %s on %s: %w", label, v.Host(), err)
 	}
@@ -226,16 +185,10 @@ func (v *VM) Run(ctx context.Context, label string, argv ...string) (*rex.Block,
 // Start runs argv, such as Claude(task), in a new tab in the repo and
 // returns the tab without waiting for the program.
 func (v *VM) Start(ctx context.Context, label string, argv ...string) (*rex.Block, error) {
-	if v.machine == nil || v.session == nil {
-		return nil, errListed
-	}
 	b, err := v.session.Start(ctx, label, v.dir, loginShell(argv)...)
 	if err != nil {
 		return nil, fmt.Errorf("start %s on %s: %w", label, v.Host(), err)
 	}
-	v.mu.Lock()
-	v.tabs = append(v.tabs, b)
-	v.mu.Unlock()
 	return b, nil
 }
 
@@ -268,10 +221,30 @@ func (h *Kovan) Remove(ctx context.Context, name string) error {
 	return nil
 }
 
+// VMInfo is a VM as List or Info saw it: its boxd status, its tabs, and
+// a Note when its tabs are unknown.
+type VMInfo struct {
+	Name, Status, Note string
+	Tabs               []rex.BlockInfo
+}
+
+// String prints the VM and its tabs as kovan ls does.
+func (i VMInfo) String() string {
+	var b strings.Builder
+	fmt.Fprintf(&b, "%s  %s\n", i.Name, i.Status)
+	if i.Note != "" {
+		fmt.Fprintf(&b, "  %s\n", i.Note)
+	}
+	for _, t := range i.Tabs {
+		fmt.Fprintf(&b, "  %s\n", t)
+	}
+	return b.String()
+}
+
 // Fleet is every VM List found, and the Rex hosts (NAME.kovan) whose VMs
 // are gone.
 type Fleet struct {
-	VMs     []*VM
+	VMs     []VMInfo
 	Orphans []string
 }
 
@@ -279,8 +252,7 @@ type Fleet struct {
 // A VM that can't be reached is reported, not an error: the others are
 // still worth seeing. Only running VMs with a Rex host are asked about
 // their tabs: ssh would wake a stopped one, and a VM kovan didn't make
-// has no session to ask about. The VMs only print themselves: List
-// can't know each one's repo.
+// has no session to ask about.
 func (h *Kovan) List(ctx context.Context) (Fleet, error) {
 	ms, err := boxd.List(ctx)
 	if err != nil {
@@ -290,21 +262,27 @@ func (h *Kovan) List(ctx context.Context) (Fleet, error) {
 	if err != nil {
 		return Fleet{}, fmt.Errorf("list Rex hosts: %w", err)
 	}
-	f := Fleet{VMs: make([]*VM, len(ms))}
+	f := Fleet{VMs: make([]VMInfo, len(ms))}
 	var wg sync.WaitGroup
 	for i, m := range ms {
-		vm := &VM{name: m.Name, status: m.Status}
-		f.VMs[i] = vm
+		vm := &f.VMs[i]
+		*vm = VMInfo{Name: m.Name, Status: m.Status}
 		switch {
 		case m.Status != "running":
-		case !slices.Contains(hosts, vm.Host()):
-			vm.note = "no Rex host; kovan up " + m.Name
+		case !slices.Contains(hosts, rexHost(m.Name)):
+			vm.Note = "no Rex host; kovan up " + m.Name
 		default:
 			// Each VM is a few ssh round trips away; asking them one by one
 			// made ls take seconds per VM.
 			wg.Go(func() {
-				if err := vm.loadTabs(ctx); err != nil {
-					vm.note = fmt.Sprintf("unreachable: %v", err)
+				s, err := findSession(ctx, m.Name)
+				if err == nil {
+					if vm.Tabs, err = s.Blocks(ctx); err != nil {
+						err = fmt.Errorf("list tabs on %s: %w", rexHost(m.Name), err)
+					}
+				}
+				if err != nil {
+					vm.Note = fmt.Sprintf("unreachable: %v", err)
 				}
 			})
 		}

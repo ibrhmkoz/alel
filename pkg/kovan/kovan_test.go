@@ -7,6 +7,7 @@ import (
 
 	"github.com/ibrhmkoz/alel/pkg/assert"
 	"github.com/ibrhmkoz/alel/pkg/kovan"
+	"github.com/ibrhmkoz/alel/pkg/rex"
 )
 
 func TestBadNamesAreRefusedBeforeAnythingRuns(t *testing.T) {
@@ -41,6 +42,36 @@ func TestAgentCommandLines(t *testing.T) {
 	assert.EqualText(t, fmt.Sprintf("%q", kovan.Claude("")), `["claude" "--permission-mode" "bypassPermissions"]`)
 	assert.EqualText(t, fmt.Sprintf("%q", kovan.Agy("review PR 18")), `["agy" "--dangerously-skip-permissions" "-i" "review PR 18"]`)
 	assert.EqualText(t, fmt.Sprintf("%q", kovan.Agy("")), `["agy" "--dangerously-skip-permissions"]`)
+}
+
+func TestVMInfoPrintsNameStatusNoteAndTabs(t *testing.T) {
+	assert.Prints(t, kovan.VMInfo{Name: "feat-a", Status: "stopped"}, `
+		feat-a  stopped
+	`)
+	assert.Prints(t, kovan.VMInfo{Name: "feat-a", Status: "running", Note: "no Rex host; kovan up feat-a"}, `
+		feat-a  running
+		  no Rex host; kovan up feat-a
+	`)
+	assert.Prints(t, kovan.VMInfo{Name: "feat-a", Status: "running", Tabs: []rex.BlockInfo{
+		{Label: "shell"},
+		{Label: "claude", Status: rex.Status{State: "done", Msg: "fix item 4"}},
+	}}, `
+		feat-a  running
+		  shell [-]
+		  claude [done]: fix item 4
+	`)
+}
+
+func TestFleetPrintsVMsThenOrphans(t *testing.T) {
+	assert.Prints(t, kovan.Fleet{
+		VMs:     []kovan.VMInfo{{Name: "feat-a", Status: "running", Tabs: []rex.BlockInfo{{Label: "shell"}}}, {Name: "feat-b", Status: "stopped"}},
+		Orphans: []string{"feat-c.kovan"},
+	}, `
+		feat-a  running
+		  shell [-]
+		feat-b  stopped
+		feat-c.kovan: Rex host without a VM; kovan rm feat-c
+	`)
 }
 
 func TestEmptyFleet(t *testing.T) {

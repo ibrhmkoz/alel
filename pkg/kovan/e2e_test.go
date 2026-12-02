@@ -49,7 +49,11 @@ func TestOnARealVM(t *testing.T) {
 	if !slices.Contains(hosts, "kovan-e2e.kovan") {
 		t.Errorf("Rex hosts %q lack kovan-e2e.kovan", hosts)
 	}
-	assert.Prints(t, vm, `
+	info, err := vm.Info(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	assert.Prints(t, info, `
 		kovan-e2e  running
 		  shell [-]
 	`)
@@ -63,7 +67,11 @@ func TestOnARealVM(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	assert.Prints(t, vm, `
+	info, err = vm.Info(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	assert.Prints(t, info, `
 		kovan-e2e  running
 		  shell [-]
 	`)
@@ -81,7 +89,11 @@ func TestOnARealVM(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	assert.Prints(t, vm, `
+	info, err = vm.Info(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	assert.Prints(t, info, `
 		kovan-e2e  running
 		  shell [-]
 		  echo [done]: fix "item 4": it's $HOME, `+"`id`"+`, -x
@@ -90,9 +102,11 @@ func TestOnARealVM(t *testing.T) {
 	if err := tab.Send(ctx, "and run make ci"); err != nil {
 		t.Fatal(err)
 	}
-	assert.Prints(t, tab, `
-		echo [done]: and run make ci
-	`)
+	st, err := tab.Status(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	assert.Prints(t, st, "[done]: and run make ci")
 	screen, err := tab.Screen(ctx)
 	if err != nil {
 		t.Fatal(err)
@@ -114,12 +128,16 @@ func TestOnARealVM(t *testing.T) {
 	if err := g.Wait(); err != nil {
 		t.Fatal(err)
 	}
-	assert.Prints(t, a, `
-		a [done]: first
-	`)
-	assert.Prints(t, b, `
-		b [done]: second
-	`)
+	st, err = a.Status(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	assert.Prints(t, st, "[done]: first")
+	st, err = b.Status(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	assert.Prints(t, st, "[done]: second")
 
 	short, cancel := context.WithTimeout(ctx, 5*time.Second)
 	quiet, err := vm.Run(short, "sleep", "sleep", "600")
@@ -127,13 +145,14 @@ func TestOnARealVM(t *testing.T) {
 	if !errors.Is(err, context.DeadlineExceeded) {
 		t.Errorf("Run of a silent program: %v, want the deadline", err)
 	}
-	assert.Prints(t, quiet, `
-		sleep [-]
-	`)
+	st, err = quiet.Status(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	assert.Prints(t, st, "[-]")
 
-	// List shows the tabs in Rex's order; Up reads them the same way,
-	// while the two Runs above added theirs in whichever order they won.
-	vm, err = h.Up(ctx, "kovan-e2e")
+	// List and Info read the same tabs, in Rex's order.
+	info, err = vm.Info(ctx)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -141,8 +160,8 @@ func TestOnARealVM(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(f.String(), vm.String()) {
-		t.Errorf("List lacks\n%s\nin\n%s", vm, f)
+	if !strings.Contains(f.String(), info.String()) {
+		t.Errorf("List lacks\n%s\nin\n%s", info, f)
 	}
 
 	// Claude reports done with no message, so its answers are read off
@@ -151,9 +170,11 @@ func TestOnARealVM(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	assert.Prints(t, claude, `
-		claude [done]
-	`)
+	st, err = claude.Status(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	assert.Prints(t, st, "[done]")
 	screen, err = claude.Screen(ctx)
 	if err != nil {
 		t.Fatal(err)

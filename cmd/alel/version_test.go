@@ -5,7 +5,7 @@ import (
 	"runtime/debug"
 	"testing"
 
-	"github.com/ibrhmkoz/allele/pkg/assert"
+	"github.com/ibrhmkoz/alel/pkg/assert"
 )
 
 func TestVersionOf(t *testing.T) {

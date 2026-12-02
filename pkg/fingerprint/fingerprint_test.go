@@ -10,8 +10,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/ibrhmkoz/allele/pkg/assert"
-	"github.com/ibrhmkoz/allele/pkg/fingerprint"
+	"github.com/ibrhmkoz/alel/pkg/assert"
+	"github.com/ibrhmkoz/alel/pkg/fingerprint"
 )
 
 var module = map[string]string{

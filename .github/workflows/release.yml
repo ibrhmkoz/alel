@@ -21,7 +21,7 @@ jobs:
       - uses: ./.github/actions/toolchain
         with:
           tools: go golangci-lint
-      # allele mutates the lines this push changed.
+      # alel mutates the lines this push changed.
       - run: make ci BASE=${{ github.event.before }}
 
   release:
@@ -44,7 +44,7 @@ jobs:
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git tag -a "$TAG" -m "allele $TAG"
+          git tag -a "$TAG" -m "alel $TAG"
           git push origin "$TAG"
       - if: steps.next.outputs.tag != ''
         run: goreleaser release --clean

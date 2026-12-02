@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/ibrhmkoz/allele/pkg/assert"
+	"github.com/ibrhmkoz/alel/pkg/assert"
 )
 
 func gitIn(t *testing.T, dir string, args ...string) {

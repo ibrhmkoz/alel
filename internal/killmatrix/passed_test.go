@@ -5,7 +5,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/ibrhmkoz/allele/pkg/assert"
+	"github.com/ibrhmkoz/alel/pkg/assert"
 )
 
 // Each verdict, stored and replayed as a cache hit replays it, keeps its

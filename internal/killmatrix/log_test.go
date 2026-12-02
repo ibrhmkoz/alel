@@ -5,7 +5,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/ibrhmkoz/allele/internal/killmatrix"
+	"github.com/ibrhmkoz/alel/internal/killmatrix"
 )
 
 // overlapWriter notes whether a write ever began before the last one ended;

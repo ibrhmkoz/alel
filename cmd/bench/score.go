@@ -8,8 +8,8 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/ibrhmkoz/allele/internal/killmatrix"
-	"github.com/ibrhmkoz/allele/pkg/adequacy"
+	"github.com/ibrhmkoz/alel/internal/killmatrix"
+	"github.com/ibrhmkoz/alel/pkg/adequacy"
 )
 
 // The metric's frozen constants. T0 is the naive exhaustive runner's time

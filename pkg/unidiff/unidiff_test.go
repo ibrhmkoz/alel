@@ -7,8 +7,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/ibrhmkoz/allele/pkg/assert"
-	"github.com/ibrhmkoz/allele/pkg/unidiff"
+	"github.com/ibrhmkoz/alel/pkg/assert"
+	"github.com/ibrhmkoz/alel/pkg/unidiff"
 )
 
 func TestParse(t *testing.T) {

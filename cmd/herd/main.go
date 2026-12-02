@@ -23,14 +23,14 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/ibrhmkoz/allele/pkg/herd"
+	"github.com/ibrhmkoz/alel/pkg/herd"
 )
 
 func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
 	defer stop()
-	repo, _ := exec.Command("git", "rev-parse", "--show-toplevel").Output() //allele:ignore outside a repo, flags name the snapshot and dir
-	home, _ := os.UserHomeDir()                                             //allele:ignore no home only means no files to copy
+	repo, _ := exec.Command("git", "rev-parse", "--show-toplevel").Output() //alel:ignore outside a repo, flags name the snapshot and dir
+	home, _ := os.UserHomeDir()                                             //alel:ignore no home only means no files to copy
 	h := defaults(strings.TrimSpace(string(repo)), home, os.ReadFile)
 	os.Exit(run(ctx, os.Args[1:], h, os.Stdout, os.Stderr))
 }

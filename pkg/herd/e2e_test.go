@@ -10,9 +10,9 @@ import (
 
 	"golang.org/x/sync/errgroup"
 
-	"github.com/ibrhmkoz/allele/pkg/assert"
-	"github.com/ibrhmkoz/allele/pkg/herd"
-	"github.com/ibrhmkoz/allele/pkg/rex"
+	"github.com/ibrhmkoz/alel/pkg/assert"
+	"github.com/ibrhmkoz/alel/pkg/herd"
+	"github.com/ibrhmkoz/alel/pkg/rex"
 )
 
 // It makes VM herd-e2e (a minute, a machine slot, a cent, a short
@@ -23,7 +23,7 @@ func TestOnARealVM(t *testing.T) {
 	}
 	ctx := t.Context()
 	h := &herd.Herd{
-		Snapshot: "allele-base", TTL: "1h", Dir: "/home/boxd/allele",
+		Snapshot: "alel-base", TTL: "1h", Dir: "/home/boxd/alel",
 		Files: []herd.File{{Path: ".herd-e2e/rules.md", Content: "be brief\n"}},
 	}
 	// A run that died halfway leaves herd-e2e behind; start clean.
@@ -48,7 +48,7 @@ func TestOnARealVM(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	assert.EqualText(t, out, "be brief\n/home/boxd/allele\n")
+	assert.EqualText(t, out, "be brief\n/home/boxd/alel\n")
 
 	vm, err = h.Up(ctx, "herd-e2e")
 	if err != nil {

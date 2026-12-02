@@ -1,18 +1,18 @@
 #!/usr/bin/env bash
-# Prepares an Ubuntu 24.04 VM (a boxd base VM) for allele work: apt
+# Prepares an Ubuntu 24.04 VM (a boxd base VM) for alel work: apt
 # basics and gh, mise and the pinned toolchain, warm Go caches. Safe to
 # rerun. It never reads or writes secrets: GH_TOKEN comes from the VM's
 # environment at use time, so a snapshot taken after this holds none.
 #
-#   curl -fsSL https://raw.githubusercontent.com/ibrhmkoz/allele/main/scripts/devbox-bootstrap.sh | bash
+#   curl -fsSL https://raw.githubusercontent.com/ibrhmkoz/alel/main/scripts/devbox-bootstrap.sh | bash
 #
 # Run from a checkout, it warms that checkout; piped, it clones into
-# $ALLELE_DIR (default ~/allele).
+# $ALEL_DIR (default ~/alel).
 set -euo pipefail
 
 # Keep equal to the version in .github/actions/toolchain/action.yml.
 MISE_VERSION=2026.11.15
-REPO_URL=https://github.com/ibrhmkoz/allele.git
+REPO_URL=https://github.com/ibrhmkoz/alel.git
 
 log() { printf '\n==> %s\n' "$*"; }
 as_root() { if [ "$(id -u)" -eq 0 ]; then "$@"; else sudo "$@"; fi; }
@@ -63,12 +63,12 @@ if ! grep -qxF "$shims" "$HOME/.bashrc"; then
 fi
 grep -qxF "$activate" "$HOME/.bashrc" || echo "$activate" >>"$HOME/.bashrc"
 
-log "allele checkout"
+log "alel checkout"
 src=${BASH_SOURCE[0]:-}
 if [ -n "$src" ] && [ -f "$src" ]; then
 	repo=$(cd "$(dirname "$src")/.." && pwd)
 else
-	repo=${ALLELE_DIR:-$HOME/allele}
+	repo=${ALEL_DIR:-$HOME/alel}
 	[ -d "$repo/.git" ] || git clone -q "$REPO_URL" "$repo"
 fi
 cd "$repo"

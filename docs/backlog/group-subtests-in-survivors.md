@@ -4,7 +4,7 @@ status: open
 labels: [report]
 ---
 
-- **Files:** `cmd/allele/report.go`, `cmd/allele/report_test.go`
+- **Files:** `cmd/alel/report.go`, `cmd/alel/report_test.go`
 - **Problem:** A survivor names up to 3 passing tests (#17). With table tests, all 3 slots go to subtests of one table, so the reader learns only that one table reached the line. From #27:
   ```
   survived  cmd/herd/main.go:126  ROR  (10 tests pass with it: TestCommands/up_feat-a, TestCommands/run_feat-a_claude_fix_item_4, TestCommands/run_feat-a_agy, +7 more)

@@ -67,7 +67,7 @@ func addHunk(dst map[int]bool, line string) {
 	if m[2] != "" {
 		n, _ = strconv.Atoi(m[2])
 	}
-	if n == 0 { //allele:ignore regex (\d+) guarantees n >= 0
+	if n == 0 { //alel:ignore regex (\d+) guarantees n >= 0
 		dst[start], dst[start+1] = true, true
 		return
 	}

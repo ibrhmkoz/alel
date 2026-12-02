@@ -10,8 +10,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/ibrhmkoz/allele/pkg/assert"
-	"github.com/ibrhmkoz/allele/pkg/rex"
+	"github.com/ibrhmkoz/alel/pkg/assert"
+	"github.com/ibrhmkoz/alel/pkg/rex"
 )
 
 // These tests open sessions in this machine's Rex, which its app shows

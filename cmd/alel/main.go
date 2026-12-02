@@ -1,16 +1,16 @@
-// Command allele runs mutation testing on Go packages and lists the
+// Command alel runs mutation testing on Go packages and lists the
 // mutants no test kills, each as the line before and after:
 //
-//	allele ./...               every package, one mutant per line
-//	allele -diff main ./...    only lines changed since main
-//	allele -json ./...         one JSON object per mutant, for tools
-//	allele -github ./...       GitHub Actions warnings on the mutants' lines
+//	alel ./...               every package, one mutant per line
+//	alel -diff main ./...    only lines changed since main
+//	alel -json ./...         one JSON object per mutant, for tools
+//	alel -github ./...       GitHub Actions warnings on the mutants' lines
 //
 // It builds each package once with its mutants embedded (schemata), runs
 // only the tests that reach a mutant's function, and stops at a mutant's
 // first kill. Equivalent mutants it can recognize never run, nor, without
 // -arid, mutants in code no one writes a test for: logging, metrics,
-// capacity hints, and lines marked //allele:ignore.
+// capacity hints, and lines marked //alel:ignore.
 package main
 
 import (
@@ -29,20 +29,20 @@ import (
 	"strings"
 	"time"
 
-	"github.com/ibrhmkoz/allele/internal/killmatrix"
-	"github.com/ibrhmkoz/allele/internal/mutant"
-	"github.com/ibrhmkoz/allele/pkg/unidiff"
+	"github.com/ibrhmkoz/alel/internal/killmatrix"
+	"github.com/ibrhmkoz/alel/internal/mutant"
+	"github.com/ibrhmkoz/alel/pkg/unidiff"
 )
 
 func main() {
 	var o options
-	flag.BoolVar(&o.all, "all", false, "run every mutant on a line, not the one default mode picks") //allele:ignore flag wiring; the help text is not tested
-	flag.BoolVar(&o.arid, "arid", false, "also run mutants in logging, metrics, capacity hints and lines marked allele:ignore")
+	flag.BoolVar(&o.all, "all", false, "run every mutant on a line, not the one default mode picks")                          //alel:ignore flag wiring; the help text is not tested
+	flag.BoolVar(&o.arid, "arid", false, "also run mutants in logging, metrics, capacity hints and lines marked alel:ignore") //alel:ignore flag wiring
 	base := flag.String("diff", "", "only mutate lines changed since this git revision, working tree included")
 	jobs := flag.Int("j", runtime.NumCPU(), "mutants to run at once")
 	strict := flag.Bool("strict", false, "exit 1 when a mutant survives or is not covered (timeouts pass)")
 	// CLI flag wiring in main() is not exercised by package unit tests.
-	flag.BoolVar(&o.noCache, "no-cache", false, "ignore and do not update the verdict cache") //allele:ignore
+	flag.BoolVar(&o.noCache, "no-cache", false, "ignore and do not update the verdict cache") //alel:ignore
 	verbose := flag.Bool("v", false, "log progress to stderr and print each file's killed/total mutants")
 	asJSON := flag.Bool("json", false, "print one JSON object per mutant, every verdict included, instead of the report")
 	asGitHub := flag.Bool("github", false, "also print a GitHub Actions warning for each mutant the report lists")
@@ -50,45 +50,45 @@ func main() {
 	force := flag.Bool("force", false, "with -apply, accept a file with uncommitted changes")
 	explainAt := flag.String("explain", "", "list the tests that reach file:line and how each fares against every mutant on it")
 	showVersion := flag.Bool("version", false, "print the version and exit")
-	flag.Usage = func() { usage(flag.CommandLine.Output(), flag.CommandLine) } //allele:ignore flag wiring; usage is tested
+	flag.Usage = func() { usage(flag.CommandLine.Output(), flag.CommandLine) } //alel:ignore flag wiring; usage is tested
 	flag.Parse()
-	if *showVersion { //allele:ignore flag wiring; versionOf is tested
+	if *showVersion { //alel:ignore flag wiring; versionOf is tested
 		info, ok := debug.ReadBuildInfo()
-		fmt.Println(versionOf(version, info, ok)) //allele:ignore flag wiring
-		return                                    //allele:ignore flag wiring
+		fmt.Println(versionOf(version, info, ok)) //alel:ignore flag wiring
+		return                                    //alel:ignore flag wiring
 	}
-	if *applyTo != "" { //allele:ignore flag wiring; applyCommand is tested
-		cwd, err := os.Getwd()                                                //allele:ignore
-		ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt) //allele:ignore
-		if err != nil {                                                       //allele:ignore
-			fmt.Fprintln(os.Stderr, "allele:", err) //allele:ignore
-			os.Exit(2)                              //allele:ignore
+	if *applyTo != "" { //alel:ignore flag wiring; applyCommand is tested
+		cwd, err := os.Getwd()                                                //alel:ignore
+		ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt) //alel:ignore
+		if err != nil {                                                       //alel:ignore
+			fmt.Fprintln(os.Stderr, "alel:", err) //alel:ignore
+			os.Exit(2)                            //alel:ignore
 		}
-		code := applyCommand(ctx, cwd, *applyTo, *force, os.Stdout, os.Stderr) //allele:ignore
-		stop()                                                                 //allele:ignore
-		os.Exit(code)                                                          //allele:ignore
+		code := applyCommand(ctx, cwd, *applyTo, *force, os.Stdout, os.Stderr) //alel:ignore
+		stop()                                                                 //alel:ignore
+		os.Exit(code)                                                          //alel:ignore
 	}
 	patterns := flag.Args()
 	if len(patterns) == 0 {
 		patterns = []string{"./..."}
 	}
 	out, err := outputOf(*asJSON, *asGitHub)
-	if err != nil { //allele:ignore flag wiring; outputOf is tested
-		fmt.Fprintln(os.Stderr, "allele:", err) //allele:ignore flag wiring
-		os.Exit(2)                              //allele:ignore flag wiring
+	if err != nil { //alel:ignore flag wiring; outputOf is tested
+		fmt.Fprintln(os.Stderr, "alel:", err) //alel:ignore flag wiring
+		os.Exit(2)                            //alel:ignore flag wiring
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
 	defer stop()
-	if *explainAt != "" { //allele:ignore flag wiring; explain is tested
-		if err := runExplain(ctx, o, *jobs, *verbose, *explainAt, flag.Args()); err != nil { //allele:ignore flag wiring
-			fmt.Fprintln(os.Stderr, "allele:", err) //allele:ignore flag wiring
-			os.Exit(2)                              //allele:ignore flag wiring
+	if *explainAt != "" { //alel:ignore flag wiring; explain is tested
+		if err := runExplain(ctx, o, *jobs, *verbose, *explainAt, flag.Args()); err != nil { //alel:ignore flag wiring
+			fmt.Fprintln(os.Stderr, "alel:", err) //alel:ignore flag wiring
+			os.Exit(2)                            //alel:ignore flag wiring
 		}
-		return //allele:ignore flag wiring
+		return //alel:ignore flag wiring
 	}
 	ok, err := run(ctx, o, *base, *jobs, *verbose, out, patterns)
 	if err != nil {
-		fmt.Fprintln(os.Stderr, "allele:", err)
+		fmt.Fprintln(os.Stderr, "alel:", err)
 		os.Exit(2)
 	}
 	if *strict && !ok {
@@ -97,7 +97,7 @@ func main() {
 }
 
 func usage(w io.Writer, fs *flag.FlagSet) {
-	_, _ = fmt.Fprint(w, "usage: allele [flags] [packages]   (packages default to ./...)\n\n")
+	_, _ = fmt.Fprint(w, "usage: alel [flags] [packages]   (packages default to ./...)\n\n")
 	fs.SetOutput(w)
 	fs.PrintDefaults()
 	_, _ = fmt.Fprint(w, `
@@ -113,13 +113,13 @@ Operators:
   ERR  errors: err != nil flips, a returned error becomes nil
 
 Not mutated: _test.go files, generated files (// Code generated ... DO NOT EDIT.),
-equivalent mutants allele recognizes, and, without -arid, logging, metrics,
-tracing, capacity hints and lines marked //allele:ignore.
+equivalent mutants alel recognizes, and, without -arid, logging, metrics,
+tracing, capacity hints and lines marked //alel:ignore.
 
-Ignoring a line: write //allele:ignore <reason> at the end of the mutant's line,
+Ignoring a line: write //alel:ignore <reason> at the end of the mutant's line,
 or alone on the line right above it. It covers that one line. The reason is
-free text for reviewers; allele does not parse it. -arid runs ignored lines again.
-  if d <= 0 { //allele:ignore fast path: time.NewTimer(0) does the same
+free text for reviewers; alel does not parse it. -arid runs ignored lines again.
+  if d <= 0 { //alel:ignore fast path: time.NewTimer(0) does the same
 
 Timeouts: a test run that exceeds 3x its normal time + 100 ms is run again
 with 3x that limit. A mutant that times out both times is reported as
@@ -137,8 +137,8 @@ func run(ctx context.Context, o options, base string, jobs int, verbose bool, ou
 		if err != nil {
 			return false, err
 		}
-		o.diff = &d       //allele:ignore CLI driver wiring; choose and changed are tested
-		o.diffRoot = root //allele:ignore CLI driver wiring; choose is tested
+		o.diff = &d       //alel:ignore CLI driver wiring; choose and changed are tested
+		o.diffRoot = root //alel:ignore CLI driver wiring; choose is tested
 	}
 	var log io.Writer
 	if verbose {
@@ -150,7 +150,7 @@ func run(ctx context.Context, o options, base string, jobs int, verbose bool, ou
 	if err != nil {
 		return false, err
 	}
-	m.Skipped = diffSkipped(o, m.Skipped) //allele:ignore CLI driver wiring; diffSkipped is tested
+	m.Skipped = diffSkipped(o, m.Skipped) //alel:ignore CLI driver wiring; diffSkipped is tested
 	fmt.Print(render(out, m, cwd, os.ReadFile, time.Since(start), verbose))
 	return strictOK(m.Verdicts()), nil
 }
@@ -168,8 +168,8 @@ func runner(o options, jobs int, log io.Writer) killmatrix.Runner {
 	cacheDir := ""
 	if !o.noCache {
 		// os.UserCacheDir fails only when the environment lacks a cache dir.
-		if dir, err := os.UserCacheDir(); err == nil { //allele:ignore
-			cacheDir = filepath.Join(dir, "allele")
+		if dir, err := os.UserCacheDir(); err == nil { //alel:ignore
+			cacheDir = filepath.Join(dir, "alel")
 		}
 	}
 	r := killmatrix.Runner{
@@ -212,12 +212,12 @@ func changed(ctx context.Context, dir, base string) (unidiff.Diff, string, error
 	}
 	// -z: names are NUL-separated and never quoted, whatever they hold.
 	others, err := git(ctx, root, "ls-files", "-z", "--others", "--exclude-standard", "--", "*.go")
-	if err != nil { //allele:ignore git fails here only if the repository vanished after diff succeeded
-		return unidiff.Diff{}, "", err //allele:ignore as above
+	if err != nil { //alel:ignore git fails here only if the repository vanished after diff succeeded
+		return unidiff.Diff{}, "", err //alel:ignore as above
 	}
-	for name := range strings.FieldsFuncSeq(string(others), func(r rune) bool { return r == 0 }) { //allele:ignore r <= 0 is the same: a rune decoded from a string is never negative
+	for name := range strings.FieldsFuncSeq(string(others), func(r rune) bool { return r == 0 }) { //alel:ignore r <= 0 is the same: a rune decoded from a string is never negative
 		src, err := os.ReadFile(filepath.Join(root, filepath.FromSlash(name)))
-		if err != nil { //allele:ignore a file listed a moment ago and removed since is skipped like any deleted file
+		if err != nil { //alel:ignore a file listed a moment ago and removed since is skipped like any deleted file
 			continue
 		}
 		diff = append(diff, addedHunk(name, src)...)

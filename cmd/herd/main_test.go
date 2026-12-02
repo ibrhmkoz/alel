@@ -6,8 +6,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/ibrhmkoz/allele/pkg/assert"
-	"github.com/ibrhmkoz/allele/pkg/herd"
+	"github.com/ibrhmkoz/alel/pkg/assert"
+	"github.com/ibrhmkoz/alel/pkg/herd"
 )
 
 // These cases all stop before herd runs boxd, rex or ssh; the commands
@@ -16,7 +16,7 @@ import (
 func herdCmd(t *testing.T, args ...string) (code int, stdout, stderr string) {
 	t.Helper()
 	var out, errOut strings.Builder
-	h := herd.Herd{Snapshot: "allele-base", TTL: "7d", Dir: "/home/boxd/allele"}
+	h := herd.Herd{Snapshot: "alel-base", TTL: "7d", Dir: "/home/boxd/alel"}
 	code = run(t.Context(), args, h, &out, &errOut)
 	return code, out.String(), errOut.String()
 }
@@ -37,7 +37,7 @@ func TestBadUsageShowsHelp(t *testing.T) {
 func TestUsageListsCommandsAndFlags(t *testing.T) {
 	_, _, errOut := herdCmd(t)
 
-	for _, want := range []string{"herd up NAME", "herd run NAME AGENT [TASK]", "herd ls", "herd rm NAME", "-snapshot string", `(default "allele-base")`, "-ttl string", "-dir string"} {
+	for _, want := range []string{"herd up NAME", "herd run NAME AGENT [TASK]", "herd ls", "herd rm NAME", "-snapshot string", `(default "alel-base")`, "-ttl string", "-dir string"} {
 		if !strings.Contains(errOut, want) {
 			t.Errorf("usage lacks %q:\n%s", want, errOut)
 		}
@@ -79,8 +79,8 @@ func TestDefaults(t *testing.T) {
 		return nil, fs.ErrNotExist
 	}
 
-	assert.EqualText(t, fmt.Sprintf("%+v", defaults("/Users/ada/src/allele", "/Users/ada", read)),
-		"{Snapshot:allele-base TTL:7d Dir:/home/boxd/allele Files:[{Path:.claude/rules/laptop-CLAUDE.md Content:be brief}]}")
+	assert.EqualText(t, fmt.Sprintf("%+v", defaults("/Users/ada/src/alel", "/Users/ada", read)),
+		"{Snapshot:alel-base TTL:7d Dir:/home/boxd/alel Files:[{Path:.claude/rules/laptop-CLAUDE.md Content:be brief}]}")
 	assert.EqualText(t, fmt.Sprintf("%+v", defaults("", "/Users/bob", read)),
 		"{Snapshot: TTL:7d Dir: Files:[]}")
 	assert.EqualText(t, fmt.Sprintf("%+v", defaults("/src/go-kit", "", read)),

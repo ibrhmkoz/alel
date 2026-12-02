@@ -5,7 +5,7 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/ibrhmkoz/allele/internal/killmatrix"
+	"github.com/ibrhmkoz/alel/internal/killmatrix"
 )
 
 // checkMatrix fails t where m breaks a rule every matrix keeps, however

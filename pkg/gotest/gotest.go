@@ -178,7 +178,7 @@ func Parse(out []byte, ok, timedOut bool) Report {
 	for sc.Scan() {
 		line := sc.Text()
 		if name, ok := strings.CutPrefix(line, "\x16=== RUN   "); ok {
-			if name = strings.TrimSpace(name); name != "" { //allele:ignore go test prints no RUN line without a name
+			if name = strings.TrimSpace(name); name != "" { //alel:ignore go test prints no RUN line without a name
 				r.started[name] = true
 			}
 			continue
@@ -189,13 +189,13 @@ func Parse(out []byte, ok, timedOut bool) Report {
 		}
 		verdict, rest, ok := strings.Cut(line, ": ")
 		name, _, _ := strings.Cut(rest, " (")
-		if !ok || name == "" { //allele:ignore go test prints no result line without a name
+		if !ok || name == "" { //alel:ignore go test prints no result line without a name
 			continue
 		}
-		if verdict != "PASS" && verdict != "SKIP" && verdict != "FAIL" { //allele:ignore the other verdict, BENCH, needs benchmarks, which Run does not run
+		if verdict != "PASS" && verdict != "SKIP" && verdict != "FAIL" { //alel:ignore the other verdict, BENCH, needs benchmarks, which Run does not run
 			continue
 		}
-		if _, seen := r.passed[name]; !seen { //allele:ignore with -test.count=1 a test reports once
+		if _, seen := r.passed[name]; !seen { //alel:ignore with -test.count=1 a test reports once
 			r.order = append(r.order, name)
 		}
 		r.passed[name] = verdict != "FAIL"

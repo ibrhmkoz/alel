@@ -6,8 +6,8 @@ import (
 	"slices"
 	"testing"
 
-	"github.com/ibrhmkoz/allele/pkg/assert"
-	"github.com/ibrhmkoz/allele/pkg/boxd"
+	"github.com/ibrhmkoz/alel/pkg/assert"
+	"github.com/ibrhmkoz/alel/pkg/boxd"
 )
 
 func TestHostNames(t *testing.T) {
@@ -42,7 +42,7 @@ func TestMachine(t *testing.T) {
 		}
 	}
 
-	m, err := boxd.Create(ctx, "boxd-e2e", "allele-base", "1h")
+	m, err := boxd.Create(ctx, "boxd-e2e", "alel-base", "1h")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -53,11 +53,11 @@ func TestMachine(t *testing.T) {
 	})
 
 	// A login shell, in the given dir: mise's go is on PATH.
-	out, err := m.Exec(ctx, "/home/boxd/allele", "pwd && command -v go")
+	out, err := m.Exec(ctx, "/home/boxd/alel", "pwd && command -v go")
 	if err != nil {
 		t.Fatal(err)
 	}
-	assert.EqualText(t, out, "/home/boxd/allele\n/home/boxd/.local/share/mise/shims/go\n")
+	assert.EqualText(t, out, "/home/boxd/alel\n/home/boxd/.local/share/mise/shims/go\n")
 
 	if err := m.Write(ctx, ".boxd-e2e/it's here.txt", "a\n$HOME\n"); err != nil {
 		t.Fatal(err)

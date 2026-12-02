@@ -74,14 +74,14 @@ func ReadFile[T any](path string) ([]T, error) {
 	if err != nil {
 		return nil, err
 	}
-	defer func() { _ = f.Close() }() //allele:ignore a leaked descriptor changes no result
+	defer func() { _ = f.Close() }() //alel:ignore a leaked descriptor changes no result
 	var src io.Reader = f
 	if strings.HasSuffix(path, ".gz") {
 		z, err := gzip.NewReader(f)
 		if err != nil {
 			return nil, err
 		}
-		defer func() { _ = z.Close() }() //allele:ignore a leaked gzip reader changes no result
+		defer func() { _ = z.Close() }() //alel:ignore a leaked gzip reader changes no result
 		src = z
 	}
 	return Decode[T](src)

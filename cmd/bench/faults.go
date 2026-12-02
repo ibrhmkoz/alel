@@ -7,7 +7,7 @@ import (
 	"path"
 	"strings"
 
-	"github.com/ibrhmkoz/allele/pkg/ndjson"
+	"github.com/ibrhmkoz/alel/pkg/ndjson"
 )
 
 // A fault is a real bug fix's package, prepared by docs/faulttrees.sh as

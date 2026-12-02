@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/ibrhmkoz/allele/pkg/assert"
+	"github.com/ibrhmkoz/alel/pkg/assert"
 )
 
 const applySrc = `package p
@@ -199,7 +199,7 @@ func TestApplyCommandReportsOnTheRightStream(t *testing.T) {
 
 	code := applyCommand(t.Context(), repo, "p.go:1", false, &out, &errs)
 	assert.EqualText(t, fmt.Sprintf("exit %d\nstdout: %q\nstderr: %q", code, out.String(), errs.String()),
-		"exit 2\nstdout: \"\"\nstderr: \"allele: no mutant on p.go:1\\n\"")
+		"exit 2\nstdout: \"\"\nstderr: \"alel: no mutant on p.go:1\\n\"")
 
 	out.Reset()
 	errs.Reset()

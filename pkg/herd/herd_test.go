@@ -5,12 +5,12 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/ibrhmkoz/allele/pkg/assert"
-	"github.com/ibrhmkoz/allele/pkg/herd"
+	"github.com/ibrhmkoz/alel/pkg/assert"
+	"github.com/ibrhmkoz/alel/pkg/herd"
 )
 
 func TestBadNamesAreRefusedBeforeAnythingRuns(t *testing.T) {
-	h := &herd.Herd{Snapshot: "allele-base", TTL: "7d", Dir: "/home/boxd/allele"}
+	h := &herd.Herd{Snapshot: "alel-base", TTL: "7d", Dir: "/home/boxd/alel"}
 	for _, name := range []string{"", "-rf", "Feat", "feat_a", "feat.a", "a-", "feat a", strings.Repeat("a", 64)} {
 		vm, errUp := h.Up(t.Context(), name)
 		errRm := h.Remove(t.Context(), name)
@@ -27,8 +27,8 @@ func TestBadNamesAreRefusedBeforeAnythingRuns(t *testing.T) {
 
 func TestUpNeedsASnapshotAndADir(t *testing.T) {
 	for _, h := range []*herd.Herd{
-		{TTL: "7d", Dir: "/home/boxd/allele"},
-		{TTL: "7d", Snapshot: "allele-base"},
+		{TTL: "7d", Dir: "/home/boxd/alel"},
+		{TTL: "7d", Snapshot: "alel-base"},
 	} {
 		_, err := h.Up(t.Context(), "feat-a")
 

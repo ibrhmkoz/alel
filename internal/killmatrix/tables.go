@@ -5,7 +5,7 @@ import (
 	"os"
 	"path/filepath"
 
-	"github.com/ibrhmkoz/allele/pkg/ndjson"
+	"github.com/ibrhmkoz/alel/pkg/ndjson"
 )
 
 var tables = [3]string{"mutants.ndjson", "tests.ndjson", "results.ndjson"}

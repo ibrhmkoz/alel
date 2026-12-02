@@ -1,4 +1,4 @@
-# Agent guide for allele
+# Agent guide for alel
 
 ## Tests: call the API, no wrapper helpers
 

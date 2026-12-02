@@ -9,8 +9,8 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/ibrhmkoz/allele/internal/killmatrix"
-	"github.com/ibrhmkoz/allele/internal/mutant"
+	"github.com/ibrhmkoz/alel/internal/killmatrix"
+	"github.com/ibrhmkoz/alel/internal/mutant"
 )
 
 // parseExplainTarget splits "file:line" into the file's absolute path, relative
@@ -60,8 +60,8 @@ func explainRunner(r killmatrix.Runner, file string, line int) killmatrix.Runner
 // only schema mutants say who reaches it.
 func explain(m *killmatrix.Matrix, root string, read func(path string) ([]byte, error), file string, line int) string {
 	rel, err := filepath.Rel(root, file)
-	if err != nil { //allele:ignore root and file are both absolute
-		rel = file //allele:ignore
+	if err != nil { //alel:ignore root and file are both absolute
+		rel = file //alel:ignore
 	}
 	var on []killmatrix.Mutant
 	for _, mu := range m.Mutants {
@@ -136,8 +136,8 @@ func plural(n int, one, many string) string {
 // packageOf is the pattern of the package holding file, from dir.
 func packageOf(dir, file string) string {
 	rel, err := filepath.Rel(dir, filepath.Dir(file))
-	if err != nil { //allele:ignore dir and file are both absolute
-		return "./..." //allele:ignore
+	if err != nil { //alel:ignore dir and file are both absolute
+		return "./..." //alel:ignore
 	}
 	return "./" + filepath.ToSlash(rel)
 }
@@ -163,19 +163,19 @@ func explainAt(ctx context.Context, r killmatrix.Runner, dir, target string, pat
 	return explain(m, dir, os.ReadFile, file, line), nil
 }
 
-func runExplain(ctx context.Context, o options, jobs int, verbose bool, target string, patterns []string) error { //allele:ignore CLI driver wiring; explainAt is tested
+func runExplain(ctx context.Context, o options, jobs int, verbose bool, target string, patterns []string) error { //alel:ignore CLI driver wiring; explainAt is tested
 	cwd, err := os.Getwd()
-	if err != nil { //allele:ignore as above
-		return err //allele:ignore as above
+	if err != nil { //alel:ignore as above
+		return err //alel:ignore as above
 	}
 	var log io.Writer
-	if verbose { //allele:ignore as above
-		log = os.Stderr //allele:ignore as above
+	if verbose { //alel:ignore as above
+		log = os.Stderr //alel:ignore as above
 	}
 	out, err := explainAt(ctx, runner(o, jobs, log), cwd, target, patterns)
-	if err != nil { //allele:ignore as above
-		return err //allele:ignore as above
+	if err != nil { //alel:ignore as above
+		return err //alel:ignore as above
 	}
-	fmt.Print(out) //allele:ignore as above
+	fmt.Print(out) //alel:ignore as above
 	return nil
 }

@@ -8,8 +8,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/ibrhmkoz/allele/pkg/adequacy"
-	"github.com/ibrhmkoz/allele/pkg/assert"
+	"github.com/ibrhmkoz/alel/pkg/adequacy"
+	"github.com/ibrhmkoz/alel/pkg/assert"
 )
 
 // discount is the kill matrix of the roadmap's Discount example, with

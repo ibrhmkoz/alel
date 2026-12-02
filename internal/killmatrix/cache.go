@@ -10,8 +10,8 @@ import (
 	"path/filepath"
 	"slices"
 
-	"github.com/ibrhmkoz/allele/pkg/fingerprint"
-	"github.com/ibrhmkoz/allele/pkg/gotest"
+	"github.com/ibrhmkoz/alel/pkg/fingerprint"
+	"github.com/ibrhmkoz/alel/pkg/gotest"
 )
 
 // v2 added cachedMutant.Passed, v3 cachedMutant.PassedBy.
@@ -64,22 +64,22 @@ func loadCache(cacheDir, pkgPath string) (cacheEntry, bool) {
 func saveCache(cacheDir, pkgPath string, e cacheEntry) {
 	// Best-effort persistence: filesystem errors drop the cache write rather
 	// than failing the run.
-	if err := os.MkdirAll(cacheDir, 0o700); err != nil { //allele:ignore
+	if err := os.MkdirAll(cacheDir, 0o700); err != nil { //alel:ignore
 		return
 	}
 	data, err := json.Marshal(e)
-	if err != nil { //allele:ignore
+	if err != nil { //alel:ignore
 		return
 	}
 	tmp, err := os.CreateTemp(cacheDir, "cache-*.tmp")
-	if err != nil { //allele:ignore
+	if err != nil { //alel:ignore
 		return
 	}
 	name := tmp.Name()
 	_, werr := tmp.Write(data)
 	cerr := tmp.Close()
-	if werr != nil || cerr != nil { //allele:ignore
-		_ = os.Remove(name) //allele:ignore
+	if werr != nil || cerr != nil { //alel:ignore
+		_ = os.Remove(name) //alel:ignore
 		return
 	}
 	_ = os.Rename(name, cachePath(cacheDir, pkgPath))
@@ -91,7 +91,7 @@ func (r Runner) snapshot(p fingerprint.Print, mutants []Mutant) pkgSnapshot {
 	// entry holds one per line, without it every candidate.
 	_, _ = fmt.Fprintf(prod, "%s\x00%s\x00%v:%v:%v:%v:%v:%d:%g:%d:%v\x00",
 		cacheFormatVersion, p.Shared,
-		r.Schemata, r.Select, r.Infect, r.FailFast, r.Confirm, r.BaselineRuns, r.TimeoutFactor, r.TimeoutPad, r.Pick != nil) //allele:ignore any boolean that differs keeps the two apart
+		r.Schemata, r.Select, r.Infect, r.FailFast, r.Confirm, r.BaselineRuns, r.TimeoutFactor, r.TimeoutPad, r.Pick != nil) //alel:ignore any boolean that differs keeps the two apart
 	prodKey := hex.EncodeToString(prod.Sum(nil))
 	full := sha256.New()
 	_, _ = full.Write([]byte(prodKey))

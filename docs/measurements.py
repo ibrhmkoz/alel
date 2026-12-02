@@ -1,7 +1,7 @@
 import marimo
 
 __generated_with = "0.25.2"
-app = marimo.App(width="medium", app_title="allele measurements")
+app = marimo.App(width="medium", app_title="alel measurements")
 
 
 @app.cell
@@ -10,8 +10,8 @@ def _():
     import duckdb
     import marimo as mo
 
-    @alt.theme.register("allele", enable=True)
-    def _allele_theme():
+    @alt.theme.register("alel", enable=True)
+    def _alel_theme():
         return {
             "config": {
                 "font": "Inter, -apple-system, BlinkMacSystemFont, Helvetica, Arial, sans-serif",
@@ -129,7 +129,7 @@ def _(duckdb, mo, one):
 @app.cell
 def _(mo, totals):
     mo.md(rf"""
-    # allele measurements
+    # alel measurements
 
     - **Setup:** M1 Pro 16 GiB (AC power), Go 1.27.3, `killmatrix -j 8` (8 mutants in parallel; §6 compares `-j 1`). Measured 2026-11-23: two full runs (`data/`, `data-rerun/`), schemata (`data-schemata/`, §8), schemata + selection (`data-select/`, §9), and `-j 1` on two repos (`data-j1/`).
     - **Corpus:** 13 pinned repos (`corpus.sh`). 10 libraries with full kill matrices in `data/`: 6 original (glob, go-humanize, go-version, semver, shlex, uuid) plus 4 added for M v2 (bloom, decimal, sjson, xstrings); charts name the set they use. 3 services with verdicts only, no matrix (go-retryablehttp, robfig/cron, hashicorp/yamux; §13, §17, §18). Across the 10 libraries: {totals['mutants']:,} mutants ({totals['compiled']:,} compile, {totals['repaired']} repaired), {totals['leaves']} leaf tests ({totals['excluded']} flaky/failing), {totals['results']:,} results.
@@ -139,7 +139,7 @@ def _(mo, totals):
       - **Schemata:** All mutants of a package compiled into one test binary, toggled at runtime via env var (Untch et al., ISSTA 1993).
       - **Dominator:** A minimal mutant subset. Killing them kills every other killable mutant (removes duplicate credit).
       - **Coupled:** A real bug linked to a mutant that only the fix's new tests kill.
-      - **Arid:** Code nobody tests directly (logging, metrics, tracing, capacity hints, `//allele:ignore`).
+      - **Arid:** Code nobody tests directly (logging, metrics, tracing, capacity hints, `//alel:ignore`).
     """)
     return
 
@@ -1237,7 +1237,7 @@ def _(alt, data, db, mo, one, rows, title):
             mo.md(_md),
             mo.md(rf"""
             - **Repos:** 3 service libraries with loggers: `go-retryablehttp`, `robfig/cron`, `hashicorp/yamux`. Slow suites (25–40 s), so we used schemata + selection + fail-fast.
-            - **Arid rules (`Mutant.Arid`):** Logging calls (never Fatal/Panic), metrics, tracing, `if`/`switch` blocks doing only those, slice/map capacity hints, and `//allele:ignore`.
+            - **Arid rules (`Mutant.Arid`):** Logging calls (never Fatal/Panic), metrics, tracing, `if`/`switch` blocks doing only those, slice/map capacity hints, and `//alel:ignore`.
             - **Precision / recall:** 100% precision (both blind raters called every tagged survivor noise). {len(_miss)}/{_st['n_u']} untagged survivors were noise too ({", ".join(_miss)}).
             - **Tested logs:** Some tests assert on log lines and kill those arid mutants. Skipping them loses nothing, since killed mutants are never reported.
             - **Flake check:** Under `-j 8`, timing tests failed randomly and hid real gaps. Now a kill must fail twice on the mutant and pass on the original (`Runner.Confirm`). Last column counts rejected flaky runs.
@@ -1603,7 +1603,7 @@ def _(alt, data, db, mo, rows, title):
             - **Result:** Cutting pad from 1 s to 100 ms drops T `{_base['t']:.1f} → {_q['pad100']['t']:.1f} s` and lifts M `{_base['m']:.3f} → {_q['pad100']['m']:.3f}` with 0 extra errors (even under load). At 1 ms, {_q['pad1']['hidden']} gaps hide behind false timeouts.
             - **Held out (`cron`, `retryablehttp`):** 100 ms hides 0 gaps ({_svc['pad100']['hidden']} hidden, {_svc['pad100']['timeout']} kills→timeouts vs {_svc['main']['timeout']} at 1 s).
             - **Guards:** Batch timeout now sums test baselines (not max), and timeout confirmation gets 3× the limit. Final build: M `{_fin['pr21']['m']:.3f}` vs `{_fin['main']['m']:.3f}` (T `{_fin['pr21']['t']:.1f}` vs `{_fin['main']['t']:.1f} s`), 0 extra errors.
-            - **Decision:** `allele` uses 100 ms pad; `killmatrix` keeps 1 s for reference runs.
+            - **Decision:** `alel` uses 100 ms pad; `killmatrix` keeps 1 s for reference runs.
             """),
         ]
     )

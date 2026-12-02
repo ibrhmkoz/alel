@@ -1,11 +1,11 @@
-# allele
+# alel
 
-Mutation testing for Go. `allele` makes small changes to your code (`>` to `>=`, `&&` to `||`, deleting a line, `return err` to `return nil`) and runs your tests. If tests still pass, you have a test gap.
+Mutation testing for Go. `alel` makes small changes to your code (`>` to `>=`, `&&` to `||`, deleting a line, `return err` to `return nil`) and runs your tests. If tests still pass, you have a test gap.
 
 Output shows each gap as a diff, not a score:
 
 ```
-$ allele ./pkg/assert ./pkg/unidiff ./pkg/adequacy ./pkg/ndjson
+$ alel ./pkg/assert ./pkg/unidiff ./pkg/adequacy ./pkg/ndjson
 survived  pkg/assert/assert.go:112  COR  (17 tests pass with it)
   -		if strings.TrimSpace(l) == "" {
   +		if false {
@@ -26,30 +26,41 @@ Requires Go 1.27 or later on your machine to build and run tests.
 
 ```sh
 # Homebrew (macOS, Linux)
-brew install ibrhmkoz/tap/allele
+brew install ibrhmkoz/tap/alel
 
 # Go
-go install github.com/ibrhmkoz/allele/cmd/allele@latest
+go install github.com/ibrhmkoz/alel/cmd/alel@latest
 
 # Agent skill only (Claude Code, Antigravity, Cursor, Codex — install the CLI above too)
-npx skills add ibrhmkoz/allele
+npx skills add ibrhmkoz/alel
 ```
 
-Prebuilt binaries for macOS, Linux, and Windows are on [Releases](https://github.com/ibrhmkoz/allele/releases). Run `allele -version` to verify.
+Prebuilt binaries for macOS, Linux, and Windows are on [Releases](https://github.com/ibrhmkoz/alel/releases). Run `alel -version` to verify.
+
+### Coming from allele
+
+`alel` was named `allele` up to v0.4.18 ("alel" is the Turkish word). Moving over:
+
+- Install `alel` as above, then `brew uninstall allele` or `rm "$(go env GOPATH)/bin/allele"`.
+- Rename `//allele:ignore` to `//alel:ignore` in your code: `alel` no longer reads the old comment, so those lines get mutated again.
+  ```sh
+  git grep -l 'allele:ignore' -- '*.go' | xargs sed -i.bak 's#allele:ignore#alel:ignore#g'
+  ```
+- Old GitHub links redirect here, but Go needs the new module path: `go install github.com/ibrhmkoz/alel/cmd/alel@latest`.
 
 ## Usage
 
 | Command | What it does |
 |---|---|
-| `allele ./...` | Test every package, one mutant per line |
-| `allele -diff main ./...` | Only mutate lines changed since `main` (includes uncommitted edits and untracked `.go` files) |
-| `allele -all ./...` | Run every mutant on a line, not just one. A default pass can leave survivors `-all` finds on the same line; the summary reads `46 mutants (of 94 candidates; use -all for all)` |
-| `allele -arid ./...` | Include logging, metrics, capacity hints, and ignored lines |
-| `allele -strict ./...` | Exit 1 if any mutant survives or is not covered (for CI) |
-| `allele -json ./...` | Print one JSON object per mutant, all verdicts included |
-| `allele -github ./...` | Also print a GitHub Actions warning on each survived, not covered, or timed-out mutant's line |
-| `allele -no-cache ./...` | Skip reading and writing the verdict cache |
-| `allele -j 4 -v ./...` | Run 4 mutants in parallel (default: CPU count), log progress to stderr |
+| `alel ./...` | Test every package, one mutant per line |
+| `alel -diff main ./...` | Only mutate lines changed since `main` (includes uncommitted edits and untracked `.go` files) |
+| `alel -all ./...` | Run every mutant on a line, not just one. A default pass can leave survivors `-all` finds on the same line; the summary reads `46 mutants (of 94 candidates; use -all for all)` |
+| `alel -arid ./...` | Include logging, metrics, capacity hints, and ignored lines |
+| `alel -strict ./...` | Exit 1 if any mutant survives or is not covered (for CI) |
+| `alel -json ./...` | Print one JSON object per mutant, all verdicts included |
+| `alel -github ./...` | Also print a GitHub Actions warning on each survived, not covered, or timed-out mutant's line |
+| `alel -no-cache ./...` | Skip reading and writing the verdict cache |
+| `alel -j 4 -v ./...` | Run 4 mutants in parallel (default: CPU count), log progress to stderr |
 
 **Verdicts:**
 - **killed:** a test failed (good)
@@ -58,7 +69,7 @@ Prebuilt binaries for macOS, Linux, and Windows are on [Releases](https://github
 - **timeout:** test ran longer than 3× normal time + 100 ms (not a kill, but `-strict` passes it)
 - **build error:** mutated code failed to compile
 
-Skip a line with `//allele:ignore` at the end of the line or on the line above.
+Skip a line with `//alel:ignore` at the end of the line or on the line above.
 
 ## Benchmarks
 
@@ -66,28 +77,28 @@ Tested on 61 real bug fixes from Go projects. Each tool ran on the fixed code wi
 
 | Tool | Bugs found | Survivors per bug | Time (s) |
 |---|---|---|---|
-| `allele` | 43 / 61 | 2.2 | 181 |
-| `allele -all` | 48 / 61 | 6.2 | 384 |
+| `alel` | 43 / 61 | 2.2 | 181 |
+| `alel -all` | 48 / 61 | 6.2 | 384 |
 | Gremlins 0.6.0 | 26 / 61 | 1.2 | 1349 |
 | Gremlins (all ops) | 21 / 61 | 1.2 | 1445 |
 
-Across 8 Go libraries, `allele` ran 1.6× to 14× faster than Gremlins. `go-mutesting` builds one mutant at a time (86s vs 1s on `shlex`). Full details are in [ROADMAP.md](ROADMAP.md).
+Across 8 Go libraries, `alel` ran 1.6× to 14× faster than Gremlins. `go-mutesting` builds one mutant at a time (86s vs 1s on `shlex`). Full details are in [ROADMAP.md](ROADMAP.md).
 
 ## How it works
 
 Defaults come from measurements on 10 libraries and 3 services (`make measurements` runs [`docs/measurements.py`](docs/measurements.py)).
 
 - **5 operators:** relational (`ROR`), boolean/if (`COR`), math (`AOR`), statement deletion (`SDL`), and error handling (`ERR`).
-- **One build per package:** All mutants compile into one test binary, toggled at runtime via the `ALLELE` env var. Build time across the test suite dropped from 47 min to 0.9 min.
+- **One build per package:** All mutants compile into one test binary, toggled at runtime via the `ALEL` env var. Build time across the test suite dropped from 47 min to 0.9 min.
 - **Targeted tests:** A baseline run tracks which tests reach a function and change a mutant's value. Only those tests run, fastest first, stopping at the first kill.
 - **One mutant per line:** Picks the mutant fewest tests affect (or an unreached one). Finds more bugs with less noise than running every mutant.
-- **Noise skipped:** Ignores equivalent mutants (`len(s) == 0` → `<= 0`, `i != 0` → `i > 0` on a `range` index, `u > 0` on unsigned `u`) and arid code (logging, metrics, tracing, capacity hints, `//allele:ignore`).
+- **Noise skipped:** Ignores equivalent mutants (`len(s) == 0` → `<= 0`, `i != 0` → `i > 0` on a `range` index, `u > 0` on unsigned `u`) and arid code (logging, metrics, tracing, capacity hints, `//alel:ignore`).
 - **Flake check:** A kill counts only if the test passes on original code and fails twice on the mutant.
 - **Build repair:** Adds `_ = x` when deleting a line leaves an unused variable. Cut build errors from 249 to 20.
 
 ## Project layout
 
-`pkg/` holds reusable packages. `internal/` is `allele` itself.
+`pkg/` holds reusable packages. `internal/` is `alel` itself.
 
 | Package | Role |
 |---|---|
@@ -97,8 +108,8 @@ Defaults come from measurements on 10 libraries and 3 services (`make measuremen
 | `pkg/assert` | Text comparison helpers with readable diffs |
 | `internal/mutant` | Finds mutants (`Find`), tags equivalent/arid ones, embeds them (`Embed`) |
 | `internal/killmatrix` | Runs tests against mutants and records verdicts or kill matrices |
-| `cmd/allele` | CLI |
-| `cmd/bench` | Scores `allele` builds (see [ROADMAP.md](ROADMAP.md)) |
+| `cmd/alel` | CLI |
+| `cmd/bench` | Scores `alel` builds (see [ROADMAP.md](ROADMAP.md)) |
 | `cmd/killmatrix`, `cmd/simulate`, `cmd/faults` | Measurement tools behind `docs/` |
 
 ## Development
@@ -107,7 +118,7 @@ Defaults come from measurements on 10 libraries and 3 services (`make measuremen
 
 ```sh
 mise trust && mise install   # once per clone
-make ci                      # vet, golangci-lint, tests, then allele on the diff vs main
+make ci                      # vet, golangci-lint, tests, then alel on the diff vs main
 make measurements            # the marimo notebook in docs/
 ```
 
@@ -125,7 +136,7 @@ For a throwaway VM per feature (base snapshot → feature VM → PR → delete),
 
 - **Go version:** Requires Go 1.27+. Modules older than Go 1.21 get a `1.21` build tag on mutated files to keep old loop semantics.
 - **Single-build fallback:** Packages that `os` or `strconv` depend on, plus `const` and array-size mutants, build one mutant at a time.
-- **Cache:** Verdicts are cached in `os.UserCacheDir()/allele`. Keys include Go version/OS/arch, flags, package files, `//go:embed`, `testdata/`, tests, and non-stdlib deps. Env vars, external services (like databases), and files outside `testdata/` are not tracked. Pass `-no-cache` when those matter.
+- **Cache:** Verdicts are cached in `os.UserCacheDir()/alel`. Keys include Go version/OS/arch, flags, package files, `//go:embed`, `testdata/`, tests, and non-stdlib deps. Env vars, external services (like databases), and files outside `testdata/` are not tracked. Pass `-no-cache` when those matter.
 
 ## License
 

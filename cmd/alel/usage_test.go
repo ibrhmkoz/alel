@@ -5,16 +5,16 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/ibrhmkoz/allele/pkg/assert"
+	"github.com/ibrhmkoz/alel/pkg/assert"
 )
 
 func TestUsage(t *testing.T) {
-	fs := flag.NewFlagSet("allele", flag.ContinueOnError)
+	fs := flag.NewFlagSet("alel", flag.ContinueOnError)
 	fs.Bool("strict", false, "exit 1 when a mutant survives or is not covered")
 	var b strings.Builder
 	usage(&b, fs)
 	assert.EqualText(t, b.String(), `
-		usage: allele [flags] [packages]   (packages default to ./...)
+		usage: alel [flags] [packages]   (packages default to ./...)
 
 		  -strict
 		    	exit 1 when a mutant survives or is not covered
@@ -31,13 +31,13 @@ func TestUsage(t *testing.T) {
 		  ERR  errors: err != nil flips, a returned error becomes nil
 
 		Not mutated: _test.go files, generated files (// Code generated ... DO NOT EDIT.),
-		equivalent mutants allele recognizes, and, without -arid, logging, metrics,
-		tracing, capacity hints and lines marked //allele:ignore.
+		equivalent mutants alel recognizes, and, without -arid, logging, metrics,
+		tracing, capacity hints and lines marked //alel:ignore.
 
-		Ignoring a line: write //allele:ignore <reason> at the end of the mutant's line,
+		Ignoring a line: write //alel:ignore <reason> at the end of the mutant's line,
 		or alone on the line right above it. It covers that one line. The reason is
-		free text for reviewers; allele does not parse it. -arid runs ignored lines again.
-		  if d <= 0 { //allele:ignore fast path: time.NewTimer(0) does the same
+		free text for reviewers; alel does not parse it. -arid runs ignored lines again.
+		  if d <= 0 { //alel:ignore fast path: time.NewTimer(0) does the same
 
 		Timeouts: a test run that exceeds 3x its normal time + 100 ms is run again
 		with 3x that limit. A mutant that times out both times is reported as

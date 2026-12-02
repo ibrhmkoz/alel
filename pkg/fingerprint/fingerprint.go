@@ -54,7 +54,7 @@ func Load(ctx context.Context, dir string, patterns ...string) (map[string]Print
 	}
 	loaded, err := packages.Load(cfg, patterns...)
 	cmd := exec.CommandContext(ctx, "go", "env", "GOVERSION", "GOOS", "GOARCH")
-	cmd.Dir = dir //allele:ignore the tests run in a module of their own toolchain
+	cmd.Dir = dir //alel:ignore the tests run in a module of their own toolchain
 	toolchain, envErr := cmd.Output()
 	if err := errors.Join(err, envErr); err != nil {
 		return nil, err
@@ -125,8 +125,8 @@ func of(variants []*packages.Package, toolchain []byte) Print {
 func splitTests(shared hash.Hash, tests map[string]string, label string, src []byte) {
 	fset := token.NewFileSet()
 	f, err := parser.ParseFile(fset, "", src, 0)
-	if err != nil { //allele:ignore Load fails on a file that does not parse before it gets here
-		frame(shared, label, src) //allele:ignore
+	if err != nil { //alel:ignore Load fails on a file that does not parse before it gets here
+		frame(shared, label, src) //alel:ignore
 		return
 	}
 	frame(shared, label, []byte(f.Name.Name))

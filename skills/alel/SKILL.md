@@ -1,21 +1,21 @@
 ---
-name: allele
-description: Run Go mutation testing with `allele` and close real test gaps in an iterative loop. Use when strengthening Go tests, auditing a branch or PR for weak assertions (`allele -diff main`), investigating surviving or not-covered mutants, or verifying test quality before merge.
+name: alel
+description: Run Go mutation testing with `alel` and close real test gaps in an iterative loop. Use when strengthening Go tests, auditing a branch or PR for weak assertions (`alel -diff main`), investigating surviving or not-covered mutants, or verifying test quality before merge.
 ---
 
-# allele — Agentic Mutation Testing Loop for Go
+# alel — Agentic Mutation Testing Loop for Go
 
-Use `allele` as a deterministic feedback engine to find weak assertions and untested branches in Go packages, then close only real gaps with behavioral tests.
+Use `alel` as a deterministic feedback engine to find weak assertions and untested branches in Go packages, then close only real gaps with behavioral tests.
 
 ## Prerequisites
 
-Requires Go 1.27+ on the machine (`allele` invokes `go test`). Verify `allele` is installed:
+Requires Go 1.27+ on the machine (`alel` invokes `go test`). Verify `alel` is installed:
 
 ```sh
-allele -version
+alel -version
 ```
 
-If missing: `brew install ibrhmkoz/tap/allele` or `go install github.com/ibrhmkoz/allele/cmd/allele@latest`.
+If missing: `brew install ibrhmkoz/tap/alel` or `go install github.com/ibrhmkoz/alel/cmd/alel@latest`.
 
 ## The Loop
 
@@ -27,20 +27,20 @@ go test ./...
 
 Any test that fails or flakes on the unmutated code is silently dropped from the baseline, turning the mutants it covered into fake `survived` / `not covered` reports. Always start from a green suite.
 
-### 2. Run `allele` on the target scope
+### 2. Run `alel` on the target scope
 
 - For current branch changes (preferred for PRs; use `merge-base` so newer commits on `main` are excluded):
   ```sh
   # Untracked (not ignored) .go files count as changed on every line; no git add needed.
-  allele -diff "$(git merge-base main HEAD)" ./...
+  alel -diff "$(git merge-base main HEAD)" ./...
   ```
 - For a specific package:
   ```sh
-  allele ./pkg/foo
+  alel ./pkg/foo
   ```
 - For exhaustive per-line coverage on critical code:
   ```sh
-  allele -all ./pkg/foo
+  alel -all ./pkg/foo
   ```
 - Use `-json` only when piping to tools (`jq`, DuckDB); note that verdict values include spaces (`"not covered"`, `"build error"`).
 
@@ -54,26 +54,26 @@ Read the mutated line and its surrounding function. Place each mutant into one o
 
 2. **Equivalent mutant** — no valid input can produce a different observable result.
    - Examples: redundant guard already implied by an earlier check, invariant loop bound, dead fallback.
-   - **Action:** Simplify the redundant code if it makes the code clearer. Otherwise add `//allele:ignore <why it is equivalent>`.
+   - **Action:** Simplify the redundant code if it makes the code clearer. Otherwise add `//alel:ignore <why it is equivalent>`.
    - **Optimization fast paths:** a guard that only skips work and returns the same result the slow path would is equivalent. Keep it and document it; do not delete it to silence the mutant:
      ```go
-     if d <= 0 { //allele:ignore fast path: time.NewTimer(0) fires at once, same result
+     if d <= 0 { //alel:ignore fast path: time.NewTimer(0) fires at once, same result
          return nil
      }
      ```
 
 3. **Unproductive / arid** — observable behavior changes, but testing it adds noise rather than safety.
-   - `allele` already skips logging, metrics, tracing, and slice/map capacity hints by default. Use `//allele:ignore <reason>` for remaining noise such as CLI flag wiring in `main()`.
+   - `alel` already skips logging, metrics, tracing, and slice/map capacity hints by default. Use `//alel:ignore <reason>` for remaining noise such as CLI flag wiring in `main()`.
 
 ### 4. Re-run to verify
 
 ```sh
-allele -diff "$(git merge-base main HEAD)" -strict ./...
+alel -diff "$(git merge-base main HEAD)" -strict ./...
 ```
 
-Re-runs after adding tests only are fast (`allele` reuses previously killed mutants when production code and their killing test are unchanged). Changing production code re-runs the package.
+Re-runs after adding tests only are fast (`alel` reuses previously killed mutants when production code and their killing test are unchanged). Changing production code re-runs the package.
 
-**Expect new survivors on lines you just fixed:** by default `allele` runs one mutant per line, picked from baseline reach/infection counts. New tests shift those counts, so the next run may pick a different mutant on the same line. This is normal, not a regression. A clean default run can still hide survivors on other mutants of the same line; the summary's `(of N candidates; use -all for all)` shows how many were left out, and `-all` runs them.
+**Expect new survivors on lines you just fixed:** by default `alel` runs one mutant per line, picked from baseline reach/infection counts. New tests shift those counts, so the next run may pick a different mutant on the same line. This is normal, not a regression. A clean default run can still hide survivors on other mutants of the same line; the summary's `(of N candidates; use -all for all)` shows how many were left out, and `-all` runs them.
 
 Repeat steps 3–4 until `-strict` exits `0`.
 
@@ -91,9 +91,9 @@ Exit codes: `0` = OK, `1` = `-strict` found `survived` or `not covered` mutants,
 
 ## Rules & Gotchas
 
-- **Never rubber-stamp `//allele:ignore`.** Every ignore comment must state a concrete reason (e.g. `//allele:ignore equivalent: n is always >= 0 here`). Never ignore a real gap just to make `-strict` pass.
-- **Ignore covers one line only.** Put `//allele:ignore <reason>` on the mutant's line or alone on the line immediately above it. Passing `-arid` re-enables ignored lines.
+- **Never rubber-stamp `//alel:ignore`.** Every ignore comment must state a concrete reason (e.g. `//alel:ignore equivalent: n is always >= 0 here`). Never ignore a real gap just to make `-strict` pass.
+- **Ignore covers one line only.** Put `//alel:ignore <reason>` on the mutant's line or alone on the line immediately above it. Passing `-arid` re-enables ignored lines.
 - **Test behavior, not implementation.** Do not add fragile white-box assertions solely to kill a mutant. Ask: *"What real caller-visible bug would this mutant cause?"* and test that scenario.
 - **Bypass cache when external state matters.** The verdict cache tracks Go files, `//go:embed`, `testdata/`, tests, and non-stdlib deps—not env vars, databases, or files outside `testdata/`. Pass `-no-cache` when those affect outcomes.
-- **Reports show repaired mutants plainly.** When a change would leave a variable unused, allele compiles `if func() bool { _ = err; return false }() {`, but the report and `-github` show `if false {`. `-json` keeps the compiled text.
+- **Reports show repaired mutants plainly.** When a change would leave a variable unused, alel compiles `if func() bool { _ = err; return false }() {`, but the report and `-github` show `if false {`. `-json` keeps the compiled text.
 - **CI notes:** In GitHub Actions, ensure `fetch-depth: 0` (or fetch `origin/main`) when using `-diff origin/main`, and pass `-github` to emit inline PR warnings alongside the report.

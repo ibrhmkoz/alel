@@ -20,10 +20,10 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/ibrhmkoz/allele/internal/killmatrix"
-	"github.com/ibrhmkoz/allele/internal/mutant"
-	"github.com/ibrhmkoz/allele/pkg/adequacy"
-	"github.com/ibrhmkoz/allele/pkg/ndjson"
+	"github.com/ibrhmkoz/alel/internal/killmatrix"
+	"github.com/ibrhmkoz/alel/internal/mutant"
+	"github.com/ibrhmkoz/alel/pkg/adequacy"
+	"github.com/ibrhmkoz/alel/pkg/ndjson"
 )
 
 func main() {

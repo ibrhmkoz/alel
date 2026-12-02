@@ -1,4 +1,4 @@
-module github.com/ibrhmkoz/allele
+module github.com/ibrhmkoz/alel
 
 go 1.27
 

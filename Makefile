@@ -34,7 +34,7 @@ test:
 		GOCACHE="$$gocache" GOMODCACHE="$$gomodcache" GOPATH="$$gopath" GOTOOLCHAIN=local \
 		ASSERT_COLOR=1 "$$goroot/bin/go" test ./...; }
 
-# allele on itself: the lines changed since BASE; fails when a mutant
+# alel on itself: the lines changed since BASE; fails when a mutant
 # survives or no test reaches it.
 # The branch point with origin/main, not the local main ref: a stale
 # main (as on a VM made from an old snapshot) made the diff take in
@@ -47,10 +47,10 @@ FLAGS ?=
 # test like "up a b" into a real "up a", which makes a VM.
 MUTATE_PKGS = $(shell go list ./... | grep -v -e /pkg/rex$$ -e /pkg/boxd$$ -e /pkg/herd$$ -e /cmd/herd$$)
 mutate:
-	go run ./cmd/allele $(FLAGS) -strict -diff $(BASE) $(MUTATE_PKGS)
+	go run ./cmd/alel $(FLAGS) -strict -diff $(BASE) $(MUTATE_PKGS)
 
 # pkg/rex against this machine's Rex (a session for a few seconds), and
-# pkg/boxd and pkg/herd against real VMs from the allele-base snapshot:
+# pkg/boxd and pkg/herd against real VMs from the alel-base snapshot:
 # about three minutes, both of a no-payment org's two machine slots, a
 # few cents of credit and a short Claude Code turn; removed at the end.
 e2e:
@@ -69,7 +69,7 @@ snapshot:
 
 # boxd dev VMs, one per feature; scripts/devbox holds the logic and
 # docs/devbox.md the flow.
-VM_BASE ?= allele-base
+VM_BASE ?= alel-base
 VM_TTL ?= 7d
 DEVBOX = @VM_BASE=$(VM_BASE) VM_TTL=$(VM_TTL) scripts/devbox
 

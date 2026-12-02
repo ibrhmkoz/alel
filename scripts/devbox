@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# boxd dev VMs for allele, one per feature, made from the $VM_BASE
+# boxd dev VMs for alel, one per feature, made from the $VM_BASE
 # snapshot; see docs/devbox.md. Rex reaches each as host NAME.boxd.
 #
 #   scripts/devbox new NAME   VM from the snapshot (idempotent: on a running VM, another tab)
@@ -10,7 +10,7 @@
 #   scripts/devbox refresh    snapshot brought up to date with main
 set -euo pipefail
 
-VM_BASE=${VM_BASE:-allele-base}
+VM_BASE=${VM_BASE:-alel-base}
 VM_TTL=${VM_TTL:-7d}
 
 usage() {
@@ -58,11 +58,11 @@ cmd_new() {
 	rex_has_host "$host" || rex hosts add "$host" "ssh://$host"
 	# The session waits on the VM for other devices, such as a phone.
 	rex -S "$host" session ls | awk '{print $1}' | grep -qx "$name" ||
-		rex -S "$host" new "$name" -c /home/boxd/allele >/dev/null
+		rex -S "$host" new "$name" -c /home/boxd/alel >/dev/null
 	# The Rex app takes no outside request to show the VM's session, so
-	# from a Rex terminal the tab is an ssh shell in ~/allele instead.
+	# from a Rex terminal the tab is an ssh shell in ~/alel instead.
 	if [ -n "${REX_BLOCK:-}" ]; then
-		rex window new "$name" -- ssh -t "$host" 'cd ~/allele && exec bash -l' >/dev/null
+		rex window new "$name" -- ssh -t "$host" 'cd ~/alel && exec bash -l' >/dev/null
 	else
 		echo "Rex session $name waits on host $host; or run: boxd connect $name"
 	fi
@@ -108,8 +108,8 @@ cmd_agent() {
 		cmd="$cmd \"\$(cat $file)\""
 	fi
 	rex -S "$host" session ls | awk '{print $1}' | grep -qx "$name" ||
-		rex -S "$host" new "$name" -c /home/boxd/allele >/dev/null
-	rex -S "$host" run -s "$name" -c /home/boxd/allele --label "$harness" -- bash -lc "$cmd"
+		rex -S "$host" new "$name" -c /home/boxd/alel >/dev/null
+	rex -S "$host" run -s "$name" -c /home/boxd/alel --label "$harness" -- bash -lc "$cmd"
 	echo "$harness runs in Rex session $name on host $host"
 }
 
@@ -144,7 +144,7 @@ cmd_refresh() {
 	fi
 	create "$VM_BASE" --from-snapshot "$VM_BASE" --delete-after 1h
 	wait_ssh "$VM_BASE"
-	ssh "$VM_BASE.boxd" 'bash -lc "cd ~/allele && git pull -q --ff-only && scripts/devbox-bootstrap.sh && scripts/devbox-agents.sh"'
+	ssh "$VM_BASE.boxd" 'bash -lc "cd ~/alel && git pull -q --ff-only && scripts/devbox-bootstrap.sh && scripts/devbox-agents.sh"'
 	boxd snapshots save "$VM_BASE" "$VM_BASE"
 	boxd machine rm -y "$VM_BASE"
 }

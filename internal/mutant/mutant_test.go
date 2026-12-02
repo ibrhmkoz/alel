@@ -18,8 +18,8 @@ import (
 
 	"golang.org/x/tools/go/packages"
 
-	"github.com/ibrhmkoz/allele/internal/mutant"
-	"github.com/ibrhmkoz/allele/pkg/assert"
+	"github.com/ibrhmkoz/alel/internal/mutant"
+	"github.com/ibrhmkoz/alel/pkg/assert"
 )
 
 // stdImporter caches standard library packages across tests so each test
@@ -609,7 +609,7 @@ func work(l Logger, w io.Writer, n int, debug bool) []int {
 	}
 	out := make([]int, 0, n+1)
 	fmt.Fprintf(w, "%d\n", n+2)
-	out = append(out, n*3) //allele:ignore
+	out = append(out, n*3) //alel:ignore
 	return out
 }
 `
@@ -641,7 +641,7 @@ func work(l Logger, w io.Writer, n int, debug bool) []int {
 		fmt.Fprintf(&b, "%d %s ×%d: %s\n", k.line, k.op, count[k], k.arid)
 	}
 	// Logging, as a statement or behind an if that does nothing else, a
-	// slice's capacity, and a line marked allele:ignore are arid. Writing to
+	// slice's capacity, and a line marked alel:ignore are arid. Writing to
 	// a writer the caller passed is output, not logging.
 	assert.EqualText(t, b.String(), `
 		15 SDL ×1: logging
@@ -654,8 +654,8 @@ func work(l Logger, w io.Writer, n int, debug bool) []int {
 		20 AOR ×4: capacity hint
 		21 SDL ×1: -
 		21 AOR ×4: -
-		22 SDL ×1: allele:ignore
-		22 AOR ×4: allele:ignore
+		22 SDL ×1: alel:ignore
+		22 AOR ×4: alel:ignore
 	`)
 }
 
@@ -683,7 +683,7 @@ type streams struct{ Stdout io.Writer }
 func getStreams() streams { return streams{} }
 
 func f(n int, flag bool, l myLogger, sp Span, st streams) int {
-	//allele:ignore
+	//alel:ignore
 	n += 1
 	// regular comment
 	n += 2
@@ -745,7 +745,7 @@ func f(n int, flag bool, l myLogger, sp Span, st streams) int {
 		fmt.Fprintf(&b, "%d %s\n", line, byLine[line])
 	}
 	assert.EqualText(t, b.String(), `
-		25 allele:ignore
+		25 alel:ignore
 		27 -
 		28 logging
 		29 logging

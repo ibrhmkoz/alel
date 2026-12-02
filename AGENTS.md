@@ -1,0 +1,41 @@
+# Agent guide for allele
+
+## Tests: call the API, no wrapper helpers
+
+A test calls the code under test directly, so the reader sees which API each line uses. Don't wrap calls in small helpers that hide the call and its error check:
+
+```go
+// No: the reader can't see that this is vm.Run.
+func run(t *testing.T, vm *herd.VM, script string) string {
+	t.Helper()
+	out, err := vm.Run(t.Context(), script)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return out
+}
+
+// Yes: repeat the call and the error check.
+out, err := vm.Run(ctx, "cat ~/.herd-e2e/rules.md")
+if err != nil {
+	t.Fatal(err)
+}
+assert.EqualText(t, out, "be brief\n")
+```
+
+When a test needs ceremony to check something (list everything, find one item, blank out fields that change, rebuild a value to print it), the code lacks an abstraction. Add it to the code, usually as a `String()`, and assert on that:
+
+```go
+// No: a helper that digs one VM out of the list and masks its name and TTL.
+assert.Prints(t, entry(t, h, name), `...`)
+
+// Yes: the VM prints itself.
+assert.Prints(t, vm, `
+	herd-e2e  running
+	  shell  -
+`)
+```
+
+## Code that composes external tools: test against the real tools
+
+When a package only composes CLIs (boxd, rex, ssh), don't put interfaces and fakes in front of them: the interfaces mirror the CLIs and the fakes only test themselves. Call the commands directly and test against the real tools in an e2e test behind an env var (see `internal/herd/e2e_test.go`, `make herd-e2e`). Keep only the parts that need no tool (validation, formatting) as fast tests.

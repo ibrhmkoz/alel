@@ -18,16 +18,8 @@ func TestMachine(t *testing.T) {
 	}
 	ctx := t.Context()
 	// A run that died halfway leaves boxd-e2e behind; start clean.
-	ms, err := boxd.List(ctx)
-	if err != nil {
+	if err := boxd.Remove(ctx, "boxd-e2e"); err != nil {
 		t.Fatal(err)
-	}
-	for _, m := range ms {
-		if m.Name() == "boxd-e2e" {
-			if err := m.Remove(ctx); err != nil {
-				t.Fatal(err)
-			}
-		}
 	}
 
 	m, err := boxd.Ensure(ctx, "boxd-e2e", "alel-base", "1h")
@@ -35,7 +27,7 @@ func TestMachine(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() {
-		if err := m.Remove(context.Background()); err != nil {
+		if err := boxd.Remove(context.Background(), "boxd-e2e"); err != nil {
 			t.Errorf("cleanup: %v; remove machine boxd-e2e by hand", err)
 		}
 	})
@@ -71,22 +63,27 @@ func TestMachine(t *testing.T) {
 	}
 	assert.EqualText(t, out, "a\n$HOME\n")
 
-	ms, err = boxd.List(ctx)
+	ms, err := boxd.List(ctx)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !slices.ContainsFunc(ms, func(o *boxd.Machine) bool { return o.Name() == "boxd-e2e" && o.Status() == "running" }) {
-		t.Errorf("boxd-e2e not listed as running")
+	if !slices.Contains(ms, boxd.Info{Name: "boxd-e2e", Status: "running"}) {
+		t.Errorf("boxd-e2e not listed as running: %v", ms)
 	}
 
-	if err := m.Remove(ctx); err != nil {
+	if err := boxd.Remove(ctx, "boxd-e2e"); err != nil {
 		t.Fatal(err)
 	}
 	ms, err = boxd.List(ctx)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if slices.ContainsFunc(ms, func(o *boxd.Machine) bool { return o.Name() == "boxd-e2e" }) {
+	if slices.ContainsFunc(ms, func(i boxd.Info) bool { return i.Name == "boxd-e2e" }) {
 		t.Errorf("boxd-e2e still listed after Remove")
+	}
+
+	// Removing a machine that's gone succeeds.
+	if err := boxd.Remove(ctx, "boxd-e2e"); err != nil {
+		t.Fatal(err)
 	}
 }

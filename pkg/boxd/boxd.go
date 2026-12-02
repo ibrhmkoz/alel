@@ -4,7 +4,10 @@
 //
 //	m, err := boxd.Ensure(ctx, "feat-a", "alel-base", "7d") // returns once ssh answers
 //	out, err := m.Exec(ctx, "/home/boxd/alel", "make ci")
-//	err = m.Remove(ctx)
+//	err = boxd.Remove(ctx, "feat-a")
+//
+// List returns plain Info, not Machines: a listed machine may be asleep
+// or stopped, so only Ensure hands out a Machine to run things on.
 //
 // It hides boxd's quirks: a machine NAME is the ssh host NAME.boxd,
 // which answers a few seconds after boxd says the machine exists; a bare
@@ -23,13 +26,18 @@ import (
 	"github.com/ibrhmkoz/alel/pkg/command"
 )
 
-// Machine is a boxd VM.
+// Info is a machine as boxd machine list reports it.
+type Info struct {
+	Name, Status string
+}
+
+// Machine is a boxd VM that answered ssh when Ensure returned it.
 type Machine struct {
-	name, status string
+	name string
 }
 
 // List returns the org's machines.
-func List(ctx context.Context) ([]*Machine, error) {
+func List(ctx context.Context) ([]Info, error) {
 	var raw []struct {
 		Name   string `json:"name"`
 		Status string `json:"status"`
@@ -37,9 +45,9 @@ func List(ctx context.Context) ([]*Machine, error) {
 	if err := command.Decode(ctx, &raw, "boxd", "machine", "list", "--json"); err != nil {
 		return nil, err
 	}
-	ms := make([]*Machine, len(raw))
+	ms := make([]Info, len(raw))
 	for i, r := range raw {
-		ms[i] = &Machine{name: r.Name, status: r.Status}
+		ms[i] = Info{Name: r.Name, Status: r.Status}
 	}
 	return ms, nil
 }
@@ -53,14 +61,14 @@ func Ensure(ctx context.Context, name, snapshot, ttl string) (*Machine, error) {
 	if err != nil {
 		return nil, err
 	}
-	if !slices.ContainsFunc(ms, func(m *Machine) bool { return m.name == name }) {
+	if !slices.ContainsFunc(ms, func(i Info) bool { return i.Name == name }) {
 		// On a terminal boxd asks "Connect now?" and waits; Exec's empty
 		// stdin skips the question.
 		if err := command.Run(ctx, "boxd", "machine", "new", name, "--from-snapshot", snapshot, "--delete-after", ttl); err != nil {
 			return nil, err
 		}
 	}
-	m := &Machine{name: name, status: "running"}
+	m := &Machine{name: name}
 	return m, m.ready(ctx)
 }
 
@@ -69,9 +77,6 @@ func (m *Machine) Name() string { return m.name }
 
 // Host is the machine's ssh host.
 func (m *Machine) Host() string { return m.name + ".boxd" }
-
-// Status is the machine's state as of List, or "running" from Ensure.
-func (m *Machine) Status() string { return m.status }
 
 // ready waits until the machine answers ssh, waking it if boxd scaled
 // it to zero.
@@ -108,16 +113,16 @@ func (m *Machine) Write(ctx context.Context, file, content string) error {
 	return err
 }
 
-// Remove deletes the machine and returns once List no longer shows it,
+// Remove deletes machine name and returns once List no longer shows it,
 // which takes boxd a few seconds. A machine already gone is no error.
-func (m *Machine) Remove(ctx context.Context) error {
-	rmErr := command.Run(ctx, "boxd", "machine", "rm", "-y", m.name)
+func Remove(ctx context.Context, name string) error {
+	rmErr := command.Run(ctx, "boxd", "machine", "rm", "-y", name)
 	for range 30 {
 		ms, err := List(ctx)
 		if err != nil {
 			return err
 		}
-		if !slices.ContainsFunc(ms, func(o *Machine) bool { return o.name == m.name }) {
+		if !slices.ContainsFunc(ms, func(i Info) bool { return i.Name == name }) {
 			return nil
 		}
 		if rmErr != nil {
@@ -129,5 +134,5 @@ func (m *Machine) Remove(ctx context.Context) error {
 		case <-time.After(time.Second):
 		}
 	}
-	return fmt.Errorf("%s: still listed 30s after boxd machine rm", m.name)
+	return fmt.Errorf("%s: still listed 30s after boxd machine rm", name)
 }

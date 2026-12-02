@@ -42,6 +42,7 @@ func TestOnARealVM(t *testing.T) {
 		t.Fatal(err)
 	}
 	assert.EqualText(t, vm.Host(), "kovan-e2e.kovan")
+	assert.EqualText(t, vm.Endpoint(), "ssh://kovan-e2e.boxd")
 	hosts, err := rex.Hosts(ctx)
 	if err != nil {
 		t.Fatal(err)

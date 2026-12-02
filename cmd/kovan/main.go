@@ -130,8 +130,10 @@ func command(ctx context.Context, args []string, cfg kovan.Config, stdout io.Wri
 			return err
 		}
 		// The Rex app shows another host's sessions only once you switch
-		// to it; nothing outside the app can switch it yet.
-		_, _ = fmt.Fprintf(stdout, "%swatch it: Rex app, Switch Host, %s\n", info, vm.Host())
+		// to it; nothing outside the app can switch it yet. Host is a
+		// label in the app's host list, not an address: the connect box
+		// needs Endpoint.
+		_, _ = fmt.Fprintf(stdout, "%swatch it in the Rex app:\n  Switch Host: %s\n  or connect to: %s\n", info, vm.Host(), vm.Endpoint())
 	case cmd == "ls" && len(args) == 0:
 		fleet, err := kovan.List(ctx)
 		if err != nil {

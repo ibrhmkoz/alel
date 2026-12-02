@@ -91,7 +91,7 @@ func Up(ctx context.Context, name string, cfg Config) (*VM, error) {
 	if _, err := vm.Exec(ctx, syncRepo); err != nil {
 		return nil, fmt.Errorf("update repo: %w", err)
 	}
-	if err := rex.EnsureHost(ctx, vm.Host(), "ssh://"+m.Host()); err != nil {
+	if err := rex.EnsureHost(ctx, vm.Host(), vm.Endpoint()); err != nil {
 		return nil, fmt.Errorf("add Rex host %s: %w", vm.Host(), err)
 	}
 	server := rex.Remote(vm.Host())
@@ -130,6 +130,11 @@ type VM struct {
 
 // Host is the VM's Rex host label, NAME.kovan.
 func (v *VM) Host() string { return rexHost(v.machine.Name()) }
+
+// Endpoint is where the Rex host reaches the VM, such as
+// ssh://feat-a.boxd. Host is only a label in Rex's host list; Endpoint is
+// what Rex's connect box and rex -S take.
+func (v *VM) Endpoint() string { return "ssh://" + v.machine.Host() }
 
 // Info returns the VM and its tabs as they are now.
 func (v *VM) Info(ctx context.Context) (VMInfo, error) {

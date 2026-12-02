@@ -3,14 +3,14 @@
 // keyboard does.
 //
 // A [Server] is a running Rex daemon: [Local] is the one on this
-// machine, [Host] the one on a remote machine. The hierarchy is
+// machine, [Remote] the one on a remote machine. The hierarchy is
 // [Server] → [Session] → [Block]: a server holds sessions, a session
 // holds blocks, and a block is a terminal with a program in it.
 //
 // A host is not a Server but a record: a label and how to reach a
 // remote machine, such as ssh://devbox. Rex keeps hosts in your home,
 // so every device that follows it sees them. [EnsureHost] makes one; then
-// rex -S label, the Rex app's Switch Host, and Host(label) reach the
+// rex -S label, the Rex app's Switch Host, and [Remote] reach the
 // daemon on that machine.
 //
 //	s, err := rex.Local().NewSession(ctx, "build", "/src/app")
@@ -84,7 +84,7 @@ func hasHost(ctx context.Context, label string) (bool, error) {
 }
 
 // Server is a running Rex daemon, the one that holds sessions: on this
-// machine (Local) or on the machine a host reaches (Host).
+// machine ([Local]) or on a remote host ([Remote]).
 type Server struct {
 	host string // a host's label; empty for this machine
 }
@@ -92,9 +92,9 @@ type Server struct {
 // Local is the Rex daemon on this machine.
 func Local() *Server { return &Server{} }
 
-// Host is the Rex daemon on the machine host label reaches, as
-// rex -S label does. The host must be recorded first; see [EnsureHost].
-func Host(label string) *Server { return &Server{host: label} }
+// Remote is the Rex daemon on the remote host with label, as rex -S label
+// reaches it. The host must be recorded first; see [EnsureHost].
+func Remote(label string) *Server { return &Server{host: label} }
 
 func (s *Server) argv(args ...string) []string {
 	if s.host == "" {

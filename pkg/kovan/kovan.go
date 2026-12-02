@@ -90,7 +90,7 @@ func Up(ctx context.Context, name string, cfg Config) (*VM, error) {
 	if err := rex.EnsureHost(ctx, vm.Host(), "ssh://"+m.Host()); err != nil {
 		return nil, fmt.Errorf("add Rex host %s: %w", vm.Host(), err)
 	}
-	srv := rex.Host(vm.Host())
+	srv := rex.Remote(vm.Host())
 	ss, err := srv.Sessions(ctx, rex.SessionFilter{Label: name})
 	if err != nil {
 		return nil, fmt.Errorf("list sessions on %s: %w", vm.Host(), err)
@@ -251,7 +251,7 @@ func List(ctx context.Context) (Fleet, error) {
 		// made ls take seconds per VM.
 		wg.Go(func() {
 			host := rexHost(m.Name)
-			ss, err := rex.Host(host).Sessions(ctx, rex.SessionFilter{Label: m.Name})
+			ss, err := rex.Remote(host).Sessions(ctx, rex.SessionFilter{Label: m.Name})
 			if err != nil {
 				f.VMs[i].Note = fmt.Sprintf("unreachable: list sessions on %s: %v", host, err)
 				return

@@ -6,12 +6,12 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/ibrhmkoz/allele/internal/herd"
 	"github.com/ibrhmkoz/allele/pkg/assert"
+	"github.com/ibrhmkoz/allele/pkg/herd"
 )
 
 // These cases all stop before herd runs boxd, rex or ssh; the commands
-// themselves run against a real VM in internal/herd's e2e test.
+// themselves run against a real VM in pkg/herd's e2e test.
 
 func herdCmd(t *testing.T, args ...string) (code int, stdout, stderr string) {
 	t.Helper()

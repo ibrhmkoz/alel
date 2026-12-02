@@ -7,8 +7,8 @@ import (
 	"testing"
 	"testing/quick"
 
-	"github.com/ibrhmkoz/allele/internal/command"
 	"github.com/ibrhmkoz/allele/pkg/assert"
+	"github.com/ibrhmkoz/allele/pkg/command"
 )
 
 func TestExecReturnsStdout(t *testing.T) {

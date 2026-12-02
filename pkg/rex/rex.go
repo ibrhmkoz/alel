@@ -19,7 +19,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/ibrhmkoz/allele/internal/command"
+	"github.com/ibrhmkoz/allele/pkg/command"
 )
 
 // Hosts returns the labels of the hosts this machine knows.

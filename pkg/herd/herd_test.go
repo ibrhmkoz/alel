@@ -5,8 +5,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/ibrhmkoz/allele/internal/herd"
 	"github.com/ibrhmkoz/allele/pkg/assert"
+	"github.com/ibrhmkoz/allele/pkg/herd"
 )
 
 func TestBadNamesAreRefusedBeforeAnythingRuns(t *testing.T) {

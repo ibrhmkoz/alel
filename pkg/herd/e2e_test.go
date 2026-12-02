@@ -10,8 +10,8 @@ import (
 
 	"golang.org/x/sync/errgroup"
 
-	"github.com/ibrhmkoz/allele/internal/herd"
 	"github.com/ibrhmkoz/allele/pkg/assert"
+	"github.com/ibrhmkoz/allele/pkg/herd"
 	"github.com/ibrhmkoz/allele/pkg/rex"
 )
 

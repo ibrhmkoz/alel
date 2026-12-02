@@ -20,7 +20,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/ibrhmkoz/allele/internal/command"
+	"github.com/ibrhmkoz/allele/pkg/command"
 )
 
 // Machine is a boxd VM.

@@ -23,7 +23,7 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/ibrhmkoz/allele/internal/herd"
+	"github.com/ibrhmkoz/allele/pkg/herd"
 )
 
 func main() {

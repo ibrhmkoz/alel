@@ -63,7 +63,7 @@ From the laptop, in this repo:
 ```sh
 make vm NAME=feat-xyz      # VM from the snapshot; run from Rex, a new tab opens on it in ~/allele
 make vm NAME=feat-xyz      # again on a running VM: just another tab
-make vm-agent NAME=feat-xyz TASK='implement item 3 of docs/backlog.md'   # Claude Code on it
+make vm-agent NAME=feat-xyz TASK='implement item 13 of docs/backlog/'   # Claude Code on it
 make vm-agent NAME=feat-xyz AGENT=agy TASK='review PR #18'               # or agy (Gemini)
 make vm-ls                 # your VMs and snapshots
 make vm-rm NAME=feat-xyz   # VM and Rex host gone; fine if already gone

@@ -171,13 +171,14 @@ func (s *Session) Run(ctx context.Context, label, dir string, argv ...string) (*
 }
 
 // Start starts argv in dir in a new window labeled label and returns
-// its block without waiting for the program. It leaves the focus where
-// it was, so it doesn't pull a person watching the session away.
+// its block without waiting for the program. The new window becomes the
+// session's active one, so whoever switches to the session sees the
+// program; a person already watching the session is moved to it too.
 func (s *Session) Start(ctx context.Context, label, dir string, argv ...string) (*Block, error) {
 	var out struct {
 		Blocks []string `json:"block_ids"`
 	}
-	args := append([]string{"run", "-s", s.id, "-c", dir, "--label", label, "--focus=false", "--json", "--"}, argv...)
+	args := append([]string{"run", "-s", s.id, "-c", dir, "--label", label, "--json", "--"}, argv...)
 	if err := command.Decode(ctx, &out, s.server.argv(args...)...); err != nil {
 		return nil, err
 	}

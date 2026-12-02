@@ -42,7 +42,7 @@ func TestMachine(t *testing.T) {
 		}
 	}
 
-	m, err := boxd.Create(ctx, "boxd-e2e", "alel-base", "1h")
+	m, err := boxd.Ensure(ctx, "boxd-e2e", "alel-base", "1h")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -52,8 +52,22 @@ func TestMachine(t *testing.T) {
 		}
 	})
 
+	// A second Ensure finds the machine instead of making another.
+	if err := m.Write(ctx, ".boxd-e2e/mark", "first\n"); err != nil {
+		t.Fatal(err)
+	}
+	m, err = boxd.Ensure(ctx, "boxd-e2e", "alel-base", "1h")
+	if err != nil {
+		t.Fatal(err)
+	}
+	out, err := m.Exec(ctx, "/home/boxd", "cat .boxd-e2e/mark")
+	if err != nil {
+		t.Fatal(err)
+	}
+	assert.EqualText(t, out, "first\n")
+
 	// A login shell, in the given dir: mise's go is on PATH.
-	out, err := m.Exec(ctx, "/home/boxd/alel", "pwd && command -v go")
+	out, err = m.Exec(ctx, "/home/boxd/alel", "pwd && command -v go")
 	if err != nil {
 		t.Fatal(err)
 	}

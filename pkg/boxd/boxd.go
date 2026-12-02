@@ -1,8 +1,8 @@
 // Package boxd drives boxd (boxd.sh) machines, scale-to-zero Linux
-// VMs, through the boxd CLI and ssh on PATH: list, create from a
-// snapshot, run scripts, write files, remove.
+// VMs, through the boxd CLI and ssh on PATH: list, ensure (create from a
+// snapshot or reuse), run scripts, write files, remove.
 //
-//	m, err := boxd.Create(ctx, "feat-a", "alel-base", "7d") // returns once ssh answers
+//	m, err := boxd.Ensure(ctx, "feat-a", "alel-base", "7d") // returns once ssh answers
 //	out, err := m.Exec(ctx, "/home/boxd/alel", "make ci")
 //	err = m.Remove(ctx)
 //
@@ -44,13 +44,21 @@ func List(ctx context.Context) ([]*Machine, error) {
 	return ms, nil
 }
 
-// Create makes machine name from snapshot, deleted ttl later (such as
-// "7d"), and returns it once it answers ssh.
-func Create(ctx context.Context, name, snapshot, ttl string) (*Machine, error) {
-	// On a terminal boxd asks "Connect now?" and waits; Exec's empty
-	// stdin skips the question.
-	if err := command.Run(ctx, "boxd", "machine", "new", name, "--from-snapshot", snapshot, "--delete-after", ttl); err != nil {
+// Ensure returns machine name once it answers ssh, making it if it
+// doesn't exist and waking it if boxd scaled it to zero. snapshot and
+// ttl (such as "7d") apply only to a new machine: an existing one keeps
+// its own.
+func Ensure(ctx context.Context, name, snapshot, ttl string) (*Machine, error) {
+	ms, err := List(ctx)
+	if err != nil {
 		return nil, err
+	}
+	if !slices.ContainsFunc(ms, func(m *Machine) bool { return m.name == name }) {
+		// On a terminal boxd asks "Connect now?" and waits; Exec's empty
+		// stdin skips the question.
+		if err := command.Run(ctx, "boxd", "machine", "new", name, "--from-snapshot", snapshot, "--delete-after", ttl); err != nil {
+			return nil, err
+		}
 	}
 	m := &Machine{name: name, status: "running"}
 	return m, m.Ready(ctx)
@@ -68,7 +76,7 @@ func Host(name string) string { return name + ".boxd" }
 // NameOf is the machine name whose ssh host is host, if host is one.
 func NameOf(host string) (string, bool) { return strings.CutSuffix(host, ".boxd") }
 
-// Status is the machine's state as of List or Create.
+// Status is the machine's state as of List, or "running" from Ensure.
 func (m *Machine) Status() string { return m.status }
 
 // Ready waits until the machine answers ssh, waking it if boxd scaled

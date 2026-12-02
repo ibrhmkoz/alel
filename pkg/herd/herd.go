@@ -72,17 +72,9 @@ func (h *Herd) Up(ctx context.Context, name string) (*VM, error) {
 	if ttl == "" {
 		ttl = DefaultTTL
 	}
-	ms, err := boxd.List(ctx)
+	m, err := boxd.Ensure(ctx, name, h.Snapshot, ttl)
 	if err != nil {
-		return nil, fmt.Errorf("list machines: %w", err)
-	}
-	m := find(ms, name)
-	if m == nil {
-		if m, err = boxd.Create(ctx, name, h.Snapshot, ttl); err != nil {
-			return nil, fmt.Errorf("create %s: %w", name, err)
-		}
-	} else if err := m.Ready(ctx); err != nil {
-		return nil, err
+		return nil, fmt.Errorf("ensure %s: %w", name, err)
 	}
 	vm := &VM{machine: m, dir: h.Dir}
 	// Files go over on every Up, not just the first: the laptop's copy

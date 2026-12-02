@@ -7,7 +7,7 @@
 #   docs/faulttrees.sh docs/data-faults/*.ndjson > trees.txt
 set -eu
 root=$(cd "$(dirname "$0")/../.." && pwd)
-cache=${CORPUS_CACHE:-${XDG_CACHE_HOME:-$HOME/.cache}/allele-corpus}
+cache=${CORPUS_CACHE:-${XDG_CACHE_HOME:-$HOME/.cache}/alel-corpus}
 for rows in "$@"; do
 	name=$(basename "$rows" .ndjson)
 	repo=$cache/$name

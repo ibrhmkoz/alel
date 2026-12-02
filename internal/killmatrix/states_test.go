@@ -5,8 +5,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/ibrhmkoz/allele/pkg/assert"
-	"github.com/ibrhmkoz/allele/pkg/gotest"
+	"github.com/ibrhmkoz/alel/pkg/assert"
+	"github.com/ibrhmkoz/alel/pkg/gotest"
 )
 
 func out(names ...string) []byte {

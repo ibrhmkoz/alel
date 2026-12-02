@@ -11,10 +11,10 @@ import (
 	"strings"
 	"time"
 
-	"github.com/ibrhmkoz/allele/internal/killmatrix"
-	"github.com/ibrhmkoz/allele/internal/mutant"
-	"github.com/ibrhmkoz/allele/pkg/ndjson"
-	"github.com/ibrhmkoz/allele/pkg/unidiff"
+	"github.com/ibrhmkoz/alel/internal/killmatrix"
+	"github.com/ibrhmkoz/alel/internal/mutant"
+	"github.com/ibrhmkoz/alel/pkg/ndjson"
+	"github.com/ibrhmkoz/alel/pkg/unidiff"
 )
 
 type options struct {
@@ -29,7 +29,7 @@ type options struct {
 func choose(o options, path string, ms []mutant.Mutant) []int {
 	if o.diff != nil {
 		r, err := filepath.Rel(o.diffRoot, path)
-		if err != nil { //allele:ignore diffRoot and path are both absolute paths in the repo
+		if err != nil { //alel:ignore diffRoot and path are both absolute paths in the repo
 			return nil
 		}
 		path = filepath.ToSlash(r)

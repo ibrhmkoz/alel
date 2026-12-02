@@ -141,5 +141,5 @@ agreement, or a run that showed the mutant changes behavior or does not.
 
 The commands are in the notebook's last cell. They need the corpus clones
 (`corpus.sh` makes them under `$CORPUS_CACHE`, by default
-`~/.cache/allele-corpus`) and, for the real faults, the repositories' full
+`~/.cache/alel-corpus`) and, for the real faults, the repositories' full
 history (`git fetch --unshallow`).

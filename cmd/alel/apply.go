@@ -15,7 +15,7 @@ import (
 
 	"golang.org/x/tools/go/packages"
 
-	"github.com/ibrhmkoz/allele/internal/mutant"
+	"github.com/ibrhmkoz/alel/internal/mutant"
 )
 
 // apply writes one mutant of target, "file:line" or "file:line:n" for the
@@ -40,8 +40,8 @@ func apply(ctx context.Context, dir, target string, force bool) (string, error) 
 		return "", err
 	}
 	src, err := os.ReadFile(abs)
-	if err != nil { //allele:ignore load found the file a moment ago
-		return "", err //allele:ignore as above
+	if err != nil { //alel:ignore load found the file a moment ago
+		return "", err //alel:ignore as above
 	}
 	var cands []mutant.Mutant
 	for _, m := range mutant.Find(pkg.Fset, f, src, pkg.TypesInfo) {
@@ -67,21 +67,21 @@ func apply(ctx context.Context, dir, target string, force bool) (string, error) 
 		if !force {
 			return "", fmt.Errorf("%s has uncommitted changes; commit or stash them, or add -force", file)
 		}
-		b, err := os.CreateTemp("", "allele-"+filepath.Base(file)+".*.orig")
-		if err != nil { //allele:ignore
-			return "", err //allele:ignore
+		b, err := os.CreateTemp("", "alel-"+filepath.Base(file)+".*.orig")
+		if err != nil { //alel:ignore
+			return "", err //alel:ignore
 		}
 		backup = b.Name()
 		_, werr := b.Write(src)
-		if err := errors.Join(werr, b.Close()); err != nil { //allele:ignore
-			_ = os.Remove(backup) //allele:ignore
-			return "", err        //allele:ignore
+		if err := errors.Join(werr, b.Close()); err != nil { //alel:ignore
+			_ = os.Remove(backup) //alel:ignore
+			return "", err        //alel:ignore
 		}
 		undo = fmt.Sprintf("cp %s %s", shellQuote(backup), shellQuote(abs))
 	}
 
-	if err := os.WriteFile(abs, m.Apply(src), 0o644); err != nil { //allele:ignore the file was just read
-		return "", err //allele:ignore
+	if err := os.WriteFile(abs, m.Apply(src), 0o644); err != nil { //alel:ignore the file was just read
+		return "", err //alel:ignore
 	}
 	build := exec.CommandContext(ctx, "go", "build", "-o", os.DevNull, "./"+filepath.ToSlash(filepath.Dir(file)))
 	build.Dir = dir
@@ -122,8 +122,8 @@ func load(ctx context.Context, dir, file string) (*packages.Package, *ast.File, 
 		Mode:    packages.NeedName | packages.NeedFiles | packages.NeedSyntax | packages.NeedTypes | packages.NeedTypesInfo,
 	}
 	pkgs, err := packages.Load(cfg, "./"+filepath.ToSlash(filepath.Dir(file)))
-	if err != nil { //allele:ignore
-		return nil, nil, err //allele:ignore
+	if err != nil { //alel:ignore
+		return nil, nil, err //alel:ignore
 	}
 	for _, pkg := range pkgs {
 		if len(pkg.Errors) > 0 {
@@ -154,7 +154,7 @@ func shellQuote(s string) string {
 func applyCommand(ctx context.Context, dir, target string, force bool, stdout, stderr io.Writer) int {
 	msg, err := apply(ctx, dir, target, force)
 	if err != nil {
-		_, _ = fmt.Fprintln(stderr, "allele:", err)
+		_, _ = fmt.Fprintln(stderr, "alel:", err)
 		return 2
 	}
 	_, _ = fmt.Fprint(stdout, msg)

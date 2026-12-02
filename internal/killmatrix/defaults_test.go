@@ -6,9 +6,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/ibrhmkoz/allele/internal/killmatrix"
-	"github.com/ibrhmkoz/allele/internal/mutant"
-	"github.com/ibrhmkoz/allele/pkg/assert"
+	"github.com/ibrhmkoz/alel/internal/killmatrix"
+	"github.com/ibrhmkoz/alel/internal/mutant"
+	"github.com/ibrhmkoz/alel/pkg/assert"
 )
 
 func TestZeroRunnerDefaults(t *testing.T) {
@@ -22,7 +22,7 @@ func Other(x int) bool { return x > 0 }
 		"p_test.go": `package zerorun
 import ("os"; "testing"; "time")
 func TestF(t *testing.T) {
-	if id := os.Getenv("ALLELE"); id != "" && id != "0" {
+	if id := os.Getenv("ALEL"); id != "" && id != "0" {
 		time.Sleep(80 * time.Millisecond)
 	}
 	if !F(2) { t.Fatal() }
@@ -87,7 +87,7 @@ func Trans(x int) bool      { return x > 0 }
 		"p_test.go": `package ffpaths
 import ("os"; "testing"; "time")
 
-func isMut() bool { id := os.Getenv("ALLELE"); return id != "" && id != "0" }
+func isMut() bool { id := os.Getenv("ALEL"); return id != "" && id != "0" }
 func bump(name string) int {
 	b, _ := os.ReadFile(name)
 	_ = os.WriteFile(name, append(b, 'x'), 0o600)
@@ -245,7 +245,7 @@ func TestBatchCrashAttribution(t *testing.T) {
 		"p_test.go": `package crashattr
 import ("os"; "testing")
 func TestA(t *testing.T) {
-	if id := os.Getenv("ALLELE"); id != "" && id != "0" {
+	if id := os.Getenv("ALEL"); id != "" && id != "0" {
 		if _, err := os.Stat("once"); err != nil {
 			_ = os.WriteFile("once", nil, 0o600)
 			go func() { panic("once") }()

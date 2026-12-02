@@ -1,13 +1,13 @@
-# allele roadmap
+# alel roadmap
 
-allele was called `mutant`, and lived in a private monorepo, until
+alel was called `mutant`, and lived in a private monorepo, until
 2026-11-24; the history below keeps the old name, as do the commit
 messages ("mutant: ...").
 
 What is open, with enough context to pick it up cold. Findings live in
 [`docs/measurements.py`](docs/measurements.py); section numbers (§) refer to
 it. The working rule so far: measure an idea on the corpus before it goes
-into `cmd/allele`, and keep the measurement in the notebook.
+into `cmd/alel`, and keep the measurement in the notebook.
 
 ## The metric
 

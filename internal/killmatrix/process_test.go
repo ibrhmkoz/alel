@@ -12,7 +12,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/ibrhmkoz/allele/pkg/gotest"
+	"github.com/ibrhmkoz/alel/pkg/gotest"
 )
 
 // TestCancelHelpers builds one tiny test binary and exercises the OS-process

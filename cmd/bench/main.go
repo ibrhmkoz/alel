@@ -34,8 +34,8 @@ import (
 
 	"golang.org/x/mod/modfile"
 
-	"github.com/ibrhmkoz/allele/internal/killmatrix"
-	"github.com/ibrhmkoz/allele/pkg/ndjson"
+	"github.com/ibrhmkoz/alel/internal/killmatrix"
+	"github.com/ibrhmkoz/alel/pkg/ndjson"
 )
 
 // repos is the corpus of M v2. M v1 (to 2026-11-24) ran the first six.
@@ -44,8 +44,8 @@ var repos = []string{"glob", "go-humanize", "go-version", "semver", "shlex", "uu
 func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
 	code := cli(ctx, os.Args[1:], os.Stdout, os.Stderr)
-	stop()        //allele:ignore releasing the signal handler changes no result
-	os.Exit(code) //allele:ignore the exit code is cli's, which the tests check
+	stop()        //alel:ignore releasing the signal handler changes no result
+	os.Exit(code) //alel:ignore the exit code is cli's, which the tests check
 }
 
 // cli runs bench with args and returns its exit code: 2 for bad usage, 1
@@ -54,7 +54,7 @@ func cli(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 	fs := flag.NewFlagSet("bench", flag.ContinueOnError)
 	fs.SetOutput(stderr)
 	home, _ := os.UserHomeDir()
-	corpus := fs.String("corpus", cmp.Or(os.Getenv("CORPUS_CACHE"), filepath.Join(home, ".cache", "allele-corpus")), "directory holding the corpus clones")
+	corpus := fs.String("corpus", cmp.Or(os.Getenv("CORPUS_CACHE"), filepath.Join(home, ".cache", "alel-corpus")), "directory holding the corpus clones")
 	ref := fs.String("ref", "docs/data", "exhaustive kill matrices, one directory per repository")
 	rerun := fs.String("rerun", "docs/data-rerun", "a second exhaustive run; only mutants both agree on count toward F")
 	reps := fs.Int("reps", 3, "timed runs per build and repository")
@@ -89,7 +89,7 @@ func cli(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 			_, _ = fmt.Fprintln(stderr, "bench:", err)
 			return 1
 		}
-		defer func() { _ = f.Close() }() //allele:ignore a leaked descriptor changes no result
+		defer func() { _ = f.Close() }() //alel:ignore a leaked descriptor changes no result
 		b.rows = json.NewEncoder(f)
 	}
 	if err := b.run(ctx, bins); err != nil {

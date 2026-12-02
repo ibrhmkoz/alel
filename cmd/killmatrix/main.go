@@ -12,7 +12,7 @@ import (
 	"os"
 	"os/signal"
 
-	"github.com/ibrhmkoz/allele/internal/killmatrix"
+	"github.com/ibrhmkoz/alel/internal/killmatrix"
 )
 
 func main() {

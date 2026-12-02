@@ -28,9 +28,9 @@ import (
 
 	"golang.org/x/tools/go/packages"
 
-	"github.com/ibrhmkoz/allele/internal/mutant"
-	"github.com/ibrhmkoz/allele/pkg/fingerprint"
-	"github.com/ibrhmkoz/allele/pkg/gotest"
+	"github.com/ibrhmkoz/alel/internal/mutant"
+	"github.com/ibrhmkoz/alel/pkg/fingerprint"
+	"github.com/ibrhmkoz/alel/pkg/gotest"
 )
 
 // Matrix holds one row per mutant, one per test and one per mutant and test
@@ -166,7 +166,7 @@ func (m *Matrix) Passed() map[int]int {
 	}
 	for _, r := range m.Results {
 		// TestID 0 is the one result a cached verdict comes back as.
-		if r.Status == Survived && !r.Skipped && r.TestID != 0 { //allele:ignore > 0 is the same: test ids start at 1
+		if r.Status == Survived && !r.Skipped && r.TestID != 0 { //alel:ignore > 0 is the same: test ids start at 1
 			n[r.MutantID]++
 		}
 	}
@@ -287,14 +287,14 @@ type Runner struct {
 	sem chan struct{}
 }
 
-func (r Runner) acquire() { r.sem <- struct{}{} } //allele:ignore
+func (r Runner) acquire() { r.sem <- struct{}{} } //alel:ignore
 
-func (r Runner) release() { <-r.sem } //allele:ignore
+func (r Runner) release() { <-r.sem } //alel:ignore
 
 func (r Runner) Run(ctx context.Context, dir string, patterns ...string) (*Matrix, error) {
 	r = r.withDefaults()
 	// Cost-only skip when CacheDir is empty (loadCache/saveCache no-op on "").
-	useCache := r.CacheDir != "" && r.FailFast //allele:ignore
+	useCache := r.CacheDir != "" && r.FailFast //alel:ignore
 	cfg := &packages.Config{
 		Context: ctx,
 		Dir:     dir,
@@ -307,10 +307,10 @@ func (r Runner) Run(ctx context.Context, dir string, patterns ...string) (*Matri
 	slices.SortFunc(pkgs, func(a, b *packages.Package) int { return cmp.Compare(a.PkgPath, b.PkgPath) })
 
 	var prints map[string]fingerprint.Print
-	if useCache { //allele:ignore loading prints the cache does not use costs time, not verdicts
+	if useCache { //alel:ignore loading prints the cache does not use costs time, not verdicts
 		// The packages loaded above already failed on what fails here.
-		if prints, err = fingerprint.Load(ctx, dir, patterns...); err != nil { //allele:ignore
-			return nil, err //allele:ignore
+		if prints, err = fingerprint.Load(ctx, dir, patterns...); err != nil { //alel:ignore
+			return nil, err //alel:ignore
 		}
 	}
 
@@ -327,8 +327,8 @@ func (r Runner) Run(ctx context.Context, dir string, patterns ...string) (*Matri
 	}
 
 	// Throttle total concurrent build/test subprocesses across packages.
-	r.sem = make(chan struct{}, r.Workers)  //allele:ignore
-	pkgWorkers := min(len(pkgs), r.Workers) //allele:ignore
+	r.sem = make(chan struct{}, r.Workers)  //alel:ignore
+	pkgWorkers := min(len(pkgs), r.Workers) //alel:ignore
 	subs := make([]*Matrix, len(pkgs))
 	rechecks := make([]func() error, len(pkgs))
 	errs := make([]error, len(pkgs))
@@ -499,9 +499,9 @@ func (r Runner) runPackage(ctx context.Context, m *Matrix, pkg *packages.Package
 	reused := make([]bool, len(mutants))
 	reusedKillers := map[int]string{}
 	reusedResults := make([][]Result, len(mutants))
-	if useCache { //allele:ignore
+	if useCache { //alel:ignore
 		snap = r.snapshot(fp, mutants)
-		if entry, ok := loadCache(r.CacheDir, pkg.PkgPath); ok { //allele:ignore
+		if entry, ok := loadCache(r.CacheDir, pkg.PkgPath); ok { //alel:ignore
 			byKey := make(map[string]cachedMutant, len(entry.Mutants))
 			for _, cm := range entry.Mutants {
 				byKey[cm.Key] = cm
@@ -558,7 +558,7 @@ func (r Runner) runPackage(ctx context.Context, m *Matrix, pkg *packages.Package
 		if r.Pick != nil {
 			skip = make([]bool, len(mutants))
 		}
-		if schema, err = r.buildSchema(ctx, pkg, dir, tmp, sources, mutants, skip); err != nil { //allele:ignore
+		if schema, err = r.buildSchema(ctx, pkg, dir, tmp, sources, mutants, skip); err != nil { //alel:ignore
 			return err
 		}
 	}
@@ -642,7 +642,7 @@ func (r Runner) runPackage(ctx context.Context, m *Matrix, pkg *packages.Package
 		// Only tests that pass run against mutants, so only theirs count.
 		var passing []map[int]bool
 		for i, ids := range baseIDs {
-			if slices.ContainsFunc(baseTests[i], func(t Test) bool { return t.State == OK }) { //allele:ignore no other state sorts at or after "ok"
+			if slices.ContainsFunc(baseTests[i], func(t Test) bool { return t.State == OK }) { //alel:ignore no other state sorts at or after "ok"
 				passing = append(passing, ids)
 			}
 		}
@@ -705,7 +705,7 @@ func (r Runner) runPackage(ctx context.Context, m *Matrix, pkg *packages.Package
 			saveCache(r.CacheDir, pkg.PkgPath, buildCacheEntry(snap, m, reusedKillers))
 		}
 		// recheck only returns ctx.Err() on cancellation.
-		return err //allele:ignore
+		return err //alel:ignore
 	}
 	return nil
 }
@@ -717,7 +717,7 @@ func picks(pick func([]Candidate) int, mutants []Mutant, ids []map[int]bool, rec
 	reached, infected := map[int]int{}, map[int]int{}
 	for _, top := range ids {
 		for id := range top {
-			if id > 0 { //allele:ignore no mark is 0
+			if id > 0 { //alel:ignore no mark is 0
 				reached[id]++
 			} else {
 				infected[-id]++
@@ -781,7 +781,7 @@ func (r Runner) recheck(ctx context.Context, dir, bin string, tests []Test, resu
 				if ctx.Err() != nil {
 					return ctx.Err()
 				}
-				ran[top] = p //allele:ignore caching recheck per top-level test changes cost, not verdicts
+				ran[top] = p //alel:ignore caching recheck per top-level test changes cost, not verdicts
 			}
 			res.Status = FlakyKill
 			if statusOf(p.original, t.Name) == Survived && statusOf(p.mutant, t.Name) == Killed {
@@ -835,7 +835,7 @@ func (r Runner) buildSchema(ctx context.Context, pkg *packages.Package, dir, tmp
 			replace[s.name] = path
 		}
 		rt := filepath.Join(work, "zz_mutant_runtime.go")
-		if err := os.WriteFile(rt, mutant.Runtime(pkg.Name), 0o600); err != nil { //allele:ignore the OS refusing a temp file
+		if err := os.WriteFile(rt, mutant.Runtime(pkg.Name), 0o600); err != nil { //alel:ignore the OS refusing a temp file
 			return "", err
 		}
 		replace[filepath.Join(dir, "zz_mutant_runtime.go")] = rt
@@ -951,7 +951,7 @@ func (r Runner) runTests(ctx context.Context, dir, bin string, mu *Mutant, tests
 			results = append(results, Result{MutantID: mu.ID, TestID: t.ID, Status: Survived, Skipped: true})
 			continue
 		}
-		if top := gotest.Top(t.Name); top != ran { //allele:ignore caching top-level runs across subtests changes cost, not verdicts
+		if top := gotest.Top(t.Name); top != ran { //alel:ignore caching top-level runs across subtests changes cost, not verdicts
 			limit := r.limit(t.BaselineMS)
 			rep, ran = r.run(ctx, dir, bin, top, limit, mu.ID, ""), top
 			if ctx.Err() != nil {
@@ -960,13 +960,13 @@ func (r Runner) runTests(ctx context.Context, dir, bin string, mu *Mutant, tests
 		}
 		status := statusOf(rep, t.Name)
 		if status == Killed && r.Confirm {
-			if ranAgain != ran { //allele:ignore caching confirm runs across subtests changes cost, not verdicts
+			if ranAgain != ran { //alel:ignore caching confirm runs across subtests changes cost, not verdicts
 				limit := r.limit(t.BaselineMS)
 				again, ranAgain = r.run(ctx, dir, bin, ran, limit, mu.ID, ""), ran
 				original = gotest.Report{OK: true}
 				// Cost-only skip: when again passed, every leaf becomes FlakyKill
 				// and original is never read, so mutating this guard cannot change verdicts.
-				if mu.Schema && !again.OK { //allele:ignore
+				if mu.Schema && !again.OK { //alel:ignore
 					original = r.run(ctx, dir, bin, ran, limit, 0, "")
 				}
 				if ctx.Err() != nil {
@@ -1034,7 +1034,7 @@ func (r Runner) runTestsFailFast(ctx context.Context, dir, bin string, mu *Mutan
 		groups[idx].leaves = append(groups[idx].leaves, t)
 	}
 	// Fastest first: the order changes how many tests run, not verdicts.
-	slices.SortStableFunc(groups, func(a, b topGroup) int { //allele:ignore
+	slices.SortStableFunc(groups, func(a, b topGroup) int { //alel:ignore
 		return cmp.Or(cmp.Compare(a.baseMS, b.baseMS), cmp.Compare(a.name, b.name))
 	})
 
@@ -1069,7 +1069,7 @@ func (r Runner) runTestsFailFast(ctx context.Context, dir, bin string, mu *Mutan
 			continue
 		}
 
-		if rep.OK { //allele:ignore the failed-batch path below records the same survivors, test by test
+		if rep.OK { //alel:ignore the failed-batch path below records the same survivors, test by test
 			for _, g := range batch {
 				for _, t := range g.leaves {
 					results = append(results, Result{MutantID: mu.ID, TestID: t.ID, Status: Survived, MS: ms(rep.Elapsed)})
@@ -1115,16 +1115,16 @@ func (r Runner) runTestsFailFast(ctx context.Context, dir, bin string, mu *Mutan
 		var startedUnfinished []topGroup
 		var rest []topGroup
 		for _, g := range unfinished {
-			if rep.Started(g.name) { //allele:ignore falling back to single runs changes cost, not verdicts
+			if rep.Started(g.name) { //alel:ignore falling back to single runs changes cost, not verdicts
 				startedUnfinished = append(startedUnfinished, g)
 			} else {
 				rest = append(rest, g)
 			}
 		}
 
-		if len(startedUnfinished) == 1 { //allele:ignore falling back to single runs changes cost, not verdicts
+		if len(startedUnfinished) == 1 { //alel:ignore falling back to single runs changes cost, not verdicts
 			g := startedUnfinished[0]
-			if rep.TimedOut { //allele:ignore recordSingle reads the same timeout from rep; this path only confirms it first
+			if rep.TimedOut { //alel:ignore recordSingle reads the same timeout from rep; this path only confirms it first
 				if r.Confirm {
 					// Under load a fast test can hit its deadline; recheck alone
 					// before letting an unconfirmed timeout stop FailFast.
@@ -1133,7 +1133,7 @@ func (r Runner) runTestsFailFast(ctx context.Context, dir, bin string, mu *Mutan
 					if ctx.Err() != nil {
 						return nil, ctx.Err()
 					}
-					if !again.TimedOut { //allele:ignore delegating a confirmed timeout to recordSingle changes cost, not verdicts
+					if !again.TimedOut { //alel:ignore delegating a confirmed timeout to recordSingle changes cost, not verdicts
 						stop, err := r.recordSingle(ctx, dir, bin, mu, g, again, &results)
 						if err != nil {
 							return nil, err
@@ -1194,19 +1194,19 @@ func makeBatches(groups []topGroup) [][]topGroup {
 	var batches [][]topGroup
 	var cur []topGroup
 	flush := func() {
-		if len(cur) > 0 { //allele:ignore empty batches are no-ops and change cost, not verdicts
+		if len(cur) > 0 { //alel:ignore empty batches are no-ops and change cost, not verdicts
 			batches = append(batches, cur)
 			cur = nil
 		}
 	}
 	for _, g := range groups {
-		if g.baseMS >= fastTestMS { //allele:ignore batching threshold changes cost, not verdicts
-			flush() //allele:ignore batch boundary order changes cost, not verdicts
+		if g.baseMS >= fastTestMS { //alel:ignore batching threshold changes cost, not verdicts
+			flush() //alel:ignore batch boundary order changes cost, not verdicts
 			batches = append(batches, []topGroup{g})
 			continue
 		}
-		if len(cur) >= maxBatchLen { //allele:ignore a batch's length changes its cost, not verdicts
-			flush() //allele:ignore a batch's length changes its cost, not verdicts
+		if len(cur) >= maxBatchLen { //alel:ignore a batch's length changes its cost, not verdicts
+			flush() //alel:ignore a batch's length changes its cost, not verdicts
 		}
 		cur = append(cur, g)
 	}
@@ -1242,19 +1242,19 @@ func (r Runner) recordSingle(ctx context.Context, dir, bin string, mu *Mutant, g
 	for _, t := range g.leaves {
 		status := statusOf(rep, t.Name)
 		if status == Killed && r.Confirm {
-			if !confirmed { //allele:ignore caching confirm runs across subtests changes cost, not verdicts
+			if !confirmed { //alel:ignore caching confirm runs across subtests changes cost, not verdicts
 				limit := r.limit(g.baseMS)
 				again = r.run(ctx, dir, bin, g.name, limit, mu.ID, "")
 				original = gotest.Report{OK: true}
 				// Cost-only skip: when again passed, every leaf becomes FlakyKill
 				// and original is never read, so mutating this guard cannot change verdicts.
-				if mu.Schema && !again.OK { //allele:ignore
+				if mu.Schema && !again.OK { //alel:ignore
 					original = r.run(ctx, dir, bin, g.name, limit, 0, "")
 				}
 				if ctx.Err() != nil {
 					return false, ctx.Err()
 				}
-				confirmed = true //allele:ignore caching confirm runs across subtests changes cost, not verdicts
+				confirmed = true //alel:ignore caching confirm runs across subtests changes cost, not verdicts
 			}
 			switch {
 			case statusOf(again, t.Name) != Killed:
@@ -1401,7 +1401,7 @@ func (r Runner) runBatch(ctx context.Context, dir, bin string, tops []string, li
 	env := []string{fmt.Sprintf("%s=%d", mutant.EnvVar, id)}
 	// With one test, failfast would only skip the subtests after a failure,
 	// once the mutant is killed.
-	return gotest.Run(ctx, bin, gotest.Options{Dir: dir, Tests: tops, Limit: limit, Env: env, FailFast: len(tops) > 1}) //allele:ignore as above
+	return gotest.Run(ctx, bin, gotest.Options{Dir: dir, Tests: tops, Limit: limit, Env: env, FailFast: len(tops) > 1}) //alel:ignore as above
 }
 
 func run(ctx context.Context, dir, bin, top string, limit time.Duration, id int, reach string) gotest.Report {

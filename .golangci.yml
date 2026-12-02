@@ -45,7 +45,7 @@ formatters:
           replacement: 'any'
     goimports:
       local-prefixes:
-        - github.com/ibrhmkoz/allele
+        - github.com/ibrhmkoz/alel
 issues:
   # the default of 3 hid repeats of the same check
   max-same-issues: 0

@@ -18,8 +18,8 @@ import (
 	"strings"
 	"sync"
 
-	"github.com/ibrhmkoz/allele/pkg/boxd"
-	"github.com/ibrhmkoz/allele/pkg/rex"
+	"github.com/ibrhmkoz/alel/pkg/boxd"
+	"github.com/ibrhmkoz/alel/pkg/rex"
 )
 
 // Herd holds the VM settings shared by every VM of one repo.

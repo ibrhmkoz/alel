@@ -14,7 +14,7 @@ resolution-markers = [
 ]
 
 [[package]]
-name = "allele-docs"
+name = "alel-docs"
 version = "0.1.0"
 source = { virtual = "." }
 dependencies = [

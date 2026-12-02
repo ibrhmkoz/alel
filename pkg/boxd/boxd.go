@@ -2,8 +2,8 @@
 // VMs, through the boxd CLI and ssh on PATH: list, create from a
 // snapshot, run scripts, write files, remove.
 //
-//	m, err := boxd.Create(ctx, "feat-a", "allele-base", "7d") // returns once ssh answers
-//	out, err := m.Exec(ctx, "/home/boxd/allele", "make ci")
+//	m, err := boxd.Create(ctx, "feat-a", "alel-base", "7d") // returns once ssh answers
+//	out, err := m.Exec(ctx, "/home/boxd/alel", "make ci")
 //	err = m.Remove(ctx)
 //
 // It hides boxd's quirks: a machine NAME is the ssh host NAME.boxd,
@@ -20,7 +20,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/ibrhmkoz/allele/pkg/command"
+	"github.com/ibrhmkoz/alel/pkg/command"
 )
 
 // Machine is a boxd VM.

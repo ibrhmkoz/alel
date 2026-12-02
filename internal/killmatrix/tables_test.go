@@ -10,7 +10,7 @@ import (
 	"reflect"
 	"testing"
 
-	"github.com/ibrhmkoz/allele/internal/killmatrix"
+	"github.com/ibrhmkoz/alel/internal/killmatrix"
 )
 
 func TestReadWrite(t *testing.T) {

@@ -9,10 +9,10 @@
 # terms and its interaction-data collection, as pressing Done there does;
 # opt out in agy's settings.
 #
-#   scripts/devbox-agents.sh [REPO_DIR]   (default ~/allele)
+#   scripts/devbox-agents.sh [REPO_DIR]   (default ~/alel)
 set -euo pipefail
 
-repo=${1:-$HOME/allele}
+repo=${1:-$HOME/alel}
 
 python3 - "$repo" <<'EOF'
 import json, os, sys

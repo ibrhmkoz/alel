@@ -16,9 +16,9 @@ import (
 
 	"golang.org/x/tools/go/packages"
 
-	"github.com/ibrhmkoz/allele/internal/killmatrix"
-	"github.com/ibrhmkoz/allele/internal/mutant"
-	"github.com/ibrhmkoz/allele/pkg/gotest"
+	"github.com/ibrhmkoz/alel/internal/killmatrix"
+	"github.com/ibrhmkoz/alel/internal/mutant"
+	"github.com/ibrhmkoz/alel/pkg/gotest"
 )
 
 // infections returns, for each mutant of the package in dir, keyed by
@@ -28,23 +28,23 @@ import (
 func infections(ctx context.Context, dir string, revealing []string) (map[string][2]int, error) {
 	// go's -overlay matches absolute paths only.
 	dir, err := filepath.Abs(dir)
-	if err != nil { //allele:ignore Abs fails only without a working directory
-		return nil, err //allele:ignore Abs fails only without a working directory
+	if err != nil { //alel:ignore Abs fails only without a working directory
+		return nil, err //alel:ignore Abs fails only without a working directory
 	}
 	cfg := &packages.Config{Context: ctx, Dir: dir, Mode: packages.NeedName | packages.NeedFiles | packages.NeedCompiledGoFiles | packages.NeedSyntax | packages.NeedTypes | packages.NeedTypesInfo}
 	pkgs, err := packages.Load(cfg, ".")
-	if err != nil { //allele:ignore go list failing outright; a bad package shows as no package below
-		return nil, err //allele:ignore go list failing outright
+	if err != nil { //alel:ignore go list failing outright; a bad package shows as no package below
+		return nil, err //alel:ignore go list failing outright
 	}
 	if len(pkgs) != 1 || len(pkgs[0].Syntax) == 0 {
 		return nil, fmt.Errorf("%s: %d packages", dir, len(pkgs))
 	}
 	p := pkgs[0]
 	tmp, err := os.MkdirTemp("", "faults-infect")
-	if err != nil { //allele:ignore the OS refusing a temp dir
-		return nil, err //allele:ignore the OS refusing a temp dir
+	if err != nil { //alel:ignore the OS refusing a temp dir
+		return nil, err //alel:ignore the OS refusing a temp dir
 	}
-	defer func() { _ = os.RemoveAll(tmp) }() //allele:ignore a leaked temp dir changes no count
+	defer func() { _ = os.RemoveAll(tmp) }() //alel:ignore a leaked temp dir changes no count
 	keys := map[int]string{}
 	counts := map[string][2]int{}
 	var files [][2]string // name, embedded source path
@@ -61,7 +61,7 @@ func infections(ctx context.Context, dir string, revealing []string) (map[string
 		}
 		emb, embedded := mutant.Embed(p.Fset, f, src, p.TypesInfo, ids)
 		for k, m := range ms {
-			if embedded[k] { //allele:ignore a site Embed leaves out would only add a count of zero
+			if embedded[k] { //alel:ignore a site Embed leaves out would only add a count of zero
 				key := mutantKey(filepath.Base(name), m.Pos.Line, m.Pos.Column, string(m.Operator), m.Original, m.Mutated)
 				keys[ids[k]] = key
 				counts[key] = [2]int{}
@@ -75,37 +75,37 @@ func infections(ctx context.Context, dir string, revealing []string) (map[string
 		replace := map[string]string{}
 		for _, f := range files {
 			src := srcs[f[0]]
-			if go121 { //allele:ignore the Go 1.21 shim matters only for modules older than the toolchain
-				src = mutant.WithGo121(src, f[0]) //allele:ignore the Go 1.21 shim matters only for modules older than the toolchain
+			if go121 { //alel:ignore the Go 1.21 shim matters only for modules older than the toolchain
+				src = mutant.WithGo121(src, f[0]) //alel:ignore the Go 1.21 shim matters only for modules older than the toolchain
 			}
 			if err := os.WriteFile(f[1], src, 0o600); err != nil {
-				return err //allele:ignore the OS refusing a temp file
+				return err //alel:ignore the OS refusing a temp file
 			}
 			replace[f[0]] = f[1]
 		}
 		rt := filepath.Join(tmp, "zz_mutant_runtime.go")
-		if err := os.WriteFile(rt, mutant.Runtime(p.Name), 0o600); err != nil { //allele:ignore the OS refusing a temp file
-			return err //allele:ignore the OS refusing a temp file
+		if err := os.WriteFile(rt, mutant.Runtime(p.Name), 0o600); err != nil { //alel:ignore the OS refusing a temp file
+			return err //alel:ignore the OS refusing a temp file
 		}
 		replace[filepath.Join(dir, "zz_mutant_runtime.go")] = rt
 		ov, _ := json.Marshal(map[string]any{"Replace": replace})
 		ovPath := filepath.Join(tmp, "overlay.json")
 		if err := os.WriteFile(ovPath, ov, 0o600); err != nil {
-			return err //allele:ignore the OS refusing a temp file
+			return err //alel:ignore the OS refusing a temp file
 		}
-		if out, err := gotest.Build(ctx, dir, bin, ovPath); err != nil { //allele:ignore a failed build fails the -test.list run after it
-			return fmt.Errorf("%w: %s", err, out) //allele:ignore a failed build fails the -test.list run after it
+		if out, err := gotest.Build(ctx, dir, bin, ovPath); err != nil { //alel:ignore a failed build fails the -test.list run after it
+			return fmt.Errorf("%w: %s", err, out) //alel:ignore a failed build fails the -test.list run after it
 		}
 		return nil
 	}
-	if err := build(true); err != nil { //allele:ignore only a module the Go 1.21 shim breaks takes the fallback
-		if err := build(false); err != nil { //allele:ignore a failed build fails the -test.list run after it
+	if err := build(true); err != nil { //alel:ignore only a module the Go 1.21 shim breaks takes the fallback
+		if err := build(false); err != nil { //alel:ignore a failed build fails the -test.list run after it
 			return nil, err
 		}
 	}
 	list, err := gotest.List(ctx, dir, bin)
-	if err != nil { //allele:ignore a binary that built lists its tests
-		return nil, err //allele:ignore a binary that built lists its tests
+	if err != nil { //alel:ignore a binary that built lists its tests
+		return nil, err //alel:ignore a binary that built lists its tests
 	}
 	for _, test := range list {
 		run, skip := oldSuite(test, revealing)
@@ -114,12 +114,12 @@ func infections(ctx context.Context, dir string, revealing []string) (map[string
 		}
 		reach := filepath.Join(tmp, "reach")
 		_ = os.Remove(reach)
-		gotest.Run(ctx, bin, gotest.Options{Dir: dir, Tests: []string{test}, Skip: skip, Limit: 2 * time.Minute, Env: []string{mutant.ReachEnvVar + "=" + reach}}) //allele:ignore the limit only stops a test that hangs
+		gotest.Run(ctx, bin, gotest.Options{Dir: dir, Tests: []string{test}, Skip: skip, Limit: 2 * time.Minute, Env: []string{mutant.ReachEnvVar + "=" + reach}}) //alel:ignore the limit only stops a test that hangs
 		data, _ := os.ReadFile(reach)
 		s := bufio.NewScanner(bytes.NewReader(data))
 		for s.Scan() {
 			n, err := strconv.Atoi(s.Text())
-			if err != nil { //allele:ignore a line that is no number parses as 0, which is no id
+			if err != nil { //alel:ignore a line that is no number parses as 0, which is no id
 				continue
 			}
 			i := 0
@@ -127,7 +127,7 @@ func infections(ctx context.Context, dir string, revealing []string) (map[string
 				n, i = -n, 1
 			}
 			// Every id the binary writes is one of keys; ok guards a stale file.
-			if key, ok := keys[n]; ok { //allele:ignore every id written is in keys
+			if key, ok := keys[n]; ok { //alel:ignore every id written is in keys
 				c := counts[key]
 				c[i]++
 				counts[key] = c

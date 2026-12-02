@@ -13,5 +13,5 @@ jobs:
       - uses: ./.github/actions/toolchain
         with:
           tools: go golangci-lint
-      # allele mutates the lines the pull request changes.
+      # alel mutates the lines the pull request changes.
       - run: make ci BASE=origin/${{ github.base_ref }}

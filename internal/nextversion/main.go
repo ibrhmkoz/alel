@@ -138,9 +138,9 @@ func plan(git run) (string, bool, error) {
 
 func main() {
 	tag, ok, err := plan(gitIn("."))
-	if err != nil { //allele:ignore main only reports plan's error, which TestPlan covers
+	if err != nil { //alel:ignore main only reports plan's error, which TestPlan covers
 		fmt.Fprintln(os.Stderr, "nextversion:", err)
-		os.Exit(1) //allele:ignore as above
+		os.Exit(1) //alel:ignore as above
 	}
 	if ok {
 		fmt.Println(tag)

@@ -34,7 +34,7 @@ yamux       https://github.com/hashicorp/yamux        98ba9c9ac60f4c45b2331377b5
 '
 
 root=$(cd "$(dirname "$0")/../.." && pwd)
-cache=${CORPUS_CACHE:-${XDG_CACHE_HOME:-$HOME/.cache}/allele-corpus}
+cache=${CORPUS_CACHE:-${XDG_CACHE_HOME:-$HOME/.cache}/alel-corpus}
 jobs=${JOBS:-8}
 out_root=$(cd "$root" && mkdir -p "${OUT:-docs/data}" && cd "${OUT:-docs/data}" && pwd)
 mkdir -p "$cache"

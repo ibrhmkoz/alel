@@ -1,13 +1,13 @@
-# Release builds of allele. The release workflow runs this on every tag;
+# Release builds of alel. The release workflow runs this on every tag;
 # `make snapshot` builds the same archives locally without publishing.
 version: 2
 
-project_name: allele
+project_name: alel
 
 builds:
-  - id: allele
-    main: ./cmd/allele
-    binary: allele
+  - id: alel
+    main: ./cmd/alel
+    binary: alel
     env:
       - CGO_ENABLED=0
     goos: [darwin, linux, windows]
@@ -17,7 +17,7 @@ builds:
       - -s -w -X main.version={{ .Version }}
 
 archives:
-  - id: allele
+  - id: alel
     formats: [tar.gz]
     format_overrides:
       - goos: windows
@@ -35,9 +35,9 @@ changelog:
       - "^Merge "
 
 homebrew_casks:
-  - name: allele
-    binaries: [allele]
-    homepage: https://github.com/ibrhmkoz/allele
+  - name: alel
+    binaries: [alel]
+    homepage: https://github.com/ibrhmkoz/alel
     description: Mutation testing for Go
     license: MIT
     repository:
@@ -56,5 +56,5 @@ homebrew_casks:
         # one downloaded by Homebrew.
         install_steps: |
           on_macos do
-            run "/usr/bin/xattr", args: ["-dr", "com.apple.quarantine", "{{ .StagedPath }}/allele"]
+            run "/usr/bin/xattr", args: ["-dr", "com.apple.quarantine", "{{ .StagedPath }}/alel"]
           end

@@ -10,10 +10,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/ibrhmkoz/allele/internal/killmatrix"
-	"github.com/ibrhmkoz/allele/internal/mutant"
-	"github.com/ibrhmkoz/allele/pkg/assert"
-	"github.com/ibrhmkoz/allele/pkg/unidiff"
+	"github.com/ibrhmkoz/alel/internal/killmatrix"
+	"github.com/ibrhmkoz/alel/internal/mutant"
+	"github.com/ibrhmkoz/alel/pkg/assert"
+	"github.com/ibrhmkoz/alel/pkg/unidiff"
 )
 
 func at(line int, mutated string, equivalent string) mutant.Mutant {
@@ -127,7 +127,7 @@ func TestReportShowsRepairedMutantsPlainly(t *testing.T) {
 		::warning file=p.go,line=5,col=5,title=survived (COR)::derr != nil -> false
 		::warning file=p.go,line=6,col=3,title=survived (ERR)::return derr -> return nil
 	`)
-	// -json keeps the source allele compiled.
+	// -json keeps the source alel compiled.
 	assert.EqualText(t, reportJSON(m, "/src"), `
 		{"file":"p.go","line":5,"col":5,"operator":"COR","original":"derr != nil","mutated":"func() bool { _ = derr; return false }()","verdict":"survived"}
 		{"file":"p.go","line":6,"col":3,"operator":"ERR","original":"return derr","mutated":"return func() error { _ = derr; return nil }()","verdict":"survived"}

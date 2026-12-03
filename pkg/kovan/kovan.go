@@ -138,11 +138,11 @@ func (v *VM) Endpoint() string { return "ssh://" + v.machine.Host() }
 
 // Info returns the VM and its tabs as they are now.
 func (v *VM) Info(ctx context.Context) (VMInfo, error) {
-	tabs, err := v.session.Blocks(ctx)
+	session, err := v.session.Info(ctx)
 	if err != nil {
 		return VMInfo{}, fmt.Errorf("list tabs on %s: %w", v.Host(), err)
 	}
-	return VMInfo{Name: v.machine.Name(), Status: "running", Tabs: tabs}, nil
+	return VMInfo{Name: v.machine.Name(), Status: "running", Tabs: session.Blocks}, nil
 }
 
 // Exec runs script in the repo, in a login shell, and returns its stdout.
@@ -267,12 +267,12 @@ func List(ctx context.Context) (Fleet, error) {
 				fleet.VMs[i].Note = "not ready; kovan up " + m.Name
 				return
 			}
-			tabs, err := sessions[0].Blocks(ctx)
+			session, err := sessions[0].Info(ctx)
 			if err != nil {
 				fleet.VMs[i].Note = fmt.Sprintf("unreachable: list tabs on %s: %v", host, err)
 				return
 			}
-			fleet.VMs[i].Tabs = tabs
+			fleet.VMs[i].Tabs = session.Blocks
 		})
 	}
 	wg.Wait()

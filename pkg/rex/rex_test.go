@@ -3,7 +3,6 @@ package rex_test
 import (
 	"context"
 	"errors"
-	"fmt"
 	"os"
 	"slices"
 	"strings"
@@ -46,17 +45,17 @@ func TestTalkToAProgram(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	status, err := b.Status(ctx)
+	info, err := b.Info(ctx)
 	if err != nil {
 		t.Fatal(err)
 	}
-	assert.Prints(t, status, "[done]: fix item 4")
+	assert.Prints(t, info, "echo [done]: fix item 4")
 
 	// The message holds what a shell would expand; it arrives as typed.
 	if err := b.Send(ctx, `it's "$HOME", `+"`id`"); err != nil {
 		t.Fatal(err)
 	}
-	status, err = b.Status(ctx)
+	status, err := b.Status(ctx)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -84,11 +83,16 @@ func TestTalkToAProgram(t *testing.T) {
 		t.Errorf("screen lacks the message:\n%s", screen)
 	}
 
-	blocks, err := s.Blocks(ctx)
+	sessionInfo, err := s.Info(ctx)
 	if err != nil {
 		t.Fatal(err)
 	}
-	assert.EqualText(t, fmt.Sprint(blocks), `[shell [-] echo [done]: it's "$HOME", `+"`id` busy [done]: next]")
+	assert.Prints(t, sessionInfo, `
+		rex-test
+		  shell [-]
+		  echo [done]: it's "$HOME", `+"`id`"+`
+		  busy [done]: next
+	`)
 
 	sessions, err := rex.Local().Sessions(ctx, rex.SessionFilter{})
 	if err != nil {

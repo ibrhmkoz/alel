@@ -192,9 +192,9 @@ func (s *Session) Start(ctx context.Context, label, dir string, argv ...string) 
 	return &Block{session: s, id: out.Blocks[0], label: label}, nil
 }
 
-// Blocks returns the session's blocks, each with what its program last
-// reported. It returns BlockInfo, plain data, not Blocks to talk to.
-func (s *Session) Blocks(ctx context.Context) ([]BlockInfo, error) {
+// Info returns the session's label and its blocks, each as Block.Info
+// reads it. A block that closes mid-read shows only its label.
+func (s *Session) Info(ctx context.Context) (SessionInfo, error) {
 	var out struct {
 		Blocks []struct {
 			ID    string `json:"block_id"`
@@ -202,25 +202,42 @@ func (s *Session) Blocks(ctx context.Context) ([]BlockInfo, error) {
 		} `json:"blocks"`
 	}
 	if err := command.Decode(ctx, &out, s.server.argv("block", "ls", "-s", s.id, "--short=false", "--json")...); err != nil {
-		return nil, err
+		return SessionInfo{}, err
 	}
 	infos := make([]BlockInfo, len(out.Blocks))
 	var wg sync.WaitGroup
 	for i, o := range out.Blocks {
-		infos[i].Label = o.Label
 		b := &Block{session: s, id: o.ID, label: o.Label}
-		// Each status is a round trip to the server, over ssh for a host.
+		// Each Info is a round trip to the server, over ssh for a host.
 		// So they run side by side. A block may close after the listing.
 		// Then it has no status. It shows as unknown, and the list still
 		// succeeds.
 		wg.Go(func() {
-			if status, err := b.Status(ctx); err == nil {
-				infos[i].Status = status
+			info, err := b.Info(ctx)
+			if err != nil {
+				info = BlockInfo{Label: o.Label}
 			}
+			infos[i] = info
 		})
 	}
 	wg.Wait()
-	return infos, nil
+	return SessionInfo{Label: s.label, Blocks: infos}, nil
+}
+
+// SessionInfo is a session's label and its blocks.
+type SessionInfo struct {
+	Label  string
+	Blocks []BlockInfo
+}
+
+// String prints the label, then one indented line per block.
+func (i SessionInfo) String() string {
+	var b strings.Builder
+	b.WriteString(i.Label)
+	for _, block := range i.Blocks {
+		fmt.Fprintf(&b, "\n  %s", block)
+	}
+	return b.String()
 }
 
 // BlockInfo is a block's label and what its program last reported.
@@ -262,6 +279,15 @@ func (s Status) String() string {
 		return "[" + state + "]"
 	}
 	return "[" + state + "]: " + s.Msg
+}
+
+// Info returns the block's label and its program's last report, read now.
+func (b *Block) Info(ctx context.Context) (BlockInfo, error) {
+	status, err := b.Status(ctx)
+	if err != nil {
+		return BlockInfo{}, err
+	}
+	return BlockInfo{Label: b.label, Status: status}, nil
 }
 
 // Status returns the program's last report, read now.

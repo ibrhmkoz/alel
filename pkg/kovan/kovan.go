@@ -295,9 +295,8 @@ func List(ctx context.Context) (Fleet, error) {
 	return fleet, nil
 }
 
-// removeOrphanHosts removes kovan's Rex hosts that have no machine in
-// machines. It tries its best and returns nothing. A host it leaves goes
-// on the next List.
+// removeOrphanHosts deletes Rex hosts whose VM is gone. It ignores
+// errors. The next List tries again.
 func removeOrphanHosts(ctx context.Context, hosts []string, machines []boxd.Info) {
 	for _, host := range hosts {
 		name, ok := vmName(host)

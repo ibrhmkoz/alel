@@ -36,6 +36,17 @@ stay plain arguments.
 boxd.Ensure(ctx, "feat-a", boxd.Spec{Snapshot: "alel-base", TTL: "7d", Labels: labels})
 ```
 
+Name the struct for what it holds. `boxd.Spec` describes the machine
+`Ensure` should make, as a Kubernetes `spec` does. Other names fit
+worse:
+
+- `Options` reads as optional tweaks, like `jpeg.Options`. But a
+  machine can't be made without `Snapshot`.
+- `Config` reads as settings of something long-lived. And `kovan.Config`
+  already holds a repo's settings. `Up` takes a `Config` and builds a
+  `Spec`, so the two names must differ.
+- `Attr`, as in `os.ProcAttr`, lists traits. It doesn't say "make this".
+
 ## Consequences
 
 - Each value is named where it is passed. A swap can't happen.

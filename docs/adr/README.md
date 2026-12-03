@@ -1,0 +1,7 @@
+# Architecture Decision Records
+
+Each record captures the context and reasoning behind a significant decision. Records are immutable: to change a decision, supersede it with a new record rather than editing the old one.
+
+| ADR | Title | Status |
+| --- | --- | --- |
+| [0001](0001-handle-info-snapshot.md) | Read a handle's state with Info(ctx) | Accepted |

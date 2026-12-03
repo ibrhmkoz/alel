@@ -1,6 +1,7 @@
-// Package boxd drives boxd (boxd.sh) machines, scale-to-zero Linux
-// VMs, through the boxd CLI and ssh on PATH: list by label, ensure
-// (create from a snapshot or reuse), run scripts, write files, remove.
+// Package boxd drives boxd (boxd.sh) machines through the boxd CLI and
+// ssh on PATH. boxd machines are Linux VMs that scale to zero. The
+// package lists machines by label, ensures one (makes it from a snapshot
+// or reuses it), runs scripts, writes files and removes machines.
 //
 //	spec := boxd.Spec{Snapshot: "alel-base", TTL: "7d", Labels: map[string]string{"managed-by": "kovan"}}
 //	m, err := boxd.Ensure(ctx, "feat-a", spec) // returns once ssh answers
@@ -8,13 +9,15 @@
 //	machines, err := boxd.List(ctx, boxd.Filter{Labels: spec.Labels})
 //	err = boxd.Remove(ctx, "feat-a")
 //
-// List returns plain Info, not Machines: a listed machine may be asleep
-// or stopped, so only Ensure hands out a Machine to run things on.
+// List returns plain Info, not Machines. A listed machine may be asleep
+// or stopped. So only Ensure hands out a Machine to run things on.
 //
-// It hides boxd's quirks: a machine NAME is the ssh host NAME.boxd,
-// which answers a few seconds after boxd says the machine exists; a bare
-// ssh command runs under /bin/sh with a fixed PATH, so Exec uses a login
-// shell; and ssh has no SFTP, so Write goes through cat.
+// The package hides boxd's quirks:
+//   - A machine NAME is the ssh host NAME.boxd. The host answers a few
+//     seconds after boxd says the machine exists.
+//   - A bare ssh command runs under /bin/sh with a fixed PATH. So Exec
+//     uses a login shell.
+//   - The ssh server has no SFTP. So Write goes through cat.
 package boxd
 
 import (
@@ -41,7 +44,7 @@ type Machine struct {
 
 // Filter picks machines by label. A zero Filter matches every machine.
 type Filter struct {
-	Labels map[string]string // a machine must have every one, with its value
+	Labels map[string]string // a machine must have every label, with the same value
 }
 
 // List returns the org's machines that filter matches. boxd does the
@@ -69,11 +72,11 @@ type Spec struct {
 	Labels   map[string]string // set on a new machine, and added to an existing one
 }
 
-// Ensure returns machine name once it answers ssh, making it if it
-// doesn't exist and waking it if boxd scaled it to zero. An existing
-// machine keeps its snapshot and TTL, which boxd can't change, but gets
-// spec's labels, so a machine Ensure returned always matches a Filter
-// of them.
+// Ensure returns machine name once it answers ssh. It makes the machine
+// if it doesn't exist, and wakes it if boxd scaled it to zero. An
+// existing machine keeps its snapshot and TTL, because boxd can't change
+// them. But it gets spec's labels. So a machine from Ensure always
+// matches a Filter of them.
 func Ensure(ctx context.Context, name string, spec Spec) (*Machine, error) {
 	machines, err := List(ctx, Filter{})
 	if err != nil {
@@ -87,7 +90,7 @@ func Ensure(ctx context.Context, name string, spec Spec) (*Machine, error) {
 			}
 		}
 	} else {
-		// On a terminal boxd asks "Connect now?" and waits; Exec's empty
+		// On a terminal, boxd asks "Connect now?" and waits. Exec's empty
 		// stdin skips the question.
 		args := append([]string{"boxd", "machine", "new", name, "--from-snapshot", spec.Snapshot, "--delete-after", spec.TTL}, labelFlags(spec.Labels)...)
 		if err := command.Run(ctx, args...); err != nil {
@@ -98,8 +101,8 @@ func Ensure(ctx context.Context, name string, spec Spec) (*Machine, error) {
 	return m, m.ready(ctx)
 }
 
-// labelFlags turns labels into boxd's repeated --label key=value, in key
-// order so the command line doesn't change from run to run.
+// labelFlags turns labels into boxd's repeated --label key=value. It
+// sorts them by key, so the command line is the same on every run.
 func labelFlags(labels map[string]string) []string {
 	flags := []string{}
 	for _, key := range slices.Sorted(maps.Keys(labels)) {
@@ -108,14 +111,13 @@ func labelFlags(labels map[string]string) []string {
 	return flags
 }
 
-// Name is the machine's name.
 func (m *Machine) Name() string { return m.name }
 
 // Host is the machine's ssh host.
 func (m *Machine) Host() string { return m.name + ".boxd" }
 
-// ready waits until the machine answers ssh, waking it if boxd scaled
-// it to zero.
+// ready waits until the machine answers ssh. The ssh call wakes the
+// machine if boxd scaled it to zero.
 func (m *Machine) ready(ctx context.Context) error {
 	const tries = 30
 	var err error
@@ -141,16 +143,16 @@ func (m *Machine) Exec(ctx context.Context, dir, script string) (string, error) 
 	return string(out), err
 }
 
-// Write puts content in file, a path relative to the home directory,
-// making its directory.
+// Write puts content in file, a path relative to the home directory. It
+// makes the file's directory first.
 func (m *Machine) Write(ctx context.Context, file, content string) error {
 	line := command.ShellJoin("mkdir", "-p", path.Dir(file)) + " && cat > " + command.ShellJoin(file)
 	_, err := command.Exec(ctx, strings.NewReader(content), "ssh", "-o", "BatchMode=yes", m.Host(), line)
 	return err
 }
 
-// Remove deletes machine name and returns once List no longer shows it,
-// which takes boxd a few seconds. A machine already gone is no error.
+// Remove deletes machine name. It returns once List no longer shows it.
+// That takes boxd a few seconds. A machine already gone is no error.
 func Remove(ctx context.Context, name string) error {
 	rmErr := command.Run(ctx, "boxd", "machine", "rm", "-y", name)
 	for range 30 {

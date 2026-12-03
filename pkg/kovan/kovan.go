@@ -142,6 +142,8 @@ func (v *VM) Info(ctx context.Context) (VMInfo, error) {
 	if err != nil {
 		return VMInfo{}, fmt.Errorf("list tabs on %s: %w", v.Host(), err)
 	}
+	// The session's label is the VM's name, as Up made it. So Name
+	// already holds it.
 	return VMInfo{Name: v.machine.Name(), Status: "running", Tabs: session.Blocks}, nil
 }
 

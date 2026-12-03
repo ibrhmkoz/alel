@@ -310,8 +310,7 @@ func (b *Block) poll(ctx context.Context, ok func(Status) bool) (Status, error) 
 func (b *Block) Send(ctx context.Context, text string) error {
 	// No report yet means the program is still starting. Text typed now
 	// would be lost.
-	ready := func(status Status) bool { return status.State != "" && status.State != "working" }
-	before, err := b.poll(ctx, ready)
+	before, err := b.poll(ctx, func(status Status) bool { return status.State != "" && status.State != "working" })
 	if err != nil {
 		return err
 	}
@@ -320,7 +319,7 @@ func (b *Block) Send(ctx context.Context, text string) error {
 	}
 	// A short turn can start and end between two polls. Then we never see
 	// it working. A report newer than before shows it ran.
-	_, err = b.poll(ctx, func(status Status) bool { return ready(status) && status.UpdatedAt.After(before.UpdatedAt) })
+	_, err = b.poll(ctx, func(status Status) bool { return status.State != "working" && status.UpdatedAt.After(before.UpdatedAt) })
 	return err
 }
 

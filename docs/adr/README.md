@@ -6,3 +6,4 @@ Each record captures the context and reasoning behind a significant decision. Re
 | --- | --- | --- |
 | [0001](0001-handle-info-snapshot.md) | Read a handle's state with Info(ctx) | Accepted |
 | [0002](0002-option-struct.md) | Pass same-typed settings in an option struct | Accepted |
+| [0003](0003-kovan-heals-itself.md) | kovan fixes what it can instead of asking the user | Accepted |

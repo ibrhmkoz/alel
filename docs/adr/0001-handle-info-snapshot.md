@@ -63,11 +63,13 @@ Add `Info` to a handle only when some code needs it.
 - `String()` stays fast and does no IO. `fmt` calls it for every `%v`
   and every log line.
 - A handle that needs `Info` also needs a value type.
-- Done with this record: `Block.Info`, and `Session.Info` with
-  `SessionInfo`. `Session.Info` replaces `Session.Blocks`, since a
-  session is a collection of blocks.
-- To do: add `Machine.Info` and `boxd.Info.String()`. Make `VM.Info`
-  read its status from boxd. Today it always says `running`.
+- Done with this record:
+  - `Block.Info` returns `BlockInfo`.
+  - `Session.Info` returns `SessionInfo`. It replaces `Session.Blocks`,
+    since a session is a collection of blocks.
+  - `Machine.Info` returns `boxd.Info`, which now has `String()`.
+  - `VM.Info` reads its status from boxd. It used to always say
+    `running`.
 
 ## Alternatives considered
 

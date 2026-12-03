@@ -48,9 +48,9 @@ func TestVMInfoPrintsNameStatusNoteAndTabs(t *testing.T) {
 	assert.Prints(t, kovan.VMInfo{Name: "feat-a", Status: "stopped"}, `
 		feat-a  stopped
 	`)
-	assert.Prints(t, kovan.VMInfo{Name: "feat-a", Status: "running", Note: "not ready; kovan up feat-a"}, `
+	assert.Prints(t, kovan.VMInfo{Name: "feat-a", Status: "running", Note: "not ready"}, `
 		feat-a  running
-		  not ready; kovan up feat-a
+		  not ready
 	`)
 	assert.Prints(t, kovan.VMInfo{Name: "feat-a", Status: "running", Tabs: []rex.BlockInfo{
 		{Label: "shell"},
@@ -62,7 +62,7 @@ func TestVMInfoPrintsNameStatusNoteAndTabs(t *testing.T) {
 	`)
 }
 
-func TestFleetPrintsVMsThenOrphans(t *testing.T) {
+func TestFleetPrintsEachVM(t *testing.T) {
 	assert.Prints(t, kovan.Fleet{
 		VMs: []kovan.VMInfo{
 			{
@@ -77,34 +77,26 @@ func TestFleetPrintsVMsThenOrphans(t *testing.T) {
 			{
 				Name:   "feat-b",
 				Status: "running",
-				Note:   "not ready; kovan up feat-b",
+				Note:   "not ready",
 			},
 			{
 				Name:   "feat-c",
 				Status: "stopped",
 			},
 		},
-		Orphans: []string{"feat-d.kovan"},
 	}, `
 		feat-a  running
 		  shell [-]
 		  claude [working]: running make ci
 		  agy [done]: reviewed PR 18
 		feat-b  running
-		  not ready; kovan up feat-b
+		  not ready
 		feat-c  stopped
-		feat-d  gone; kovan rm feat-d
 	`)
 }
 
 func TestEmptyFleet(t *testing.T) {
 	assert.Prints(t, kovan.Fleet{}, `
 		no VMs
-	`)
-}
-
-func TestFleetOfOnlyOrphans(t *testing.T) {
-	assert.Prints(t, kovan.Fleet{Orphans: []string{"feat-a.kovan"}}, `
-		feat-a  gone; kovan rm feat-a
 	`)
 }

@@ -237,34 +237,37 @@ func (i VMInfo) String() string {
 	return b.String()
 }
 
-// Fleet is every VM List found, and the Rex hosts (NAME.kovan) whose VMs
-// are gone.
+// Fleet is every VM List found.
 type Fleet struct {
-	VMs     []VMInfo
-	Orphans []string
+	VMs []VMInfo
 }
 
-// List returns all kovan VMs (with their tabs) and orphan Rex hosts.
-// Unreachable VMs are noted in VMInfo.Note instead of failing the call.
-// Stopped VMs are not queried so ssh does not wake them.
+// List returns all kovan VMs with their tabs. Unreachable VMs are noted
+// in VMInfo.Note instead of failing the call. Stopped VMs are not
+// queried so ssh does not wake them. List also removes Rex hosts whose
+// VM boxd deleted, since no command can use them.
 func List(ctx context.Context) (Fleet, error) {
-	machines, err := boxd.List(ctx, boxd.Filter{Labels: ownLabels()})
-	if err != nil {
-		return Fleet{}, fmt.Errorf("list machines: %w", err)
-	}
+	// Read hosts before machines. Up adds a host only after its machine
+	// exists. So every host read here has its machine in the list read
+	// next. A VM another kovan is making never looks deleted.
 	hosts, err := rex.Hosts(ctx)
 	if err != nil {
 		return Fleet{}, fmt.Errorf("list Rex hosts: %w", err)
 	}
+	machines, err := boxd.List(ctx, boxd.Filter{Labels: ownLabels()})
+	if err != nil {
+		return Fleet{}, fmt.Errorf("list machines: %w", err)
+	}
 	fleet := Fleet{VMs: make([]VMInfo, len(machines))}
 	var wg sync.WaitGroup
+	wg.Go(func() { removeOrphanHosts(ctx, hosts) })
 	for i, m := range machines {
 		fleet.VMs[i] = VMInfo{Name: m.Name, Status: m.Status}
 		if m.Status != "running" {
 			continue
 		}
 		if !slices.Contains(hosts, rexHost(m.Name)) {
-			fleet.VMs[i].Note = "not ready; kovan up " + m.Name
+			fleet.VMs[i].Note = "not ready"
 			continue
 		}
 		// Each VM is a few ssh round trips away; asking them one by one
@@ -277,7 +280,7 @@ func List(ctx context.Context) (Fleet, error) {
 				return
 			}
 			if len(sessions) == 0 {
-				fleet.VMs[i].Note = "not ready; kovan up " + m.Name
+				fleet.VMs[i].Note = "not ready"
 				return
 			}
 			session, err := sessions[0].Info(ctx)
@@ -289,26 +292,33 @@ func List(ctx context.Context) (Fleet, error) {
 		})
 	}
 	wg.Wait()
-	for _, host := range hosts {
-		name, ok := vmName(host)
-		if ok && !slices.ContainsFunc(machines, func(m boxd.Info) bool { return m.Name == name }) {
-			fleet.Orphans = append(fleet.Orphans, host)
-		}
-	}
 	return fleet, nil
 }
 
+// removeOrphanHosts removes kovan's Rex hosts whose machine boxd no
+// longer has. It reads every machine, not only labeled ones. So a host
+// of a live machine without kovan's label stays. It tries its best and
+// returns nothing: a host it leaves goes on the next List.
+func removeOrphanHosts(ctx context.Context, hosts []string) {
+	machines, err := boxd.List(ctx, boxd.Filter{})
+	if err != nil {
+		return
+	}
+	for _, host := range hosts {
+		name, ok := vmName(host)
+		if ok && !slices.ContainsFunc(machines, func(m boxd.Info) bool { return m.Name == name }) {
+			_ = rex.RemoveHost(ctx, host)
+		}
+	}
+}
+
 func (f Fleet) String() string {
-	if len(f.VMs) == 0 && len(f.Orphans) == 0 {
+	if len(f.VMs) == 0 {
 		return "no VMs\n"
 	}
 	var b strings.Builder
 	for _, vm := range f.VMs {
 		b.WriteString(vm.String())
-	}
-	for _, host := range f.Orphans {
-		name, _ := vmName(host)
-		fmt.Fprintf(&b, "%s  gone; kovan rm %s\n", name, name)
 	}
 	return b.String()
 }

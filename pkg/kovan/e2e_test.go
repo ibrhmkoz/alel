@@ -237,8 +237,8 @@ func TestOnARealVM(t *testing.T) {
 }
 
 // No VM is made: a Rex host alone stands in for one whose VM boxd
-// deleted for its TTL.
-func TestOrphanHost(t *testing.T) {
+// deleted for its TTL. List removes it, since no command could use it.
+func TestListRemovesOrphanHost(t *testing.T) {
 	if os.Getenv("KOVAN_E2E") == "" {
 		t.Skip("set KOVAN_E2E=1; see make e2e")
 	}
@@ -256,18 +256,14 @@ func TestOrphanHost(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(f.String(), "kovan-orphan  gone; kovan rm kovan-orphan\n") {
-		t.Fatalf("no orphan line in\n%s", f)
+	if strings.Contains(f.String(), "kovan-orphan") {
+		t.Errorf("kovan-orphan listed:\n%s", f)
 	}
-
-	if err := kovan.Remove(ctx, "kovan-orphan"); err != nil {
-		t.Fatal(err)
-	}
-	f, err = kovan.List(ctx)
+	hosts, err := rex.Hosts(ctx)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if strings.Contains(f.String(), "kovan-orphan") {
-		t.Errorf("kovan-orphan still listed:\n%s", f)
+	if slices.Contains(hosts, "kovan-orphan.kovan") {
+		t.Errorf("List left orphan host kovan-orphan.kovan in %q", hosts)
 	}
 }

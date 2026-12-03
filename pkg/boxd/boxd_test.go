@@ -63,17 +63,15 @@ func TestMachine(t *testing.T) {
 	}
 	assert.EqualText(t, out, "a\n$HOME\n")
 
-	machines, err := boxd.List(ctx, boxd.Filter{})
+	info, err := m.Info(ctx)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !slices.Contains(machines, boxd.Info{Name: "boxd-e2e", Status: "running"}) {
-		t.Errorf("boxd-e2e not listed as running: %v", machines)
-	}
+	assert.Prints(t, info, "boxd-e2e  running")
 
 	// The first Ensure labeled the new machine; the second added its
 	// label to the machine it found.
-	machines, err = boxd.List(ctx, boxd.Filter{Labels: map[string]string{"owner": "boxd-e2e", "round": "2"}})
+	machines, err := boxd.List(ctx, boxd.Filter{Labels: map[string]string{"owner": "boxd-e2e", "round": "2"}})
 	if err != nil {
 		t.Fatal(err)
 	}

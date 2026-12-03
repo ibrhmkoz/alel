@@ -9,8 +9,8 @@
 //	machines, err := boxd.List(ctx, boxd.Filter{Labels: spec.Labels})
 //	err = boxd.Remove(ctx, "feat-a")
 //
-// List returns plain Info, not Machines. A listed machine may be asleep
-// or stopped. So only Ensure hands out a Machine to run things on.
+// List and Machine.Info return plain Info. A listed machine may be
+// asleep or stopped. So only Ensure hands out a Machine to run things on.
 //
 // The package hides boxd's quirks:
 //   - A machine NAME is the ssh host NAME.boxd. The host answers a few
@@ -32,10 +32,13 @@ import (
 	"github.com/ibrhmkoz/alel/pkg/command"
 )
 
-// Info is a machine as boxd machine list reports it.
+// Info is a machine as boxd reports it.
 type Info struct {
 	Name, Status string
 }
+
+// String prints the name and status, as in "feat-a  running".
+func (i Info) String() string { return i.Name + "  " + i.Status }
 
 // Machine is a boxd VM that answered ssh when Ensure returned it.
 type Machine struct {
@@ -115,6 +118,18 @@ func (m *Machine) Name() string { return m.name }
 
 // Host is the machine's ssh host.
 func (m *Machine) Host() string { return m.name + ".boxd" }
+
+// Info returns the machine's name and status, read now.
+func (m *Machine) Info(ctx context.Context) (Info, error) {
+	var raw struct {
+		Name   string `json:"name"`
+		Status string `json:"status"`
+	}
+	if err := command.Decode(ctx, &raw, "boxd", "machine", "get", m.name, "--json"); err != nil {
+		return Info{}, err
+	}
+	return Info{Name: raw.Name, Status: raw.Status}, nil
+}
 
 // ready waits until the machine answers ssh. The ssh call wakes the
 // machine if boxd scaled it to zero.

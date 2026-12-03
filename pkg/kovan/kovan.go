@@ -136,15 +136,26 @@ func (v *VM) Host() string { return rexHost(v.machine.Name()) }
 // what Rex's connect box and rex -S take.
 func (v *VM) Endpoint() string { return "ssh://" + v.machine.Host() }
 
-// Info returns the VM and its tabs as they are now.
+// Info returns the VM's boxd status and its tabs as they are now. A VM
+// that is not running shows no tabs.
 func (v *VM) Info(ctx context.Context) (VMInfo, error) {
+	machine, err := v.machine.Info(ctx)
+	if err != nil {
+		return VMInfo{}, fmt.Errorf("read %s: %w", v.machine.Name(), err)
+	}
+	info := VMInfo{Name: machine.Name, Status: machine.Status}
+	// Reading tabs goes over ssh, which would wake a stopped VM.
+	if machine.Status != "running" {
+		return info, nil
+	}
 	session, err := v.session.Info(ctx)
 	if err != nil {
 		return VMInfo{}, fmt.Errorf("list tabs on %s: %w", v.Host(), err)
 	}
 	// The session's label is the VM's name, as Up made it. So Name
 	// already holds it.
-	return VMInfo{Name: v.machine.Name(), Status: "running", Tabs: session.Blocks}, nil
+	info.Tabs = session.Blocks
+	return info, nil
 }
 
 // Exec runs script in the repo, in a login shell, and returns its stdout.

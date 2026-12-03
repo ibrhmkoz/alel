@@ -260,7 +260,7 @@ func List(ctx context.Context) (Fleet, error) {
 	}
 	fleet := Fleet{VMs: make([]VMInfo, len(machines))}
 	var wg sync.WaitGroup
-	wg.Go(func() { removeOrphanHosts(ctx, hosts) })
+	wg.Go(func() { removeOrphanHosts(ctx, hosts, machines) })
 	for i, m := range machines {
 		fleet.VMs[i] = VMInfo{Name: m.Name, Status: m.Status}
 		if m.Status != "running" {
@@ -295,15 +295,10 @@ func List(ctx context.Context) (Fleet, error) {
 	return fleet, nil
 }
 
-// removeOrphanHosts removes kovan's Rex hosts whose machine boxd no
-// longer has. It reads every machine, not only labeled ones. So a host
-// of a live machine without kovan's label stays. It tries its best and
-// returns nothing: a host it leaves goes on the next List.
-func removeOrphanHosts(ctx context.Context, hosts []string) {
-	machines, err := boxd.List(ctx, boxd.Filter{})
-	if err != nil {
-		return
-	}
+// removeOrphanHosts removes kovan's Rex hosts that have no machine in
+// machines. It tries its best and returns nothing. A host it leaves goes
+// on the next List.
+func removeOrphanHosts(ctx context.Context, hosts []string, machines []boxd.Info) {
 	for _, host := range hosts {
 		name, ok := vmName(host)
 		if ok && !slices.ContainsFunc(machines, func(m boxd.Info) bool { return m.Name == name }) {

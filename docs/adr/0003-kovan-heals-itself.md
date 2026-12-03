@@ -40,16 +40,13 @@ Two kovans may run at once. To delete safely, `List` reads Rex hosts
 first, then boxd machines. `Up` adds a host only after its machine
 exists. So a new VM never looks deleted.
 
-`List` checks all boxd machines, not only kovan's. So a live machine
-without kovan's label keeps its host.
-
 ## Consequences
 
 - Fewer commands to learn. The user never needs `kovan up`.
 - `kovan ls` now deletes things. It is no longer read-only.
 - If a delete fails, the next `ls` tries again.
-- If boxd misses a live VM for a moment, `ls` may delete its host. The
-  VM and its agents keep running. The next `Up` adds the host back.
+- If a VM loses kovan's label, `ls` deletes its host. The VM and its
+  agents keep running. The next `Up` adds the label and the host back.
 
 ## Alternatives considered
 

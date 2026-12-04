@@ -507,7 +507,10 @@ func atRest(records []load.Record, names []string) []string {
 // tab labels with ",", so states compare with ==.
 type vmState struct {
 	Exists, Running, Session bool
-	Tabs                     string
+	// Asleep is a running VM on standby. It keeps its tabs. ssh wakes
+	// it, ls does not.
+	Asleep bool
+	Tabs   string
 	// Doing holds how many parts each call in flight has done, as
 	// "call:parts" joined with ",". porcupine may try a call's parts in
 	// any order. This keeps them in order.
@@ -561,6 +564,8 @@ func (s vmState) vm() string {
 		return "absent"
 	case !s.Running:
 		return "stopped"
+	case s.Asleep:
+		return "asleep [" + s.Tabs + "]"
 	case !s.Session:
 		return "running, no session"
 	}
@@ -599,7 +604,7 @@ func (s vmState) effect(st step) (vmState, bool) {
 		if !s.Exists {
 			return vmState{Exists: true, Running: true}, true
 		}
-		s.Running = true
+		s.Running, s.Asleep = true, false
 		return s, true
 	case "session":
 		// ssh does not wake a stopped VM.
@@ -631,12 +636,14 @@ func (s vmState) effect(st step) (vmState, bool) {
 		if !s.Running {
 			return s, false
 		}
-		s.Session, s.Tabs = false, ""
+		s.Session, s.Tabs, s.Asleep = false, "", false
 		return s, true
 	case "pause", "hibernate":
-		// The VM keeps its tabs. ls shows it on standby, which any
-		// state matches, till a call wakes it.
-		return s, s.Exists
+		if !s.Exists {
+			return s, false
+		}
+		s.Asleep = s.Running
+		return s, true
 	}
 	// ls reads.
 	return s, s.matches(st.Seen)
@@ -652,7 +659,7 @@ func (s vmState) matches(seen seen) bool {
 	}
 	switch seen.Status {
 	case "running":
-		if !s.Running {
+		if !s.Running || s.Asleep {
 			return false
 		}
 		if seen.Note != "" {
@@ -661,6 +668,9 @@ func (s vmState) matches(seen seen) bool {
 		return slices.Equal(slices.Sorted(slices.Values(seen.Tabs)), slices.Sorted(slices.Values(s.tabs())))
 	case "stopped":
 		return !s.Running
+	case "standby":
+		// boxd may also put an idle VM on standby on its own.
+		return s.Running
 	}
 	// boxd's passing states, such as pending or starting.
 	return true

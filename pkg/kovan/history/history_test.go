@@ -324,7 +324,7 @@ func TestDrawsAVMThatIsNotLinearizable(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, want := range []string{`"create"`, `start claude -\u003e claude`, "running [shell,claude]"} {
+	for _, want := range []string{`"create"`, `"session"`, `start claude -\u003e claude`, "running [shell,claude]"} {
 		if !strings.Contains(string(page), want) {
 			t.Errorf("a.html lacks %q", want)
 		}
@@ -548,4 +548,27 @@ func TestCutCallsNeedNoCause(t *testing.T) {
 	}
 	assert.EqualText(t, strings.Join(found, "\n"), "run a claude at 20ns failed with no fault beside it: rex: context deadline exceeded")
 	assert.Prints(t, history.Covers(records), "0 concurrent pairs, 0 faults beside a call, 0 quiet calls, 1 cut")
+}
+
+// Only a call wakes a VM on standby. ls does not.
+func TestLsDoesNotWakeAPausedVM(t *testing.T) {
+	assert.EqualText(t, check(t, `
+{"process":0,"command":"up","args":["a"],"start_ns":0,"end_ns":10}
+{"process":4,"command":"pause","args":["a"],"start_ns":20,"end_ns":30}
+{"process":4,"command":"ls","start_ns":40,"end_ns":50,"output":{"vms":[{"name":"a","status":"standby"}]}}
+{"process":4,"command":"ls","start_ns":60,"end_ns":70,"output":{"vms":[{"name":"a","status":"running","tabs":[{"label":"shell"}]}]}}
+`), "a: not linearizable")
+	// kill-session wakes it: Rex is reached over ssh.
+	assert.EqualText(t, check(t, `
+{"process":0,"command":"up","args":["a"],"start_ns":0,"end_ns":10}
+{"process":4,"command":"pause","args":["a"],"start_ns":20,"end_ns":30}
+{"process":4,"command":"kill-session","args":["a"],"start_ns":40,"end_ns":50}
+{"process":4,"command":"ls","start_ns":60,"end_ns":70,"output":{"vms":[{"name":"a","status":"running"}]}}
+`), "")
+	// A stopped VM can't be on standby.
+	assert.EqualText(t, check(t, `
+{"process":0,"command":"up","args":["a"],"start_ns":0,"end_ns":10}
+{"process":4,"command":"stop","args":["a"],"start_ns":20,"end_ns":30}
+{"process":4,"command":"ls","start_ns":40,"end_ns":50,"output":{"vms":[{"name":"a","status":"standby"}]}}
+`), "a: not linearizable")
 }

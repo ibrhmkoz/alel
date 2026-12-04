@@ -1,10 +1,16 @@
-package kovan_test
+package history_test
 
 import (
+	"fmt"
+	"os"
+	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/ibrhmkoz/alel/pkg/assert"
+	"github.com/ibrhmkoz/alel/pkg/kovan/history"
 	"github.com/ibrhmkoz/alel/pkg/load"
 	"github.com/ibrhmkoz/alel/pkg/ndjson"
 )
@@ -12,13 +18,13 @@ import (
 // These tests feed the history checks small hand-written histories, to
 // show what each check accepts and what it flags. Times are in ns.
 
-func check(t *testing.T, history string) string {
+func check(t *testing.T, text string) string {
 	t.Helper()
-	records, err := ndjson.Decode[load.Record](strings.NewReader(history))
+	records, err := ndjson.Decode[load.Record](strings.NewReader(text))
 	if err != nil {
 		t.Fatal(err)
 	}
-	found, err := problems(records, []string{"a"}, "")
+	found, err := history.Problems(records, []string{"a"}, history.Options{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -33,7 +39,7 @@ func TestCleanHistoryPasses(t *testing.T) {
 {"process":0,"command":"ls","start_ns":60,"end_ns":70,"output":{"vms":[{"name":"a","status":"running","tabs":[{"label":"shell"},{"label":"claude"},{"label":"claude-2"}]}]}}
 {"process":0,"command":"rm","args":["a"],"start_ns":80,"end_ns":90}
 {"process":0,"command":"ls","start_ns":100,"end_ns":110,"output":{"vms":[]}}
-{"process":0,"command":"final","start_ns":120,"end_ns":130,"output":{"hosts":[],"sessions":{}}}
+{"process":0,"command":"final","start_ns":120,"end_ns":130,"output":{"hosts":[],"sessions":{"b":1}}}
 `), "")
 }
 
@@ -118,7 +124,7 @@ func TestTabsOnlyGrow(t *testing.T) {
 {"process":1,"command":"ls","start_ns":40,"end_ns":50,"output":{"vms":[{"name":"a","status":"running","tabs":[{"label":"claude"}]}]}}
 `), `
 a lost shell between ls at 20ns and ls at 40ns
-quiet ls at 20ns and 40ns disagree on a: running [shell,claude], then running [claude]
+quiet ls at 20ns, ls at 40ns: a is running [claude], want running [claude,shell]
 a: not linearizable
 `[1:])
 }
@@ -156,4 +162,257 @@ at rest, a has 2 sessions
 {"process":0,"command":"up","args":["a"],"start_ns":0,"end_ns":10}
 {"process":0,"command":"final","start_ns":40,"end_ns":50,"output":{"hosts":[],"sessions":{}}}
 `), "final record does not follow an ls")
+}
+
+// Quiet stretches: two ls with calls one after another between them,
+// and nothing beside. Each call's effect follows from the first ls.
+func TestQuietStepsFollow(t *testing.T) {
+	// Every rule holds: run adds the next free label, drop-host heals
+	// unseen, up after kill-session gives a shell, rm and stop.
+	assert.EqualText(t, check(t, `
+{"process":4,"command":"up","args":["a"],"start_ns":0,"end_ns":10}
+{"process":4,"command":"ls","start_ns":20,"end_ns":30,"output":{"vms":[{"name":"a","status":"running","tabs":[{"label":"shell"}]}]}}
+{"process":4,"command":"run","args":["a","claude"],"start_ns":40,"end_ns":50,"output":"claude"}
+{"process":4,"command":"drop-host","args":["a"],"start_ns":60,"end_ns":70}
+{"process":4,"command":"run","args":["a","claude"],"start_ns":80,"end_ns":90,"output":"claude-2"}
+{"process":4,"command":"ls","start_ns":100,"end_ns":110,"output":{"vms":[{"name":"a","status":"running","tabs":[{"label":"claude-2"},{"label":"shell"},{"label":"claude"}]}]}}
+{"process":4,"command":"kill-session","args":["a"],"start_ns":120,"end_ns":130}
+{"process":4,"command":"up","args":["a"],"start_ns":140,"end_ns":150}
+{"process":4,"command":"ls","start_ns":160,"end_ns":170,"output":{"vms":[{"name":"a","status":"running","tabs":[{"label":"shell"}]}]}}
+{"process":4,"command":"stop","args":["a"],"start_ns":180,"end_ns":190}
+{"process":4,"command":"ls","start_ns":200,"end_ns":210,"output":{"vms":[{"name":"a","status":"stopped"}]}}
+{"process":4,"command":"run","args":["a","agy"],"start_ns":220,"end_ns":230,"output":"agy"}
+{"process":4,"command":"ls","start_ns":240,"end_ns":250,"output":{"vms":[{"name":"a","status":"running","tabs":[{"label":"shell"},{"label":"agy"}]}]}}
+{"process":4,"command":"rm","args":["a"],"start_ns":260,"end_ns":270}
+{"process":4,"command":"ls","start_ns":280,"end_ns":290,"output":{"vms":[]}}
+`), "")
+}
+
+func TestQuietStepsCatchADrift(t *testing.T) {
+	// A host dropped before up must not cost the tabs.
+	assert.EqualText(t, check(t, `
+{"process":4,"command":"ls","start_ns":0,"end_ns":10,"output":{"vms":[{"name":"a","status":"running","tabs":[{"label":"shell"},{"label":"agy"}]}]}}
+{"process":4,"command":"drop-host","args":["a"],"start_ns":20,"end_ns":30}
+{"process":4,"command":"up","args":["a"],"start_ns":40,"end_ns":50}
+{"process":4,"command":"ls","start_ns":60,"end_ns":70,"output":{"vms":[{"name":"a","status":"running","tabs":[{"label":"shell"}]}]}}
+{"process":4,"command":"up","args":["a"],"start_ns":80,"end_ns":90}
+`), `
+a lost agy between ls at 0s and ls at 60ns
+quiet ls at 0s, drop-host a, up a, ls at 60ns: a is running [shell], want running [agy,shell]
+a: not linearizable
+`[1:])
+	// A run must take the next free label.
+	assert.EqualText(t, check(t, `
+{"process":4,"command":"ls","start_ns":0,"end_ns":10,"output":{"vms":[{"name":"a","status":"running","tabs":[{"label":"shell"},{"label":"agy"}]}]}}
+{"process":4,"command":"run","args":["a","agy"],"start_ns":20,"end_ns":30,"output":"agy"}
+{"process":4,"command":"ls","start_ns":40,"end_ns":50,"output":{"vms":[{"name":"a","status":"running","tabs":[{"label":"shell"},{"label":"agy"},{"label":"agy"}]}]}}
+`), `
+ls at 40ns: a has 2 tabs labeled agy
+quiet ls at 0s, run a agy, ls at 40ns: run a agy gave agy, want agy-2
+a: not linearizable
+`[1:])
+	// Other VMs stay as they were.
+	records, err := ndjson.Decode[load.Record](strings.NewReader(`
+{"process":4,"command":"up","args":["a"],"start_ns":0,"end_ns":1}
+{"process":4,"command":"up","args":["b"],"start_ns":2,"end_ns":3}
+{"process":4,"command":"stop","args":["b"],"start_ns":4,"end_ns":5}
+{"process":4,"command":"ls","start_ns":10,"end_ns":20,"output":{"vms":[{"name":"a","status":"running","tabs":[{"label":"shell"}]},{"name":"b","status":"stopped"}]}}
+{"process":4,"command":"rm","args":["a"],"start_ns":30,"end_ns":40}
+{"process":4,"command":"ls","start_ns":50,"end_ns":60,"output":{"vms":[]}}
+`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	found, err := history.Problems(records, []string{"a", "b"}, history.Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	assert.EqualText(t, strings.Join(found, "\n"), `
+quiet ls at 10ns, rm a, ls at 50ns: b is absent, want stopped []
+b: not linearizable
+`[1:])
+}
+
+// The model rejects what kovan can't do, even when no ls shows it.
+func TestModelRejectsTheImpossible(t *testing.T) {
+	// A run must return the next free label.
+	assert.EqualText(t, check(t, `
+{"process":0,"command":"up","args":["a"],"start_ns":0,"end_ns":10}
+{"process":0,"command":"run","args":["a","claude"],"start_ns":20,"end_ns":30,"output":"claude-5"}
+`), "a: not linearizable")
+	// A stop can't work on a VM that was never made.
+	assert.EqualText(t, check(t, `
+{"process":9,"command":"stop","args":["a"],"start_ns":0,"end_ns":10}
+{"process":0,"command":"ls","start_ns":20,"end_ns":30,"output":{"vms":[{"name":"a","status":"stopped"}]}}
+`), "a: not linearizable")
+	// kill-session can't work on a stopped VM: Rex there is down.
+	assert.EqualText(t, check(t, `
+{"process":0,"command":"up","args":["a"],"start_ns":0,"end_ns":10}
+{"process":9,"command":"stop","args":["a"],"start_ns":20,"end_ns":30}
+{"process":9,"command":"kill-session","args":["a"],"start_ns":40,"end_ns":50}
+`), "a: not linearizable")
+	// ls can't show a VM no one made, even one still starting.
+	assert.EqualText(t, check(t, `
+{"process":0,"command":"ls","start_ns":0,"end_ns":10,"output":{"vms":[{"name":"a","status":"pending"}]}}
+`), "a: not linearizable")
+	// ls can't show a stopped VM as running.
+	assert.EqualText(t, check(t, `
+{"process":0,"command":"up","args":["a"],"start_ns":0,"end_ns":10}
+{"process":9,"command":"stop","args":["a"],"start_ns":20,"end_ns":30}
+{"process":0,"command":"ls","start_ns":40,"end_ns":50,"output":{"vms":[{"name":"a","status":"running"}]}}
+`), "a: not linearizable")
+}
+
+// A failed call may have done nothing at all.
+func TestFailedRunMayDoNothing(t *testing.T) {
+	assert.EqualText(t, check(t, `
+{"process":0,"command":"up","args":["a"],"start_ns":0,"end_ns":10}
+{"process":0,"command":"run","args":["a","agy"],"start_ns":20,"end_ns":30,"error":"ssh: broken pipe"}
+{"process":9,"command":"drop-host","args":["a"],"start_ns":25,"end_ns":26}
+{"process":0,"command":"ls","start_ns":40,"end_ns":50,"output":{"vms":[{"name":"a","status":"running","tabs":[{"label":"shell"}]}]}}
+`), "")
+}
+
+// A note means ls could not read the tabs. Then any tabs fit.
+func TestANoteHidesTheTabs(t *testing.T) {
+	assert.EqualText(t, check(t, `
+{"process":0,"command":"up","args":["a"],"start_ns":0,"end_ns":10}
+{"process":1,"command":"ls","start_ns":20,"end_ns":40,"output":{"vms":[{"name":"a","status":"running","note":"unreachable: ssh timed out"}]}}
+{"process":9,"command":"drop-host","args":["a"],"start_ns":25,"end_ns":30}
+`), "")
+}
+
+func TestQuietNeedsNothingBeside(t *testing.T) {
+	// An rm that starts while the second ls runs makes the stretch not
+	// quiet. So the up's effect is not checked.
+	assert.EqualText(t, check(t, `
+{"process":0,"command":"up","args":["a"],"start_ns":0,"end_ns":10}
+{"process":4,"command":"ls","start_ns":20,"end_ns":30,"output":{"vms":[{"name":"a","status":"running","tabs":[{"label":"shell"}]}]}}
+{"process":4,"command":"up","args":["a"],"start_ns":40,"end_ns":50}
+{"process":4,"command":"ls","start_ns":60,"end_ns":80,"output":{"vms":[]}}
+{"process":1,"command":"rm","args":["a"],"start_ns":65,"end_ns":70}
+`), "")
+	// A failed second ls ends no stretch.
+	assert.EqualText(t, check(t, `
+{"process":0,"command":"up","args":["a"],"start_ns":0,"end_ns":10}
+{"process":4,"command":"ls","start_ns":20,"end_ns":30,"output":{"vms":[{"name":"a","status":"running","tabs":[{"label":"shell"}]}]}}
+{"process":4,"command":"ls","start_ns":40,"end_ns":50,"error":"rex: timeout"}
+`), "ls at 40ns failed with no fault beside it: rex: timeout")
+}
+
+func TestAtRestNeedsNoNoteAndOneSession(t *testing.T) {
+	assert.EqualText(t, check(t, `
+{"process":0,"command":"up","args":["a"],"start_ns":0,"end_ns":10}
+{"process":0,"command":"ls","start_ns":20,"end_ns":30,"output":{"vms":[{"name":"a","status":"running","note":"unreachable: ssh timed out"}]}}
+{"process":0,"command":"final","start_ns":40,"end_ns":50,"output":{"hosts":["a.kovan"],"sessions":{"a":1,"b":1}}}
+`), "at rest, ls notes a: unreachable: ssh timed out")
+}
+
+func TestDrawsAVMThatIsNotLinearizable(t *testing.T) {
+	records, err := ndjson.Decode[load.Record](strings.NewReader(`
+{"process":0,"command":"run","args":["a","claude"],"start_ns":0,"end_ns":10,"output":"claude"}
+{"process":1,"command":"run","args":["a","claude"],"start_ns":0,"end_ns":10,"output":"claude"}
+`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := t.TempDir()
+	if _, err := history.Problems(records, []string{"a"}, history.Options{Draw: dir}); err != nil {
+		t.Fatal(err)
+	}
+	page, err := os.ReadFile(filepath.Join(dir, "a.html"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{`"create"`, `"session"`, `start claude -\u003e claude`, "running [shell,claude]"} {
+		if !strings.Contains(string(page), want) {
+			t.Errorf("a.html lacks %q", want)
+		}
+	}
+	if _, err := history.Problems(records, []string{"a"}, history.Options{Draw: filepath.Join(dir, "missing")}); err == nil {
+		t.Error("Problems drew into a missing folder")
+	}
+}
+
+// A history too tangled to check in time is reported, not passed.
+func TestLinearizabilityTimeout(t *testing.T) {
+	var b strings.Builder
+	for i := range 40 {
+		fmt.Fprintf(&b, `{"process":%d,"command":"run","args":["a","claude"],"start_ns":0,"end_ns":100,"error":"ssh: closed"}`+"\n", i)
+		fmt.Fprintf(&b, `{"process":%d,"command":"ls","start_ns":0,"end_ns":100,"output":{"vms":[{"name":"a","status":"running","tabs":[{"label":"shell"},{"label":"claude"},{"label":"claude-%d"}]}]}}`+"\n", 100+i, i+2)
+	}
+	records, err := ndjson.Decode[load.Record](strings.NewReader(b.String()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	found, err := history.Problems(records, []string{"a"}, history.Options{Timeout: time.Millisecond})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Contains(found, "a: linearizability unknown after 1ms") {
+		t.Errorf("problems %q lack the timeout", found)
+	}
+}
+
+// kovan.List returns an empty Fleet with its error. So a failed ls has
+// an output too. The checks must not read it.
+func TestFailedLsIsNotRead(t *testing.T) {
+	assert.EqualText(t, check(t, `
+{"process":0,"command":"up","args":["a"],"start_ns":0,"end_ns":10}
+{"process":4,"command":"ls","start_ns":20,"end_ns":30,"output":{"vms":null},"error":"boxd: timeout"}
+{"process":4,"command":"ls","start_ns":40,"end_ns":50,"output":{"vms":[{"name":"a","status":"running","tabs":[{"label":"shell"}]}]}}
+`), "ls at 20ns failed with no fault beside it: boxd: timeout")
+	// A failed rm is not final.
+	assert.EqualText(t, check(t, `
+{"process":0,"command":"up","args":["a"],"start_ns":0,"end_ns":10}
+{"process":0,"command":"rm","args":["a"],"start_ns":20,"end_ns":30,"error":"boxd: busy"}
+{"process":9,"command":"drop-host","args":["a"],"start_ns":25,"end_ns":26}
+{"process":0,"command":"ls","start_ns":40,"end_ns":50,"output":{"vms":[{"name":"a","status":"running","tabs":[{"label":"shell"}]}]}}
+`), "")
+}
+
+// Calls that ran at the same time are not a quiet stretch, even with
+// ls on both ends. Here up ran before rm, though rm started first.
+func TestQuietNeedsOneCallAtATime(t *testing.T) {
+	assert.EqualText(t, check(t, `
+{"process":4,"command":"ls","start_ns":0,"end_ns":10,"output":{"vms":[]}}
+{"process":1,"command":"rm","args":["a"],"start_ns":20,"end_ns":50}
+{"process":2,"command":"up","args":["a"],"start_ns":30,"end_ns":40}
+{"process":4,"command":"ls","start_ns":60,"end_ns":70,"output":{"vms":[]}}
+`), "")
+}
+
+// A VM the first ls saw starting is not checked: what a call does to it
+// is not known.
+func TestQuietSkipsAnUnsettledVM(t *testing.T) {
+	assert.EqualText(t, check(t, `
+{"process":0,"command":"up","args":["a"],"start_ns":0,"end_ns":10}
+{"process":4,"command":"ls","start_ns":20,"end_ns":30,"output":{"vms":[{"name":"a","status":"starting"}]}}
+{"process":4,"command":"drop-host","args":["a"],"start_ns":40,"end_ns":50}
+{"process":4,"command":"ls","start_ns":60,"end_ns":70,"output":{"vms":[{"name":"a","status":"running","tabs":[{"label":"shell"}]}]}}
+`), "")
+	// But a note on the second ls is a drift.
+	assert.EqualText(t, check(t, `
+{"process":0,"command":"up","args":["a"],"start_ns":0,"end_ns":10}
+{"process":4,"command":"ls","start_ns":20,"end_ns":30,"output":{"vms":[{"name":"a","status":"running","tabs":[{"label":"shell"}]}]}}
+{"process":4,"command":"up","args":["a"],"start_ns":40,"end_ns":50}
+{"process":4,"command":"ls","start_ns":60,"end_ns":70,"output":{"vms":[{"name":"a","status":"running","note":"unreachable: ssh timed out"}]}}
+`), "quiet ls at 20ns, up a, ls at 60ns: a is running (unreachable: ssh timed out), want running [shell]")
+}
+
+// An ls that saw the VM in a passing state read no tabs. So it can't
+// miss one.
+func TestPassingStateReadsNoTabs(t *testing.T) {
+	assert.EqualText(t, check(t, `
+{"process":0,"command":"run","args":["a","claude"],"start_ns":0,"end_ns":10,"output":"claude"}
+{"process":1,"command":"ls","start_ns":20,"end_ns":30,"output":{"vms":[{"name":"a","status":"pending"}]}}
+{"process":9,"command":"drop-host","args":["a"],"start_ns":25,"end_ns":26}
+`), "")
+}
+
+// Times of a second or more print rounded to 0.1s.
+func TestLongTimesPrintRounded(t *testing.T) {
+	assert.EqualText(t, check(t, `
+{"process":0,"command":"up","args":["a"],"start_ns":12345678901,"end_ns":12345678902,"error":"git: index.lock exists"}
+`), "up a at 12.3s failed with no fault beside it: git: index.lock exists")
 }

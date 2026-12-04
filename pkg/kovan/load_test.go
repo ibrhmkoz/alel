@@ -15,6 +15,7 @@ import (
 	"golang.org/x/sync/errgroup"
 
 	"github.com/ibrhmkoz/alel/pkg/kovan"
+	"github.com/ibrhmkoz/alel/pkg/kovan/history"
 	"github.com/ibrhmkoz/alel/pkg/load"
 	"github.com/ibrhmkoz/alel/pkg/ndjson"
 	"github.com/ibrhmkoz/alel/pkg/rex"
@@ -74,7 +75,7 @@ func TestLoad(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	history := load.NewHistory(file)
+	record := load.NewHistory(file)
 
 	name := func(r *rand.Rand) string { return names[r.IntN(len(names))] }
 	// Each call gets five minutes. A call that hangs fails, and the load
@@ -117,70 +118,83 @@ func TestLoad(t *testing.T) {
 			})}
 		}},
 	}
-	// A fault comes at a random time in the round. The wait is in Draw,
-	// so the history doesn't count it.
-	fault := func(command string, run func(ctx context.Context, name string) error) load.Command {
+	// In a round, a fault comes at a random time. The wait is in Draw,
+	// so the history doesn't count it. The quiet phase doesn't wait.
+	fault := func(command string, wait bool, run func(ctx context.Context, name string) error) load.Command {
 		return load.Command{Weight: 1, Draw: func(r *rand.Rand) load.Call {
-			time.Sleep(time.Duration(r.IntN(30)) * time.Second)
+			if wait {
+				time.Sleep(time.Duration(r.IntN(30)) * time.Second)
+			}
 			name := name(r)
 			return load.Call{Command: command, Args: []string{name}, Run: timed(func(ctx context.Context) (any, error) {
 				return nil, run(ctx, name)
 			})}
 		}}
 	}
-	faults := []load.Command{
-		fault("stop", func(ctx context.Context, name string) error {
-			if out, err := exec.CommandContext(ctx, "boxd", "machine", "stop", name).CombinedOutput(); err != nil {
-				return fmt.Errorf("boxd machine stop: %w: %s", err, out)
-			}
-			return nil
-		}),
-		fault("drop-host", func(ctx context.Context, name string) error {
-			return rex.RemoveHost(ctx, name+".kovan")
-		}),
-		fault("kill-session", func(ctx context.Context, name string) error {
-			sessions, err := rex.Remote(name+".kovan").Sessions(ctx, rex.SessionFilter{Label: name})
-			if err != nil {
+	stop := func(ctx context.Context, name string) error {
+		if out, err := exec.CommandContext(ctx, "boxd", "machine", "stop", name).CombinedOutput(); err != nil {
+			return fmt.Errorf("boxd machine stop: %w: %s", err, out)
+		}
+		return nil
+	}
+	dropHost := func(ctx context.Context, name string) error {
+		return rex.RemoveHost(ctx, name+".kovan")
+	}
+	killSession := func(ctx context.Context, name string) error {
+		sessions, err := rex.Remote(name+".kovan").Sessions(ctx, rex.SessionFilter{Label: name})
+		if err != nil {
+			return err
+		}
+		for _, s := range sessions {
+			if err := s.Kill(ctx); err != nil {
 				return err
 			}
-			for _, s := range sessions {
-				if err := s.Kill(ctx); err != nil {
-					return err
-				}
-			}
-			return nil
-		}),
+		}
+		return nil
 	}
+	faults := []load.Command{fault("stop", true, stop), fault("drop-host", true, dropHost), fault("kill-session", true, killSession)}
+	// The quiet phase draws kovan's commands but ls, and faults that
+	// don't wait.
+	quiet := append(slices.Clone(commands[:2]), commands[3], fault("stop", false, stop), fault("drop-host", false, dropHost), fault("kill-session", false, killSession))
 
 	const rounds = 3
 	for round := range rounds {
 		var g errgroup.Group
 		g.Go(func() error {
-			return load.Workers{History: history, Count: 3, Calls: 4, Process: 0, Seed: seed + uint64(round), Commands: commands}.Run(ctx)
+			return load.Workers{History: record, Count: 3, Calls: 4, Process: 0, Seed: seed + uint64(round), Commands: commands}.Run(ctx)
 		})
 		g.Go(func() error {
-			return load.Workers{History: history, Count: 1, Calls: 1, Process: 3, Seed: seed + uint64(round), Commands: faults}.Run(ctx)
+			return load.Workers{History: record, Count: 1, Calls: 1, Process: 3, Seed: seed + uint64(round), Commands: faults}.Run(ctx)
 		})
 		if err := g.Wait(); err != nil {
 			t.Fatal(err)
 		}
-		// Two ls with nothing beside them must agree.
-		_, _ = history.Do(ctx, 4, ls)
-		_, _ = history.Do(ctx, 4, ls)
+		// The quiet phase: calls one at a time, with ls between, so each
+		// call's effect shows. Sometimes two calls run between two ls.
+		r := rand.New(rand.NewPCG(seed+uint64(round), 99))
+		_, _ = record.Do(ctx, 4, ls)
+		_, _ = record.Do(ctx, 4, ls)
+		for k := range 4 {
+			c := pick(r, quiet)
+			_, _ = record.Do(ctx, 4, c.Draw(r))
+			if k == 3 || r.IntN(2) == 0 {
+				_, _ = record.Do(ctx, 4, ls)
+			}
+		}
 	}
 	// At rest: one more ls heals what it can, then read what is left.
-	out, err := history.Do(ctx, 4, ls)
+	out, err := record.Do(ctx, 4, ls)
 	if err != nil {
 		t.Fatal(err)
 	}
 	fleet := out.(kovan.Fleet)
-	_, err = history.Do(ctx, 4, load.Call{Command: "final", Run: timed(func(ctx context.Context) (any, error) {
+	_, err = record.Do(ctx, 4, load.Call{Command: "final", Run: timed(func(ctx context.Context) (any, error) {
 		return rest(ctx, fleet, names)
 	})})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := history.Err(); err != nil {
+	if err := record.Err(); err != nil {
 		t.Fatal(err)
 	}
 	if err := file.Close(); err != nil {
@@ -191,12 +205,12 @@ func TestLoad(t *testing.T) {
 
 // rest reads the Rex hosts of names, and the sessions of each that
 // fleet lists as running.
-func rest(ctx context.Context, fleet kovan.Fleet, names []string) (restState, error) {
+func rest(ctx context.Context, fleet kovan.Fleet, names []string) (history.RestState, error) {
 	hosts, err := rex.Hosts(ctx)
 	if err != nil {
-		return restState{}, err
+		return history.RestState{}, err
 	}
-	state := restState{Hosts: []string{}, Sessions: map[string]int{}}
+	state := history.RestState{Hosts: []string{}, Sessions: map[string]int{}}
 	for _, host := range hosts {
 		if slices.ContainsFunc(names, func(name string) bool { return host == name+".kovan" }) {
 			state.Hosts = append(state.Hosts, host)
@@ -208,7 +222,7 @@ func rest(ctx context.Context, fleet kovan.Fleet, names []string) (restState, er
 		}
 		sessions, err := rex.Remote(vm.Name+".kovan").Sessions(ctx, rex.SessionFilter{Label: vm.Name})
 		if err != nil {
-			return restState{}, err
+			return history.RestState{}, err
 		}
 		state.Sessions[vm.Name] = len(sessions)
 	}
@@ -234,7 +248,7 @@ func checkFile(t *testing.T, path string, names []string) {
 	if !slices.ContainsFunc(records, func(r load.Record) bool { return r.Command == "final" }) {
 		t.Error("history has no final record: the load did not finish")
 	}
-	found, err := problems(records, names, filepath.Dir(path))
+	found, err := history.Problems(records, names, history.Options{Draw: filepath.Dir(path), Timeout: time.Minute})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -244,4 +258,20 @@ func checkFile(t *testing.T, path string, names []string) {
 	if len(found) > 0 {
 		t.Logf("a VM that is not linearizable is drawn in %s/NAME.html", filepath.Dir(path))
 	}
+}
+
+// pick draws a command by weight, as load's workers do.
+func pick(r *rand.Rand, commands []load.Command) load.Command {
+	total := 0
+	for _, c := range commands {
+		total += c.Weight
+	}
+	n := r.IntN(total)
+	for _, c := range commands {
+		if n < c.Weight {
+			return c
+		}
+		n -= c.Weight
+	}
+	panic("unreachable")
 }

@@ -1,0 +1,609 @@
+// Package history checks a history of kovan's commands, as kovan's load
+// test records it. It reads only the history, never boxd or Rex. A
+// history's commands and what each prints:
+//
+//	up NAME                 -
+//	run NAME AGENT          the new tab's label
+//	ls                      kovan.Fleet
+//	rm NAME                 -
+//	stop NAME               - (fault: boxd stops the VM)
+//	drop-host NAME          - (fault: someone deletes the Rex host)
+//	kill-session NAME       - (fault: the VM's Rex sessions die)
+//	final                   RestState, read after the load and one more ls
+//
+// [Problems] runs every check: properties, a metamorphic relation over
+// quiet stretches, and linearizability against a model of kovan.
+package history
+
+import (
+	"cmp"
+	"encoding/json"
+	"fmt"
+	"maps"
+	"path/filepath"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/anishathalye/porcupine"
+
+	"github.com/ibrhmkoz/alel/pkg/kovan"
+	"github.com/ibrhmkoz/alel/pkg/load"
+)
+
+// RestState is the Rex hosts and sessions of the load's VMs, read once
+// the load is over.
+type RestState struct {
+	Hosts    []string       `json:"hosts"`
+	Sessions map[string]int `json:"sessions"` // per running VM
+}
+
+// Options tunes Problems.
+type Options struct {
+	// Draw, if set, is a folder. A VM that is not linearizable is drawn
+	// there as NAME.html.
+	Draw string
+	// Timeout bounds the linearizability check of each VM. Zero means
+	// no bound.
+	Timeout time.Duration
+}
+
+// Problems runs every check on records, a history of VMs names. It
+// returns what it found wrong, one line per problem. It fails only if
+// it can't draw a VM.
+func Problems(records []load.Record, names []string, opts Options) ([]string, error) {
+	var all []string
+	for _, check := range []func([]load.Record, []string) []string{
+		uniqueLabels, rmIsFinal, runIsVisible, tabsOnlyGrow, quietStepsFollow, errorsHaveACause, atRest,
+	} {
+		all = append(all, check(records, names)...)
+	}
+	bad, found := linearizable(records, names, opts.Timeout)
+	all = append(all, found...)
+	if opts.Draw == "" {
+		return all, nil
+	}
+	for _, name := range slices.Sorted(maps.Keys(bad)) {
+		if err := porcupine.VisualizePath(vmModel.ToModel(), bad[name], filepath.Join(opts.Draw, name+".html")); err != nil {
+			return all, err
+		}
+	}
+	return all, nil
+}
+
+// seen is one VM as one ls printed it.
+type seen struct {
+	Present      bool
+	Status, Note string
+	Tabs         []string
+}
+
+// String prints the VM, with its tabs sorted, so two prints compare.
+func (s seen) String() string {
+	if !s.Present {
+		return "absent"
+	}
+	if s.Note != "" {
+		return fmt.Sprintf("%s (%s)", s.Status, s.Note)
+	}
+	return fmt.Sprintf("%s [%s]", s.Status, strings.Join(slices.Sorted(slices.Values(s.Tabs)), ","))
+}
+
+// see returns how ls record r printed VM name. ok is false if r is not
+// an ls that worked.
+func see(r load.Record, name string) (s seen, ok bool) {
+	if r.Command != "ls" || r.Error != "" {
+		return seen{}, false
+	}
+	var fleet kovan.Fleet
+	if err := json.Unmarshal(r.Output, &fleet); err != nil {
+		return seen{}, false
+	}
+	for _, vm := range fleet.VMs {
+		if vm.Name != name {
+			continue
+		}
+		s := seen{Present: true, Status: vm.Status, Note: vm.Note}
+		for _, tab := range vm.Tabs {
+			s.Tabs = append(s.Tabs, tab.Label)
+		}
+		return s, true
+	}
+	return seen{}, true
+}
+
+// readsTabs reports whether ls read s's tabs: the VM runs and no note
+// says why its tabs are unknown.
+func (s seen) readsTabs() bool { return s.Present && s.Status == "running" && s.Note == "" }
+
+// settled reports whether s is absent, or running or stopped with no
+// note. Then what a command does to it is known.
+func (s seen) settled() bool {
+	return !s.Present || s.Note == "" && (s.Status == "running" || s.Status == "stopped")
+}
+
+// on reports whether r acts on VM name.
+func on(r load.Record, name string) bool { return len(r.Args) > 0 && r.Args[0] == name }
+
+func label(r load.Record) string {
+	var l string
+	_ = json.Unmarshal(r.Output, &l)
+	return l
+}
+
+// at prints a history time: exact under a second, else such as 12.3s.
+func at(ns int64) time.Duration {
+	if d := time.Duration(ns); d < time.Second {
+		return d
+	}
+	return time.Duration(ns).Round(100 * time.Millisecond)
+}
+
+// nextLabel is the label VM.Start gives a tab of agent: agent, or the
+// first free of agent-2, agent-3 and so on.
+func nextLabel(tabs []string, agent string) string {
+	label := agent
+	for n := 2; slices.Contains(tabs, label); n++ {
+		label = fmt.Sprintf("%s-%d", agent, n)
+	}
+	return label
+}
+
+func count(labels []string, l string) int {
+	n := 0
+	for _, x := range labels {
+		if x == l {
+			n++
+		}
+	}
+	return n
+}
+
+func dropsTabs(r load.Record) bool {
+	return r.Command == "rm" || r.Command == "stop" || r.Command == "kill-session"
+}
+
+func isFault(r load.Record) bool {
+	return r.Command == "stop" || r.Command == "drop-host" || r.Command == "kill-session"
+}
+
+// Properties. Each returns what it found wrong, one line per problem.
+
+// uniqueLabels: in every ls, a VM's tabs have distinct labels.
+// Session.Block finds a tab by its label.
+func uniqueLabels(records []load.Record, names []string) []string {
+	var problems []string
+	for _, r := range records {
+		for _, name := range names {
+			s, _ := see(r, name)
+			for _, l := range slices.Compact(slices.Sorted(slices.Values(s.Tabs))) {
+				if n := count(s.Tabs, l); n > 1 {
+					problems = append(problems, fmt.Sprintf("ls at %v: %s has %d tabs labeled %s", at(r.Start), name, n, l))
+				}
+			}
+		}
+	}
+	return problems
+}
+
+// rmIsFinal: once rm NAME returns, no later ls lists NAME, until an up
+// or run of NAME starts.
+func rmIsFinal(records []load.Record, _ []string) []string {
+	var problems []string
+	for _, rm := range records {
+		if rm.Command != "rm" || rm.Error != "" {
+			continue
+		}
+		name := rm.Args[0]
+		for _, ls := range records {
+			s, ok := see(ls, name)
+			if !ok || !rm.Before(ls) || !s.Present {
+				continue
+			}
+			if !slices.ContainsFunc(records, func(o load.Record) bool {
+				return (o.Command == "up" || o.Command == "run") && on(o, name) && o.Overlaps(rm.Start, ls.End)
+			}) {
+				problems = append(problems, fmt.Sprintf("rm %s returned at %v, but ls at %v lists it", name, at(rm.End), at(ls.Start)))
+			}
+		}
+	}
+	return problems
+}
+
+// runIsVisible: once run NAME returns label L, a later ls shows L on
+// NAME, unless something that drops tabs ran in between.
+func runIsVisible(records []load.Record, _ []string) []string {
+	var problems []string
+	for _, run := range records {
+		if run.Command != "run" || run.Error != "" {
+			continue
+		}
+		name, l := run.Args[0], label(run)
+		for _, ls := range records {
+			s, ok := see(ls, name)
+			if !ok || !run.Before(ls) || !s.readsTabs() || slices.Contains(s.Tabs, l) {
+				continue
+			}
+			if !slices.ContainsFunc(records, func(o load.Record) bool {
+				return dropsTabs(o) && on(o, name) && o.Overlaps(run.Start, ls.End)
+			}) {
+				problems = append(problems, fmt.Sprintf("run %s returned %s at %v, but ls at %v shows %s", name, l, at(run.End), at(ls.Start), s))
+			}
+		}
+	}
+	return problems
+}
+
+// tabsOnlyGrow: between two ls, a VM's tabs only grow, unless something
+// that drops tabs ran in between. Catches a lost tab even when no run
+// returned it.
+func tabsOnlyGrow(records []load.Record, names []string) []string {
+	var problems []string
+	for _, name := range names {
+		for _, first := range records {
+			// An ls that read no tabs has none to lose.
+			a, _ := see(first, name)
+			for _, second := range records {
+				b, ok := see(second, name)
+				if !ok || !first.Before(second) || !b.readsTabs() {
+					continue
+				}
+				lost := slices.DeleteFunc(slices.Clone(a.Tabs), func(l string) bool { return count(b.Tabs, l) >= count(a.Tabs, l) })
+				if len(lost) == 0 || slices.ContainsFunc(records, func(o load.Record) bool {
+					return dropsTabs(o) && on(o, name) && o.Overlaps(first.Start, second.End)
+				}) {
+					continue
+				}
+				problems = append(problems, fmt.Sprintf("%s lost %s between ls at %v and ls at %v", name, strings.Join(lost, ","), at(first.Start), at(second.Start)))
+			}
+		}
+	}
+	return problems
+}
+
+// quietStepsFollow is a metamorphic relation. Take two ls with only
+// calls one after another between them, and nothing beside. Then the
+// second ls is the first, with each call's effect applied in turn:
+//
+//	up N              N runs. A new or restarted N, or one with no session, has [shell]. Else unchanged.
+//	run N A -> L      as up, then L is added, and L is the next free label for A
+//	rm N              N is gone
+//	drop-host N       unchanged: kovan heals it unseen
+//	kill-session N    N runs with no tabs
+//	stop N            N is stopped
+//
+// Every other VM is unchanged. With no call between, the two ls agree.
+// A failed call, or a VM the first ls saw unsettled, is not checked.
+func quietStepsFollow(records []load.Record, names []string) []string {
+	var problems []string
+	for _, chain := range quietChains(records) {
+		first, calls, last := chain[0], chain[1:len(chain)-1], chain[len(chain)-1]
+		if slices.ContainsFunc(calls, func(r load.Record) bool { return r.Error != "" }) {
+			continue
+		}
+		var steps []string
+		for _, c := range calls {
+			steps = append(steps, strings.Join(append([]string{c.Command}, c.Args...), " "))
+		}
+		for _, name := range names {
+			before, _ := see(first, name)
+			after, _ := see(last, name)
+			if !before.settled() {
+				continue
+			}
+			want, problem := before, ""
+			for _, c := range calls {
+				if problem == "" && on(c, name) {
+					want, problem = follow(want, c)
+				}
+			}
+			if problem == "" && after.String() != want.String() {
+				problem = fmt.Sprintf("%s is %s, want %s", name, after, want)
+			}
+			if problem != "" {
+				path := append(append([]string{fmt.Sprintf("quiet ls at %v", at(first.Start))}, steps...), fmt.Sprintf("ls at %v", at(last.Start)))
+				problems = append(problems, fmt.Sprintf("%s: %s", strings.Join(path, ", "), problem))
+			}
+		}
+	}
+	return problems
+}
+
+// follow is s after call c on it. problem says why c's output is wrong.
+func follow(s seen, c load.Record) (after seen, problem string) {
+	switch c.Command {
+	case "up", "run":
+		if !s.Present || s.Status == "stopped" || len(s.Tabs) == 0 {
+			s = seen{Present: true, Status: "running", Tabs: []string{"shell"}}
+		}
+		if c.Command == "run" {
+			want := nextLabel(s.Tabs, c.Args[1])
+			if got := label(c); got != want {
+				return s, fmt.Sprintf("%s gave %s, want %s", strings.Join(append([]string{c.Command}, c.Args...), " "), got, want)
+			}
+			s.Tabs = append(slices.Clone(s.Tabs), want)
+		}
+	case "rm":
+		s = seen{}
+	case "kill-session":
+		s = seen{Present: true, Status: "running"}
+	case "stop":
+		s = seen{Present: true, Status: "stopped"}
+	}
+	// drop-host: unchanged.
+	return s, ""
+}
+
+// quietChains returns each stretch ls, calls..., ls where each record
+// returns before the next starts, no record but these runs beside them,
+// and no ls is between the two.
+func quietChains(records []load.Record) [][]load.Record {
+	sorted := slices.SortedFunc(slices.Values(records), func(a, b load.Record) int { return cmp.Compare(a.Start, b.Start) })
+	var chains [][]load.Record
+	for i, first := range sorted {
+		if first.Command != "ls" || first.Error != "" {
+			continue
+		}
+		for j := i + 1; j < len(sorted); j++ {
+			if !sorted[j-1].Before(sorted[j]) {
+				break
+			}
+			if sorted[j].Command != "ls" {
+				continue
+			}
+			last := sorted[j]
+			// No record outside the chain runs beside it.
+			if slices.ContainsFunc(sorted[:i], func(o load.Record) bool { return o.Overlaps(first.Start, last.End) }) ||
+				j+1 < len(sorted) && sorted[j+1].Overlaps(first.Start, last.End) {
+				break
+			}
+			if last.Error == "" {
+				chains = append(chains, sorted[i:j+1])
+			}
+			break
+		}
+	}
+	return chains
+}
+
+// errorsHaveACause: a call fails only if a fault, or rm, on the same VM
+// ran beside it. A call on no VM, such as ls, reads every VM. So it may
+// fail beside any of them.
+func errorsHaveACause(records []load.Record, _ []string) []string {
+	var problems []string
+	for i, r := range records {
+		if r.Error == "" || isFault(r) {
+			continue
+		}
+		cause := false
+		for j, o := range records {
+			if j != i && (isFault(o) || o.Command == "rm") && (len(r.Args) == 0 || on(o, r.Args[0])) && o.Overlaps(r.Start, r.End) {
+				cause = true
+			}
+		}
+		if cause {
+			continue
+		}
+		call := strings.Join(append([]string{r.Command}, r.Args...), " ")
+		problems = append(problems, fmt.Sprintf("%s at %v failed with no fault beside it: %s", call, at(r.Start), r.Error))
+	}
+	return problems
+}
+
+// atRest: after the load and one more ls, every listed VM has its Rex
+// host and no other host is left. Each running VM has one session. A
+// history with no final record is not checked.
+func atRest(records []load.Record, names []string) []string {
+	i := slices.IndexFunc(records, func(r load.Record) bool { return r.Command == "final" })
+	if i < 0 {
+		return nil
+	}
+	if i == 0 || records[i-1].Command != "ls" || records[i-1].Error != "" {
+		return []string{"final record does not follow an ls"}
+	}
+	var rest RestState
+	if err := json.Unmarshal(records[i].Output, &rest); err != nil {
+		return []string{fmt.Sprintf("final record: %v", err)}
+	}
+	var problems []string
+	want := []string{}
+	for _, name := range names {
+		if s, _ := see(records[i-1], name); s.Present {
+			want = append(want, name+".kovan")
+			if s.Note != "" {
+				problems = append(problems, fmt.Sprintf("at rest, ls notes %s: %s", name, s.Note))
+			}
+		}
+	}
+	if got := slices.Sorted(slices.Values(rest.Hosts)); !slices.Equal(got, want) {
+		problems = append(problems, fmt.Sprintf("at rest, Rex hosts are %q, want %q", got, want))
+	}
+	for _, name := range slices.Sorted(maps.Keys(rest.Sessions)) {
+		if n := rest.Sessions[name]; n > 1 {
+			problems = append(problems, fmt.Sprintf("at rest, %s has %d sessions", name, n))
+		}
+	}
+	return problems
+}
+
+// The model. vmState is one VM as kovan should keep it. Tabs joins the
+// tab labels with ",", so states compare with ==.
+type vmState struct {
+	Exists, Running, Session bool
+	Tabs                     string
+}
+
+func (s vmState) tabs() []string {
+	if s.Tabs == "" {
+		return nil
+	}
+	return strings.Split(s.Tabs, ",")
+}
+
+func (s vmState) String() string {
+	switch {
+	case !s.Exists:
+		return "absent"
+	case !s.Running:
+		return "stopped"
+	case !s.Session:
+		return "running, no session"
+	}
+	return "running [" + s.Tabs + "]"
+}
+
+// step is one transition of one VM. A command can make several, all
+// within its call: run makes create, session, start. A failed command
+// may or may not have made each.
+type step struct {
+	Op           string // create, session, start, rm, stop, kill-session, ls
+	Ok           bool
+	Agent, Label string // start. Label is empty if run failed
+	Seen         seen   // ls
+}
+
+func (st step) String() string {
+	switch {
+	case st.Op == "start" && st.Ok:
+		return fmt.Sprintf("start %s -> %s", st.Agent, st.Label)
+	case st.Op == "ls":
+		return "ls -> " + st.Seen.String()
+	case !st.Ok:
+		return st.Op + " -> failed"
+	}
+	return st.Op
+}
+
+// effect is the state after st, and false if st can't happen in s.
+func (s vmState) effect(st step) (vmState, bool) {
+	switch st.Op {
+	case "create":
+		if !s.Exists {
+			return vmState{Exists: true, Running: true}, true
+		}
+		s.Running = true
+		return s, true
+	case "session":
+		if !s.Exists {
+			return s, false
+		}
+		if !s.Session {
+			s.Session, s.Tabs = true, "shell"
+		}
+		return s, true
+	case "start":
+		if !s.Session {
+			return s, false
+		}
+		want := nextLabel(s.tabs(), st.Agent)
+		if st.Ok && st.Label != want {
+			return s, false
+		}
+		s.Tabs = strings.Join(append(s.tabs(), want), ",")
+		return s, true
+	case "rm":
+		return vmState{}, true
+	case "stop":
+		if !s.Exists {
+			return s, false
+		}
+		return vmState{Exists: true}, true
+	case "kill-session":
+		if !s.Running {
+			return s, false
+		}
+		s.Session, s.Tabs = false, ""
+		return s, true
+	}
+	// ls reads.
+	return s, s.matches(st.Seen)
+}
+
+// matches reports whether ls could print seen for a VM in s.
+func (s vmState) matches(seen seen) bool {
+	if !seen.Present {
+		return !s.Exists
+	}
+	if !s.Exists {
+		return false
+	}
+	switch seen.Status {
+	case "running":
+		if !s.Running {
+			return false
+		}
+		if seen.Note != "" {
+			return true
+		}
+		return slices.Equal(slices.Sorted(slices.Values(seen.Tabs)), slices.Sorted(slices.Values(s.tabs())))
+	case "stopped":
+		return !s.Running
+	}
+	// boxd's passing states, such as pending or starting.
+	return true
+}
+
+var vmModel = porcupine.NondeterministicModel{
+	Init: func() []any { return []any{vmState{}} },
+	Step: func(state, input, _ any) []any {
+		s, st := state.(vmState), input.(step)
+		var next []any
+		if !st.Ok {
+			next = append(next, s)
+		}
+		if after, ok := s.effect(st); ok {
+			next = append(next, after)
+		}
+		return next
+	},
+	DescribeOperation: func(input, _ any) string { return input.(step).String() },
+	DescribeState:     func(state any) string { return state.(vmState).String() },
+}
+
+// steps turns the history into the model's steps for VM name.
+func steps(records []load.Record, name string) []porcupine.Operation {
+	var ops []porcupine.Operation
+	add := func(r load.Record, st step) {
+		ops = append(ops, porcupine.Operation{ClientId: r.Process, Input: st, Call: r.Start, Return: r.End})
+	}
+	for _, r := range records {
+		ok := r.Error == ""
+		if s, read := see(r, name); read {
+			add(r, step{Op: "ls", Ok: true, Seen: s})
+			continue
+		}
+		if !on(r, name) {
+			continue
+		}
+		switch r.Command {
+		case "up":
+			add(r, step{Op: "create", Ok: ok})
+			add(r, step{Op: "session", Ok: ok})
+		case "run":
+			add(r, step{Op: "create", Ok: ok})
+			add(r, step{Op: "session", Ok: ok})
+			add(r, step{Op: "start", Ok: ok, Agent: r.Args[1], Label: label(r)})
+		case "rm", "stop", "kill-session":
+			add(r, step{Op: r.Command, Ok: ok})
+		}
+	}
+	return ops
+}
+
+// linearizable checks each VM's history against the model. For a VM
+// that is not, it returns porcupine's info, to draw it.
+func linearizable(records []load.Record, names []string, timeout time.Duration) (map[string]porcupine.LinearizationInfo, []string) {
+	model := vmModel.ToModel()
+	bad := map[string]porcupine.LinearizationInfo{}
+	var problems []string
+	for _, name := range names {
+		switch result, info := porcupine.CheckOperationsVerbose(model, steps(records, name), timeout); result {
+		case porcupine.Illegal:
+			bad[name] = info
+			problems = append(problems, name+": not linearizable")
+		case porcupine.Unknown:
+			problems = append(problems, fmt.Sprintf("%s: linearizability unknown after %v", name, timeout))
+		}
+	}
+	return bad, problems
+}

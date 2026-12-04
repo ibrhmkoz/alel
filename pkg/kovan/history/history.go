@@ -71,6 +71,53 @@ func Problems(records []load.Record, names []string, opts Options) ([]string, er
 	return all, nil
 }
 
+// Coverage counts what a history put to the test. A load can pass every
+// check and still test little: a lock makes calls take turns, or faults
+// land when nothing runs. Then the checks pass with nothing to check.
+type Coverage struct {
+	// Concurrent counts pairs of up, run or rm on one VM that ran at
+	// the same time.
+	Concurrent int
+	// FaultsBeside counts faults that ran beside an up, run or rm on
+	// their VM.
+	FaultsBeside int
+	// QuietCalls counts calls in quiet stretches, whose effect the
+	// metamorphic check follows.
+	QuietCalls int
+}
+
+func (c Coverage) String() string {
+	return fmt.Sprintf("%d concurrent pairs, %d faults beside a call, %d quiet calls", c.Concurrent, c.FaultsBeside, c.QuietCalls)
+}
+
+// Covers returns what records put to the test.
+func Covers(records []load.Record) Coverage {
+	var c Coverage
+	for i, a := range records {
+		if !changes(a) && !isFault(a) {
+			continue
+		}
+		for _, b := range records[i+1:] {
+			if !changes(b) && !isFault(b) || a.Args[0] != b.Args[0] || !b.Overlaps(a.Start, a.End) {
+				continue
+			}
+			switch {
+			case changes(a) && changes(b):
+				c.Concurrent++
+			case changes(a) != changes(b):
+				c.FaultsBeside++
+			}
+		}
+	}
+	for _, chain := range quietChains(records) {
+		c.QuietCalls += len(chain) - 2
+	}
+	return c
+}
+
+// changes reports whether r is a kovan command that changes a VM.
+func changes(r load.Record) bool { return r.Command == "up" || r.Command == "run" || r.Command == "rm" }
+
 // seen is one VM as one ls printed it.
 type seen struct {
 	Present      bool

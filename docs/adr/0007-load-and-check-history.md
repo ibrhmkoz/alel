@@ -57,6 +57,17 @@ The checks live in `pkg/kovan/history`, so `make ci` mutation-tests
 them. Their tests are small hand-written histories. A saved history can
 be checked again with `KOVAN_HISTORY=path`.
 
+A load can pass every check and still test nothing. The VM lock makes
+calls take turns, or faults land when nothing runs. "Load Fiction"
+(Das et al., SoCC '26) shows the same for load generators: totals look
+right while the load that arrived was not the one planned. So the test
+also counts what the history tested: calls on one VM that overlapped,
+faults beside a call, and calls in quiet stretches. If any count is
+zero, the test fails.
+
+The latencies it prints come from a closed loop. They hide waits under
+load, so they are not a measure of how slow kovan gets.
+
 ## Consequences
 
 - Races show up as a failed check, with the calls that caused it.

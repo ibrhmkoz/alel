@@ -416,3 +416,25 @@ func TestLongTimesPrintRounded(t *testing.T) {
 {"process":0,"command":"up","args":["a"],"start_ns":12345678901,"end_ns":12345678902,"error":"git: index.lock exists"}
 `), "up a at 12.3s failed with no fault beside it: git: index.lock exists")
 }
+
+func TestCoverage(t *testing.T) {
+	records, err := ndjson.Decode[load.Record](strings.NewReader(`
+{"process":0,"command":"up","args":["a"],"start_ns":0,"end_ns":100}
+{"process":1,"command":"run","args":["a","claude"],"start_ns":50,"end_ns":150,"output":"claude"}
+{"process":2,"command":"rm","args":["b"],"start_ns":60,"end_ns":70}
+{"process":3,"command":"stop","args":["a"],"start_ns":140,"end_ns":145}
+{"process":3,"command":"drop-host","args":["a"],"start_ns":160,"end_ns":170}
+{"process":3,"command":"kill-session","args":["b"],"start_ns":160,"end_ns":170}
+{"process":4,"command":"ls","start_ns":200,"end_ns":210,"output":{"vms":[]}}
+{"process":4,"command":"up","args":["a"],"start_ns":220,"end_ns":230}
+{"process":4,"command":"drop-host","args":["a"],"start_ns":240,"end_ns":250}
+{"process":4,"command":"ls","start_ns":260,"end_ns":270,"output":{"vms":[]}}
+{"process":0,"command":"final","start_ns":300,"end_ns":310,"output":{"hosts":[],"sessions":{}}}
+`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	// up and run on a overlap. rm is on b. stop lands beside run; the
+	// two faults at 160 land beside nothing, and on each other.
+	assert.Prints(t, history.Covers(records), "1 concurrent pairs, 1 faults beside a call, 2 quiet calls")
+}

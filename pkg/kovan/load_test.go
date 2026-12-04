@@ -244,7 +244,15 @@ func checkFile(t *testing.T, path string, names []string) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Logf("%d calls:\n%s", len(records), load.Summarize(records))
+	// Workers run closed loop, so these times hide waits under load.
+	// They show what is slow, not how slow kovan gets.
+	t.Logf("%d calls, closed loop:\n%s", len(records), load.Summarize(records))
+	// Checks that pass on a load that tested nothing say nothing.
+	coverage := history.Covers(records)
+	t.Logf("tested: %s", coverage)
+	if coverage.Concurrent == 0 || coverage.FaultsBeside == 0 || coverage.QuietCalls == 0 {
+		t.Error("the load left a check with nothing to check")
+	}
 	if !slices.ContainsFunc(records, func(r load.Record) bool { return r.Command == "final" }) {
 		t.Error("history has no final record: the load did not finish")
 	}

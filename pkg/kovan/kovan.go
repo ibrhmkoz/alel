@@ -94,18 +94,14 @@ func Up(ctx context.Context, name string, cfg Config) (*VM, error) {
 	if err := rex.EnsureHost(ctx, vm.Host(), vm.Endpoint()); err != nil {
 		return nil, fmt.Errorf("add Rex host %s: %w", vm.Host(), err)
 	}
-	server := rex.Remote(vm.Host())
-	sessions, err := server.Sessions(ctx, rex.SessionFilter{Label: name})
+	// Fix other VMs' hosts too. Then a user who never runs ls keeps no
+	// dead host. A failure is left to the next command.
+	var wg sync.WaitGroup
+	wg.Go(func() { _ = tidyHosts(ctx) })
+	defer wg.Wait()
+	vm.session, err = rex.Remote(vm.Host()).EnsureSession(ctx, name, cfg.Dir)
 	if err != nil {
-		return nil, fmt.Errorf("list sessions on %s: %w", vm.Host(), err)
-	}
-	if len(sessions) > 0 {
-		vm.session = sessions[0]
-	} else {
-		vm.session, err = server.NewSession(ctx, name, cfg.Dir)
-		if err != nil {
-			return nil, fmt.Errorf("new session on %s: %w", vm.Host(), err)
-		}
+		return nil, fmt.Errorf("session on %s: %w", vm.Host(), err)
 	}
 	return vm, nil
 }
@@ -146,7 +142,7 @@ func (v *VM) Info(ctx context.Context) (VMInfo, error) {
 		return VMInfo{}, fmt.Errorf("read %s: %w", v.machine.Name(), err)
 	}
 	info := VMInfo{Name: machine.Name, Status: machine.Status}
-	// Reading tabs over ssh would wake a stopped VM.
+	// Reading tabs over ssh would wake a VM in standby or hibernation.
 	if machine.Status != "running" {
 		return info, nil
 	}
@@ -259,8 +255,7 @@ type Fleet struct {
 // adds a missing one and deletes one whose VM is gone. An unreachable VM
 // gets a Note. A stopped VM is not asked, so it stays asleep.
 func List(ctx context.Context) (Fleet, error) {
-	// Read hosts first. Up adds a host only after its VM exists. So a VM
-	// being made never looks gone.
+	// Read hosts first, as tidyHosts does.
 	hosts, err := rex.Hosts(ctx)
 	if err != nil {
 		return Fleet{}, fmt.Errorf("list Rex hosts: %w", err)
@@ -269,22 +264,22 @@ func List(ctx context.Context) (Fleet, error) {
 	if err != nil {
 		return Fleet{}, fmt.Errorf("list machines: %w", err)
 	}
+	failed := fixHosts(ctx, hosts, machines)
 	fleet := Fleet{VMs: make([]VMInfo, len(machines))}
 	var wg sync.WaitGroup
-	wg.Go(func() { removeOrphanHosts(ctx, hosts, machines) })
 	for i, m := range machines {
 		fleet.VMs[i] = VMInfo{Name: m.Name, Status: m.Status}
 		host := rexHost(m.Name)
+		if err := failed[m.Name]; err != nil {
+			fleet.VMs[i].Note = fmt.Sprintf("can't add Rex host %s: %v", host, err)
+			continue
+		}
+		if m.Status != "running" {
+			continue
+		}
 		// Each VM is a few ssh round trips away. Asking them one by one
 		// made ls take seconds per VM.
 		wg.Go(func() {
-			if !slices.Contains(hosts, host) {
-				// A failed add is tried again on the next ls.
-				_ = rex.EnsureHost(ctx, host, endpoint(m.Name))
-			}
-			if m.Status != "running" {
-				return
-			}
 			sessions, err := rex.Remote(host).Sessions(ctx, rex.SessionFilter{Label: m.Name})
 			if err != nil {
 				fleet.VMs[i].Note = fmt.Sprintf("unreachable: list sessions on %s: %v", host, err)
@@ -306,14 +301,45 @@ func List(ctx context.Context) (Fleet, error) {
 	return fleet, nil
 }
 
-// removeOrphanHosts deletes Rex hosts whose VM is gone.
-func removeOrphanHosts(ctx context.Context, hosts []string, machines []boxd.Info) {
+// tidyHosts reads Rex hosts and kovan's VMs, then fixes the hosts.
+func tidyHosts(ctx context.Context) error {
+	// Read hosts first. Up adds a host only after its VM exists. So a VM
+	// being made never looks gone.
+	hosts, err := rex.Hosts(ctx)
+	if err != nil {
+		return err
+	}
+	machines, err := boxd.List(ctx, boxd.Filter{Labels: ownLabels()})
+	if err != nil {
+		return err
+	}
+	fixHosts(ctx, hosts, machines)
+	return nil
+}
+
+// fixHosts adds the Rex host of each VM that lacks one, and deletes each
+// host whose VM is gone. Read hosts before machines. It returns why a
+// VM's host could not be added. rex rewrites one hosts file, so it goes
+// one host at a time.
+func fixHosts(ctx context.Context, hosts []string, machines []boxd.Info) map[string]error {
+	failed := map[string]error{}
+	for _, m := range machines {
+		host := rexHost(m.Name)
+		if slices.Contains(hosts, host) {
+			continue
+		}
+		if err := rex.EnsureHost(ctx, host, endpoint(m.Name)); err != nil {
+			failed[m.Name] = err
+		}
+	}
 	for _, host := range hosts {
 		name, ok := vmName(host)
 		if ok && !slices.ContainsFunc(machines, func(m boxd.Info) bool { return m.Name == name }) {
+			// A failed delete is tried again by the next command.
 			_ = rex.RemoveHost(ctx, host)
 		}
 	}
+	return failed
 }
 
 func (f Fleet) String() string {

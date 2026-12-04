@@ -95,7 +95,9 @@ func Ensure(ctx context.Context, name string, spec Spec) (*Machine, error) {
 		// ssh wakes a machine in standby or hibernation. A stopped one
 		// needs start.
 		if machines[i].Status == "stopped" {
-			if err := command.Run(ctx, "boxd", "machine", "start", name); err != nil {
+			err := command.Run(ctx, "boxd", "machine", "start", name)
+			// Another Ensure may have started it meanwhile.
+			if err != nil && statusOf(ctx, name) == "stopped" {
 				return nil, err
 			}
 		}
@@ -103,12 +105,26 @@ func Ensure(ctx context.Context, name string, spec Spec) (*Machine, error) {
 		// On a terminal, boxd asks "Connect now?" and waits. Exec's empty
 		// stdin skips the question.
 		args := append([]string{"boxd", "machine", "new", name, "--from-snapshot", spec.Snapshot, "--delete-after", spec.TTL}, labelFlags(spec.Labels)...)
-		if err := command.Run(ctx, args...); err != nil {
+		err := command.Run(ctx, args...)
+		// Another Ensure may have made it meanwhile.
+		if err != nil && statusOf(ctx, name) == "" {
 			return nil, err
 		}
 	}
 	m := &Machine{name: name}
 	return m, m.ready(ctx)
+}
+
+// statusOf returns machine name's status, or "" if it is not listed.
+func statusOf(ctx context.Context, name string) string {
+	machines, err := List(ctx, Filter{})
+	if err != nil {
+		return ""
+	}
+	if i := slices.IndexFunc(machines, func(i Info) bool { return i.Name == name }); i >= 0 {
+		return machines[i].Status
+	}
+	return ""
 }
 
 // labelFlags turns labels into boxd's repeated --label key=value. It

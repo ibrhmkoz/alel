@@ -10,3 +10,5 @@ Each record captures the context and reasoning behind a significant decision. Re
 | [0004](0004-agent-rules.md) | Copy agent rules over boxd's guide | Accepted |
 | [0005](0005-rex-narrow-waist.md) | rex reads and types, and never makes the caller wait | Accepted |
 | [0006](0006-close-and-remove.md) | Close on the handle, Remove by name | Accepted |
+| [0007](0007-load-and-check-history.md) | Load kovan and check the history | Accepted |
+| [0008](0008-vm-lock.md) | Up and Start take a lock on the VM | Accepted |

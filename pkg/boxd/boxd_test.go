@@ -5,6 +5,7 @@ import (
 	"os"
 	"slices"
 	"testing"
+	"time"
 
 	"github.com/ibrhmkoz/alel/pkg/assert"
 	"github.com/ibrhmkoz/alel/pkg/boxd"
@@ -62,6 +63,44 @@ func TestMachine(t *testing.T) {
 		t.Fatal(err)
 	}
 	assert.EqualText(t, out, "a\n$HOME\n")
+
+	// A second Lock of a path waits until the first unlocks.
+	unlock, err := m.Lock(ctx, ".boxd-e2e/lock")
+	if err != nil {
+		t.Fatal(err)
+	}
+	second := make(chan error, 1)
+	go func() {
+		unlock, err := m.Lock(ctx, ".boxd-e2e/lock")
+		if err == nil {
+			err = unlock()
+		}
+		second <- err
+	}()
+	select {
+	case err := <-second:
+		t.Fatalf("second Lock returned while the first held it: %v", err)
+	case <-time.After(3 * time.Second):
+	}
+	if err := unlock(); err != nil {
+		t.Fatal(err)
+	}
+	if err := <-second; err != nil {
+		t.Fatal(err)
+	}
+	// A Lock whose ctx ends frees the lock too.
+	short, cancel := context.WithCancel(ctx)
+	if _, err := m.Lock(short, ".boxd-e2e/lock"); err != nil {
+		t.Fatal(err)
+	}
+	cancel()
+	unlock, err = m.Lock(ctx, ".boxd-e2e/lock")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := unlock(); err != nil {
+		t.Fatal(err)
+	}
 
 	info, err := m.Info(ctx)
 	if err != nil {

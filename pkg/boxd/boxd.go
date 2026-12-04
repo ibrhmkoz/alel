@@ -1,7 +1,7 @@
 // Package boxd drives boxd (boxd.sh) machines through the boxd CLI and
 // ssh on PATH. boxd machines are Linux VMs that scale to zero. The
 // package lists machines by label, ensures one (makes it from a snapshot
-// or reuses it), runs scripts, writes files and removes machines.
+// or reuses it), runs scripts, writes files, locks and removes machines.
 //
 //	spec := boxd.Spec{Snapshot: "alel-base", TTL: "7d", Labels: map[string]string{"managed-by": "kovan"}}
 //	m, err := boxd.Ensure(ctx, "feat-a", spec) // returns once ssh answers
@@ -21,9 +21,13 @@
 package boxd
 
 import (
+	"bufio"
+	"bytes"
 	"context"
+	"errors"
 	"fmt"
 	"maps"
+	"os/exec"
 	"path"
 	"slices"
 	"strings"
@@ -192,6 +196,42 @@ func (m *Machine) Write(ctx context.Context, file, content string) error {
 	line := command.ShellJoin("mkdir", "-p", path.Dir(file)) + " && cat > " + command.ShellJoin(file)
 	_, err := command.Exec(ctx, strings.NewReader(content), "ssh", "-o", "BatchMode=yes", m.Host(), line)
 	return err
+}
+
+// Lock holds a lock on file, a path relative to the home directory,
+// until unlock. A second Lock of file waits for it. An ssh session holds
+// the lock. So it frees when ctx ends or the caller dies, and none is
+// left behind.
+func (m *Machine) Lock(ctx context.Context, file string) (unlock func() error, err error) {
+	line := command.ShellJoin("mkdir", "-p", path.Dir(file)) + " && exec flock " + command.ShellJoin(file) + " sh -c 'echo locked && exec cat >/dev/null'"
+	cmd := exec.CommandContext(ctx, "ssh", "-o", "BatchMode=yes", m.Host(), line)
+	var stderr bytes.Buffer
+	cmd.Stderr = &stderr
+	stdin, err := cmd.StdinPipe()
+	if err != nil {
+		return nil, err
+	}
+	stdout, err := cmd.StdoutPipe()
+	if err != nil {
+		return nil, err
+	}
+	if err := cmd.Start(); err != nil {
+		return nil, err
+	}
+	if got, err := bufio.NewReader(stdout).ReadString('\n'); err != nil || got != "locked\n" {
+		_ = stdin.Close()
+		return nil, fmt.Errorf("lock %s on %s: %w: %s", file, m.Host(), errors.Join(err, cmd.Wait()), bytes.TrimSpace(stderr.Bytes()))
+	}
+	return func() error {
+		// cat ends at EOF, and flock lets go.
+		if err := stdin.Close(); err != nil {
+			return err
+		}
+		if err := cmd.Wait(); err != nil {
+			return fmt.Errorf("unlock %s on %s: %w: %s", file, m.Host(), err, bytes.TrimSpace(stderr.Bytes()))
+		}
+		return nil
+	}, nil
 }
 
 // Remove deletes machine name. It returns once List no longer shows it.

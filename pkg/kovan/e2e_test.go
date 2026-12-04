@@ -2,12 +2,10 @@ package kovan_test
 
 import (
 	"context"
-	"errors"
 	"os"
 	"slices"
 	"strings"
 	"testing"
-	"time"
 
 	"golang.org/x/sync/errgroup"
 
@@ -86,7 +84,11 @@ func TestOnARealVM(t *testing.T) {
 		answer "$1"
 		while IFS= read -r line; do answer "$line"; done`, "echo"}
 	task := `fix "item 4": it's $HOME, ` + "`id`" + `, -x`
-	tab, err := vm.Run(ctx, "echo", append(echo, task)...)
+	tab, err := vm.Start(ctx, "echo", append(echo, task)...)
+	if err != nil {
+		t.Fatal(err)
+	}
+	status, err := tab.Wait(ctx, rex.Status{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -103,7 +105,7 @@ func TestOnARealVM(t *testing.T) {
 	if err := tab.Send(ctx, "and run make ci"); err != nil {
 		t.Fatal(err)
 	}
-	status, err := tab.Status(ctx)
+	status, err = tab.Wait(ctx, status)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -116,35 +118,48 @@ func TestOnARealVM(t *testing.T) {
 		t.Errorf("screen lacks the message:\n%s", screen)
 	}
 
+	// A second tab with the same label gets a number.
+	again, err := vm.Start(ctx, "echo", append(echo, "again")...)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := again.Wait(ctx, rex.Status{}); err != nil {
+		t.Fatal(err)
+	}
+	info2, err := again.Info(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	assert.Prints(t, info2, "echo-2 [done]: again")
+
 	var a, b *rex.Block
 	g, gctx := errgroup.WithContext(ctx)
 	g.Go(func() (err error) {
-		a, err = vm.Run(gctx, "a", append(echo, "first")...)
+		a, err = vm.Start(gctx, "a", append(echo, "first")...)
 		return err
 	})
 	g.Go(func() (err error) {
-		b, err = vm.Run(gctx, "b", append(echo, "second")...)
+		b, err = vm.Start(gctx, "b", append(echo, "second")...)
 		return err
 	})
 	if err := g.Wait(); err != nil {
 		t.Fatal(err)
 	}
-	status, err = a.Status(ctx)
+	status, err = a.Wait(ctx, rex.Status{})
 	if err != nil {
 		t.Fatal(err)
 	}
 	assert.Prints(t, status, "[done]: first")
-	status, err = b.Status(ctx)
+	status, err = b.Wait(ctx, rex.Status{})
 	if err != nil {
 		t.Fatal(err)
 	}
 	assert.Prints(t, status, "[done]: second")
 
-	short, cancel := context.WithTimeout(ctx, 5*time.Second)
-	quiet, err := vm.Run(short, "sleep", "sleep", "600")
-	cancel()
-	if !errors.Is(err, context.DeadlineExceeded) {
-		t.Errorf("Run of a silent program: %v, want the deadline", err)
+	// A program that never reports still starts. Its status is unknown.
+	quiet, err := vm.Start(ctx, "sleep", "sleep", "600")
+	if err != nil {
+		t.Fatal(err)
 	}
 	status, err = quiet.Status(ctx)
 	if err != nil {
@@ -167,11 +182,11 @@ func TestOnARealVM(t *testing.T) {
 
 	// Claude reports done with no message, so its answers are read off
 	// the screen.
-	claude, err := vm.Run(ctx, "claude", kovan.Claude("Reply with only the word PONG.")...)
+	claude, err := vm.Start(ctx, "claude", kovan.Claude("Reply with only the word PONG.")...)
 	if err != nil {
 		t.Fatal(err)
 	}
-	status, err = claude.Status(ctx)
+	status, err = claude.Wait(ctx, rex.Status{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -184,6 +199,9 @@ func TestOnARealVM(t *testing.T) {
 		t.Errorf("no PONG after the first turn:\n%s", screen)
 	}
 	if err := claude.Send(ctx, "Two lines follow; reply with only their words joined by a dash.\nPING\nPANG"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := claude.Wait(ctx, status); err != nil {
 		t.Fatal(err)
 	}
 	screen, err = claude.Screen(ctx)

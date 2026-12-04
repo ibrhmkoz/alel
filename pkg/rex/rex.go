@@ -14,19 +14,17 @@
 // the daemon on that machine.
 //
 //	s, err := rex.Local().NewSession(ctx, "build", "/src/app")
-//	b, err := s.Run(ctx, "claude", "/src/app", "claude", "--", "fix the build")
+//	b, err := s.Start(ctx, "claude", "/src/app", "claude", "--", "fix the build")
+//	status, err := b.Status(ctx)
+//	screen, err := b.Screen(ctx)
 //	err = b.Send(ctx, "now run the tests")
 //
-// Run and Send block until the program ends its turn. The program tells
-// Rex its state through Rex's Program Status Protocol (OSC 7501). A turn
-// ends when it reports any state but working. Ending ctx stops the
-// waiting, not the program. The program runs on in Rex.
-//
-// Run and Send need a program that speaks this protocol, as Claude Code
-// and agy do. Only the program knows when it is ready or done. A program
-// that never reports, such as a plain shell, never ends a turn. Then Run
-// and Send wait until ctx ends. Start, Status and Screen work with any
-// program.
+// The package reads and types. Send and Press never wait for a program.
+// A caller, often another agent, reads Status and Screen and decides
+// when to Send or Press. Wait is there for callers that want to block. It may send while the program works, to interrupt
+// or to queue the next step. Status needs a program that speaks Rex's
+// Program Status Protocol (OSC 7501), as Claude Code and agy do. For
+// any other program it is unknown.
 package rex
 
 import (
@@ -160,20 +158,6 @@ func (s *Session) Kill(ctx context.Context) error {
 	return command.Run(ctx, s.server.argv("kill", s.id)...)
 }
 
-// Run starts argv as Start does. Then it waits until the program
-// finishes its first turn. If the wait fails, Run still returns the
-// block, because the program runs on.
-func (s *Session) Run(ctx context.Context, label, dir string, argv ...string) (*Block, error) {
-	b, err := s.Start(ctx, label, dir, argv...)
-	if err != nil {
-		return nil, err
-	}
-	// No report yet means the program is still starting. That is not the
-	// end of a turn.
-	_, err = b.poll(ctx, func(status Status) bool { return status.State != "" && status.State != "working" })
-	return b, err
-}
-
 // Start starts argv in dir, in a new window labeled label. It returns
 // the block without waiting for the program. The new window becomes the
 // session's active one. So whoever switches to the session sees the
@@ -192,9 +176,31 @@ func (s *Session) Start(ctx context.Context, label, dir string, argv ...string) 
 	return &Block{session: s, id: out.Blocks[0], label: label}, nil
 }
 
-// Info returns the session's label and its blocks, each as Block.Info
-// reads it. A block that closes mid-read shows only its label.
-func (s *Session) Info(ctx context.Context) (SessionInfo, error) {
+// Block returns the session's block labeled label. It fails if no block
+// or several blocks have that label.
+func (s *Session) Block(ctx context.Context, label string) (*Block, error) {
+	blocks, err := s.blocks(ctx)
+	if err != nil {
+		return nil, err
+	}
+	var found []*Block
+	for _, b := range blocks {
+		if b.label == label {
+			found = append(found, b)
+		}
+	}
+	switch len(found) {
+	case 0:
+		return nil, fmt.Errorf("no block labeled %q in session %s", label, s.label)
+	case 1:
+		return found[0], nil
+	default:
+		return nil, fmt.Errorf("%d blocks labeled %q in session %s", len(found), label, s.label)
+	}
+}
+
+// blocks returns the session's blocks, in Rex's order.
+func (s *Session) blocks(ctx context.Context) ([]*Block, error) {
 	var out struct {
 		Blocks []struct {
 			ID    string `json:"block_id"`
@@ -202,12 +208,25 @@ func (s *Session) Info(ctx context.Context) (SessionInfo, error) {
 		} `json:"blocks"`
 	}
 	if err := command.Decode(ctx, &out, s.server.argv("block", "ls", "-s", s.id, "--short=false", "--json")...); err != nil {
+		return nil, err
+	}
+	blocks := make([]*Block, len(out.Blocks))
+	for i, o := range out.Blocks {
+		blocks[i] = &Block{session: s, id: o.ID, label: o.Label}
+	}
+	return blocks, nil
+}
+
+// Info returns the session's label and its blocks, each as Block.Info
+// reads it. A block that closes mid-read shows only its label.
+func (s *Session) Info(ctx context.Context) (SessionInfo, error) {
+	blocks, err := s.blocks(ctx)
+	if err != nil {
 		return SessionInfo{}, err
 	}
-	infos := make([]BlockInfo, len(out.Blocks))
+	infos := make([]BlockInfo, len(blocks))
 	var wg sync.WaitGroup
-	for i, o := range out.Blocks {
-		b := &Block{session: s, id: o.ID, label: o.Label}
+	for i, b := range blocks {
 		// Each Info is a round trip to the server, over ssh for a host.
 		// So they run side by side. A block may close after the listing.
 		// Then it has no status. It shows as unknown, and the list still
@@ -215,7 +234,7 @@ func (s *Session) Info(ctx context.Context) (SessionInfo, error) {
 		wg.Go(func() {
 			info, err := b.Info(ctx)
 			if err != nil {
-				info = BlockInfo{Label: o.Label}
+				info = BlockInfo{Label: b.label}
 			}
 			infos[i] = info
 		})
@@ -304,9 +323,13 @@ func (b *Block) Status(ctx context.Context) (Status, error) {
 	return out.Records[0], nil
 }
 
-func (b *Block) poll(ctx context.Context, ok func(Status) bool) (Status, error) {
-	// Rex has no stream of status changes yet. So poll asks every second.
-	// An agent's turn takes much longer than that.
+// Wait polls Status until the program reports a state other than
+// working, newer than after. Pass the status you last read, or the zero
+// Status for the first report. It is a convenience. Send and Press
+// never call it.
+func (b *Block) Wait(ctx context.Context, after Status) (Status, error) {
+	// Rex has no stream of status changes yet. So Wait asks every
+	// second. An agent's turn takes much longer than that.
 	tick := time.NewTicker(time.Second)
 	defer tick.Stop()
 	for {
@@ -319,7 +342,7 @@ func (b *Block) poll(ctx context.Context, ok func(Status) bool) (Status, error) 
 		if err != nil {
 			return Status{}, fmt.Errorf("%s: %w", b.label, err)
 		}
-		if ok(status) {
+		if status.State != "" && status.State != "working" && status.UpdatedAt.After(after.UpdatedAt) {
 			return status, nil
 		}
 		select {
@@ -330,27 +353,9 @@ func (b *Block) poll(ctx context.Context, ok func(Status) bool) (Status, error) 
 	}
 }
 
-// Send pastes text as one message, presses Enter, and waits for the
-// turn it began to end. If the program is busy, Send waits for it first.
-// Otherwise the end of that turn would look like the end of ours.
+// Send pastes text as one message and presses Enter. It does not wait.
+// Text sent while the program works waits until the program reads it.
 func (b *Block) Send(ctx context.Context, text string) error {
-	// No report yet means the program is still starting. Text typed now
-	// would be lost.
-	before, err := b.poll(ctx, func(status Status) bool { return status.State != "" && status.State != "working" })
-	if err != nil {
-		return err
-	}
-	if err := b.submit(ctx, text); err != nil {
-		return err
-	}
-	// A short turn can start and end between two polls. Then we never see
-	// it working. A report newer than before shows it ran.
-	_, err = b.poll(ctx, func(status Status) bool { return status.State != "working" && status.UpdatedAt.After(before.UpdatedAt) })
-	return err
-}
-
-// submit pastes text as one message and presses Enter.
-func (b *Block) submit(ctx context.Context, text string) error {
 	event, err := json.Marshal(map[string]any{
 		"session_id": b.session.id,
 		"block_id":   b.id,
@@ -362,10 +367,31 @@ func (b *Block) submit(ctx context.Context, text string) error {
 	if err := command.Run(ctx, b.session.server.argv("api", "call", "-s", b.session.id, "block.event", string(event))...); err != nil {
 		return fmt.Errorf("send to %s: %w", b.label, err)
 	}
-	if err := command.Run(ctx, b.session.server.argv("send-key", "-s", b.session.id, "-b", b.id, "enter")...); err != nil {
-		return fmt.Errorf("send to %s: %w", b.label, err)
+	return b.Press(ctx, "enter")
+}
+
+// Press sends key presses, such as "esc", "ctrl+c" or "enter", in Rex's
+// key syntax. For text, Send is exact. Press reads keys as on a US
+// keyboard.
+func (b *Block) Press(ctx context.Context, keys ...string) error {
+	args := append([]string{"send-key", "-s", b.session.id, "-b", b.id}, keys...)
+	if err := command.Run(ctx, b.session.server.argv(args...)...); err != nil {
+		return fmt.Errorf("press keys in %s: %w", b.label, err)
 	}
 	return nil
+}
+
+// Close ends the block and its program. A block already gone is no
+// error.
+func (b *Block) Close(ctx context.Context) error {
+	blocks, err := b.session.blocks(ctx)
+	if err != nil {
+		return err
+	}
+	if !slices.ContainsFunc(blocks, func(o *Block) bool { return o.id == b.id }) {
+		return nil
+	}
+	return command.Run(ctx, b.session.server.argv("block", "close", "-s", b.session.id, b.id)...)
 }
 
 // Screen returns what the block shows, with its scrollback.

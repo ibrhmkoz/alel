@@ -120,7 +120,7 @@ const syncRepo = `git fetch -q origin && if b=$(git symbolic-ref --short refs/re
 	`if [ "$(git branch --show-current)" = "$b" ] && [ -z "$(git status --porcelain)" ]; then git merge -q --ff-only "origin/$b" || true; fi; fi`
 
 // VM is a running boxd machine with a Rex session in its repo, as Up
-// returns it: it can Exec, Write, Run and Start. Info reads what it shows
+// returns it: it can Exec, Write and Start. Info reads what it shows
 // now; List gives the same view of every VM without a VM to drive.
 type VM struct {
 	machine *boxd.Machine
@@ -175,24 +175,38 @@ func (v *VM) Write(ctx context.Context, path, content string) error {
 	return nil
 }
 
-// Run starts argv in a new tab and waits for its first turn to end. If
-// the wait fails, it still returns the tab: the program runs on.
-func (v *VM) Run(ctx context.Context, label string, argv ...string) (*rex.Block, error) {
-	b, err := v.session.Run(ctx, label, v.dir, loginShell(argv)...)
-	if err != nil {
-		return b, fmt.Errorf("run %s on %s: %w", label, v.Host(), err)
-	}
-	return b, nil
-}
-
 // Start runs argv, such as Claude(task), in a new tab in the repo and
-// returns the tab without waiting for the program.
+// returns the tab without waiting for the program. A label already in
+// use gets a number, as in claude-2. So each tab can be found by its
+// label.
 func (v *VM) Start(ctx context.Context, label string, argv ...string) (*rex.Block, error) {
+	session, err := v.session.Info(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("list tabs on %s: %w", v.Host(), err)
+	}
+	taken := make([]string, len(session.Blocks))
+	for i, block := range session.Blocks {
+		taken[i] = block.Label
+	}
+	label = freeLabel(taken, label)
 	b, err := v.session.Start(ctx, label, v.dir, loginShell(argv)...)
 	if err != nil {
 		return nil, fmt.Errorf("start %s on %s: %w", label, v.Host(), err)
 	}
 	return b, nil
+}
+
+// freeLabel returns label, or label-N with the smallest N from 2 that
+// is not taken.
+func freeLabel(taken []string, label string) string {
+	if !slices.Contains(taken, label) {
+		return label
+	}
+	for n := 2; ; n++ {
+		if candidate := fmt.Sprintf("%s-%d", label, n); !slices.Contains(taken, candidate) {
+			return candidate
+		}
+	}
 }
 
 // loginShell runs argv in a login shell, where mise puts the toolchain

@@ -41,10 +41,15 @@ func TestTalkToAProgram(t *testing.T) {
 		}
 	})
 
-	b, err := s.Run(ctx, "echo", dir, append(echo, "fix item 4")...)
+	b, err := s.Start(ctx, "echo", dir, append(echo, "fix item 4")...)
 	if err != nil {
 		t.Fatal(err)
 	}
+	status, err := b.Wait(ctx, rex.Status{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	assert.Prints(t, status, "[done]: fix item 4")
 	info, err := b.Info(ctx)
 	if err != nil {
 		t.Fatal(err)
@@ -55,25 +60,50 @@ func TestTalkToAProgram(t *testing.T) {
 	if err := b.Send(ctx, `it's "$HOME", `+"`id`"); err != nil {
 		t.Fatal(err)
 	}
-	status, err := b.Status(ctx)
+	status, err = b.Wait(ctx, status)
 	if err != nil {
 		t.Fatal(err)
 	}
 	assert.Prints(t, status, `[done]: it's "$HOME", `+"`id`")
 
-	// Start returns mid-turn; Send waits for that turn before it types.
+	// Text sent before a program starts is lost. So wait for its first
+	// report.
 	busy, err := s.Start(ctx, "busy", dir, append(echo, "long task")...)
 	if err != nil {
+		t.Fatal(err)
+	}
+	status, err = busy.Wait(ctx, rex.Status{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	assert.Prints(t, status, "[done]: long task")
+
+	// Send does not wait. next goes while the program works on first,
+	// and waits in the terminal until the program reads it.
+	if err := busy.Send(ctx, "first"); err != nil {
 		t.Fatal(err)
 	}
 	if err := busy.Send(ctx, "next"); err != nil {
 		t.Fatal(err)
 	}
-	status, err = busy.Status(ctx)
+	// Wait may see the answer to first. Then wait again.
+	for status.Msg != "next" {
+		status, err = busy.Wait(ctx, status)
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	assert.Prints(t, status, "[done]: next")
+
+	// Press sends keys, as a person types them.
+	if err := busy.Press(ctx, "o", "k", "enter"); err != nil {
+		t.Fatal(err)
+	}
+	status, err = busy.Wait(ctx, status)
 	if err != nil {
 		t.Fatal(err)
 	}
-	assert.Prints(t, status, "[done]: next")
+	assert.Prints(t, status, "[done]: ok")
 
 	screen, err := b.Screen(ctx)
 	if err != nil {
@@ -91,8 +121,39 @@ func TestTalkToAProgram(t *testing.T) {
 		rex-test
 		  shell [-]
 		  echo [done]: it's "$HOME", `+"`id`"+`
-		  busy [done]: next
+		  busy [done]: ok
 	`)
+
+	// Block finds a tab by its label.
+	found, err := s.Block(ctx, "busy")
+	if err != nil {
+		t.Fatal(err)
+	}
+	info, err = found.Info(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	assert.Prints(t, info, "busy [done]: ok")
+	if _, err := s.Block(ctx, "nothing"); err == nil {
+		t.Errorf("Block of a missing label found one")
+	}
+	if _, err := s.Start(ctx, "busy", dir, "sleep", "600"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Block(ctx, "busy"); err == nil {
+		t.Errorf("Block of a label two tabs share found one")
+	}
+
+	// Close ends one tab. Closing it again succeeds.
+	if err := b.Close(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if err := b.Close(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Block(ctx, "echo"); err == nil {
+		t.Errorf("closed tab echo still found")
+	}
 
 	sessions, err := rex.Local().Sessions(ctx, rex.SessionFilter{})
 	if err != nil {
@@ -121,7 +182,7 @@ func TestTalkToAProgram(t *testing.T) {
 	}
 }
 
-func TestRunOfASilentProgramEndsWithCtx(t *testing.T) {
+func TestStartAnyProgram(t *testing.T) {
 	if os.Getenv("REX_E2E") == "" {
 		t.Skip("set REX_E2E=1; see make e2e")
 	}
@@ -136,58 +197,22 @@ func TestRunOfASilentProgramEndsWithCtx(t *testing.T) {
 			t.Errorf("cleanup: %v", err)
 		}
 	})
-	short, cancel := context.WithTimeout(ctx, 2*time.Second)
-	defer cancel()
-	b, err := s.Run(short, "sleep", dir, "sleep", "600")
 
-	if !errors.Is(err, context.DeadlineExceeded) {
-		t.Errorf("Run = %v, want the deadline", err)
+	// A program that never reports still starts. Its status is unknown.
+	b, err := s.Start(ctx, "sleep", dir, "sleep", "600")
+	if err != nil {
+		t.Fatal(err)
 	}
 	status, err := b.Status(ctx)
 	if err != nil {
 		t.Fatal(err)
 	}
 	assert.Prints(t, status, "[-]")
-}
 
-func TestHosts(t *testing.T) {
-	if os.Getenv("REX_E2E") == "" {
-		t.Skip("set REX_E2E=1; see make e2e")
-	}
-	ctx := t.Context()
-	t.Cleanup(func() {
-		if err := rex.RemoveHost(context.Background(), "rex-test.invalid"); err != nil {
-			t.Errorf("cleanup: %v", err)
-		}
-	})
-
-	// A second EnsureHost finds the host instead of failing on it.
-	if err := rex.EnsureHost(ctx, "rex-test.invalid", "ssh://rex-test.invalid"); err != nil {
-		t.Fatal(err)
-	}
-	if err := rex.EnsureHost(ctx, "rex-test.invalid", "ssh://rex-test.invalid"); err != nil {
-		t.Fatal(err)
-	}
-	hosts, err := rex.Hosts(ctx)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !slices.Contains(hosts, "rex-test.invalid") {
-		t.Errorf("ensured host missing from %v", hosts)
-	}
-
-	// Removing a host that's gone succeeds.
-	if err := rex.RemoveHost(ctx, "rex-test.invalid"); err != nil {
-		t.Fatal(err)
-	}
-	if err := rex.RemoveHost(ctx, "rex-test.invalid"); err != nil {
-		t.Fatal(err)
-	}
-	hosts, err = rex.Hosts(ctx)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if slices.Contains(hosts, "rex-test.invalid") {
-		t.Errorf("removed host still in %v", hosts)
+	// Wait on it ends with ctx.
+	short, cancel := context.WithTimeout(ctx, 2*time.Second)
+	defer cancel()
+	if _, err := b.Wait(short, rex.Status{}); !errors.Is(err, context.DeadlineExceeded) {
+		t.Errorf("Wait = %v, want the deadline", err)
 	}
 }

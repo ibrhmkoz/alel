@@ -53,10 +53,11 @@ Two kovans may run at once:
   deleted.
 - `run` and `run`: both may add the same host, make the same VM, or
   start it. When one fails, kovan checks again. If the other did it,
-  that is success. Both may make a session. Then both keep the oldest
-  and close the other.
-- `ls` and `rm`: `ls` may add back the host `rm` just deleted. The next
-  `ls` or `run` deletes it again.
+  that is success. Both may make a session. Then each keeps the oldest
+  and closes its own. If two sessions still stay, `ls` shows the tabs of
+  both.
+- `ls` or `run`, and `rm`: they may add back the host `rm` just
+  deleted. The next `ls` or `run` deletes it again.
 
 ## Consequences
 

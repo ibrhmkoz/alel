@@ -81,6 +81,13 @@ func Up(ctx context.Context, name string, cfg Config) (*VM, error) {
 		return nil, fmt.Errorf("ensure %s: %w", name, err)
 	}
 	vm := &VM{machine: m, dir: cfg.Dir}
+	// Two Ups at once would race on the repo's git lock and on the
+	// session. So they take turns.
+	unlock, err := m.Lock(ctx, lockFile)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = unlock() }()
 	// Files go over on every Up, not just the first: the laptop's copy
 	// may have changed since.
 	for _, f := range cfg.Files {
@@ -105,6 +112,9 @@ func Up(ctx context.Context, name string, cfg Config) (*VM, error) {
 	}
 	return vm, nil
 }
+
+// lockFile is the lock Up and Start take on the VM, relative to home.
+const lockFile = ".kovan/lock"
 
 // syncRepo brings a VM made from an older snapshot up to date, so the
 // agent doesn't branch off stale code. It moves only a clean default
@@ -192,13 +202,21 @@ func (v *VM) Write(ctx context.Context, path, content string) error {
 // Start runs argv in a new tab in the repo. It returns once the
 // program first reports. A taken label gets a number, like claude-2.
 func (v *VM) Start(ctx context.Context, label string, argv ...string) (*rex.Block, error) {
-	session, err := v.session.Info(ctx)
+	// Two Starts at once would pick the same free label. So they take
+	// turns, until the program first reports. Agents report within a
+	// second.
+	unlock, err := v.machine.Lock(ctx, lockFile)
 	if err != nil {
-		return nil, fmt.Errorf("list tabs on %s: %w", v.Host(), err)
+		return nil, err
 	}
-	taken := make([]string, len(session.Blocks))
-	for i, block := range session.Blocks {
-		taken[i] = block.Label
+	defer func() { _ = unlock() }()
+	tabs, err := tabs(ctx, v.machine.Name())
+	if err != nil {
+		return nil, err
+	}
+	taken := make([]string, len(tabs))
+	for i, tab := range tabs {
+		taken[i] = tab.Label
 	}
 	label = freeLabel(taken, label)
 	b, err := v.session.Start(ctx, label, v.dir, loginShell(argv)...)
@@ -246,8 +264,10 @@ func Remove(ctx context.Context, name string) error {
 // VMInfo is a VM as List or Info saw it: its status, its tabs, and a
 // Note when its tabs can't be read.
 type VMInfo struct {
-	Name, Status, Note string
-	Tabs               []rex.BlockInfo
+	Name   string          `json:"name"`
+	Status string          `json:"status"`
+	Note   string          `json:"note,omitempty"`
+	Tabs   []rex.BlockInfo `json:"tabs,omitempty"`
 }
 
 // String prints the VM and its tabs as kovan ls does.
@@ -265,7 +285,7 @@ func (i VMInfo) String() string {
 
 // Fleet is every VM List found.
 type Fleet struct {
-	VMs []VMInfo
+	VMs []VMInfo `json:"vms"`
 }
 
 // List returns kovan's VMs and their tabs. It also fixes Rex hosts. It

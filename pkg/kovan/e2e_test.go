@@ -134,6 +134,7 @@ func TestOnARealVM(t *testing.T) {
 		t.Fatal(err)
 	}
 	assert.Prints(t, info2, "echo-2 [done]: again")
+	assert.EqualText(t, again.Label(), "echo-2")
 
 	var a, b *rex.Block
 	g, gctx := errgroup.WithContext(ctx)

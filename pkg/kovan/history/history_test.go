@@ -324,7 +324,7 @@ func TestDrawsAVMThatIsNotLinearizable(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, want := range []string{`"create"`, `"session"`, `start claude -\u003e claude`, "running [shell,claude]"} {
+	for _, want := range []string{`"create"`, `start claude -\u003e claude`, "running [shell,claude]"} {
 		if !strings.Contains(string(page), want) {
 			t.Errorf("a.html lacks %q", want)
 		}
@@ -437,4 +437,59 @@ func TestCoverage(t *testing.T) {
 	// up and run on a overlap. rm is on b. stop lands beside run; the
 	// two faults at 160 land beside nothing, and on each other.
 	assert.Prints(t, history.Covers(records), "1 concurrent pairs, 1 faults beside a call, 2 quiet calls")
+}
+
+// Calls of one run happen in order: create, session, start. So a run
+// that worked beside an rm can't have made its tab before the rm and
+// its VM after.
+func TestRunPartsKeepTheirOrder(t *testing.T) {
+	assert.EqualText(t, check(t, `
+{"process":0,"command":"up","args":["a"],"start_ns":0,"end_ns":10}
+{"process":0,"command":"run","args":["a","claude"],"start_ns":20,"end_ns":60,"output":"claude"}
+{"process":9,"command":"rm","args":["a"],"start_ns":30,"end_ns":40}
+{"process":0,"command":"ls","start_ns":70,"end_ns":80,"output":{"vms":[{"name":"a","status":"running","tabs":[{"label":"shell"}]}]}}
+`), "a: not linearizable")
+}
+
+// ssh does not wake a stopped VM. So a run that a stop cut short leaves
+// no tab to show up after the next up.
+func TestNoTabsWhileStopped(t *testing.T) {
+	assert.EqualText(t, check(t, `
+{"process":0,"command":"up","args":["a"],"start_ns":0,"end_ns":10}
+{"process":0,"command":"run","args":["a","claude"],"start_ns":20,"end_ns":60,"error":"ssh: closed"}
+{"process":9,"command":"stop","args":["a"],"start_ns":30,"end_ns":40}
+{"process":0,"command":"ls","start_ns":70,"end_ns":80,"output":{"vms":[{"name":"a","status":"stopped"}]}}
+{"process":0,"command":"up","args":["a"],"start_ns":90,"end_ns":100}
+{"process":0,"command":"ls","start_ns":110,"end_ns":120,"output":{"vms":[{"name":"a","status":"running","tabs":[{"label":"shell"},{"label":"claude"}]}]}}
+`), `
+quiet ls at 70ns, up a, ls at 110ns: a is running [claude,shell], want running [shell]
+a: not linearizable
+`)
+}
+
+func TestAtRestHostsInAnyOrder(t *testing.T) {
+	records, err := ndjson.Decode[load.Record](strings.NewReader(`
+{"process":0,"command":"up","args":["a"],"start_ns":0,"end_ns":10}
+{"process":1,"command":"up","args":["b"],"start_ns":0,"end_ns":10}
+{"process":0,"command":"ls","start_ns":20,"end_ns":30,"output":{"vms":[{"name":"a","status":"running","tabs":[{"label":"shell"}]},{"name":"b","status":"running","tabs":[{"label":"shell"}]}]}}
+{"process":0,"command":"final","start_ns":40,"end_ns":50,"output":{"hosts":["b.kovan","a.kovan"],"sessions":{"a":1,"b":1}}}
+`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	found, err := history.Problems(records, []string{"b", "a"}, history.Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	assert.EqualText(t, strings.Join(found, "\n"), "")
+}
+
+// A run whose session was killed midway can't start its tab.
+func TestStartNeedsTheSession(t *testing.T) {
+	assert.EqualText(t, check(t, `
+{"process":0,"command":"up","args":["a"],"start_ns":0,"end_ns":10}
+{"process":0,"command":"run","args":["a","claude"],"start_ns":20,"end_ns":60,"output":"claude"}
+{"process":9,"command":"kill-session","args":["a"],"start_ns":30,"end_ns":40}
+{"process":0,"command":"ls","start_ns":70,"end_ns":80,"output":{"vms":[{"name":"a","status":"running","tabs":[{"label":"claude"}]}]}}
+`), "a: not linearizable")
 }

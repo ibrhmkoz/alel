@@ -78,11 +78,11 @@ type Coverage struct {
 	// Concurrent counts pairs of up, run or rm on one VM that ran at
 	// the same time.
 	Concurrent int
-	// FaultsBeside counts faults that ran beside an up, run or rm on
-	// their VM.
+	// FaultsBeside counts faults that worked and ran beside an up, run
+	// or rm on their VM.
 	FaultsBeside int
-	// QuietCalls counts calls in quiet stretches, whose effect the
-	// metamorphic check follows.
+	// QuietCalls counts calls whose effect the metamorphic check
+	// follows.
 	QuietCalls int
 }
 
@@ -93,18 +93,19 @@ func (c Coverage) String() string {
 // Covers returns what records put to the test.
 func Covers(records []load.Record) Coverage {
 	var c Coverage
+	beside := func(a load.Record) func(load.Record) bool {
+		return func(b load.Record) bool { return changes(b) && on(b, a.Args[0]) && b.Overlaps(a.Start, a.End) }
+	}
 	for i, a := range records {
-		if !changes(a) && !isFault(a) {
-			continue
-		}
-		for _, b := range records[i+1:] {
-			if !changes(b) && !isFault(b) || a.Args[0] != b.Args[0] || !b.Overlaps(a.Start, a.End) {
-				continue
+		switch {
+		case changes(a):
+			for _, b := range records[i+1:] {
+				if beside(a)(b) {
+					c.Concurrent++
+				}
 			}
-			switch {
-			case changes(a) && changes(b):
-				c.Concurrent++
-			case changes(a) != changes(b):
+		case isFault(a) && a.Error == "":
+			if slices.ContainsFunc(records, beside(a)) {
 				c.FaultsBeside++
 			}
 		}
@@ -325,9 +326,6 @@ func quietStepsFollow(records []load.Record, names []string) []string {
 	var problems []string
 	for _, chain := range quietChains(records) {
 		first, calls, last := chain[0], chain[1:len(chain)-1], chain[len(chain)-1]
-		if slices.ContainsFunc(calls, func(r load.Record) bool { return r.Error != "" }) {
-			continue
-		}
 		var steps []string
 		for _, c := range calls {
 			steps = append(steps, strings.Join(append([]string{c.Command}, c.Args...), " "))
@@ -388,7 +386,7 @@ func quietChains(records []load.Record) [][]load.Record {
 	sorted := slices.SortedFunc(slices.Values(records), func(a, b load.Record) int { return cmp.Compare(a.Start, b.Start) })
 	var chains [][]load.Record
 	for i, first := range sorted {
-		if first.Command != "ls" || first.Error != "" {
+		if first.Command != "ls" {
 			continue
 		}
 		for j := i + 1; j < len(sorted); j++ {
@@ -404,7 +402,9 @@ func quietChains(records []load.Record) [][]load.Record {
 				j+1 < len(sorted) && sorted[j+1].Overlaps(first.Start, last.End) {
 				break
 			}
-			if last.Error == "" {
+			// A failed call may have done any part of its work. So its
+			// effect is not known.
+			if !slices.ContainsFunc(sorted[i:j+1], func(r load.Record) bool { return r.Error != "" }) {
 				chains = append(chains, sorted[i:j+1])
 			}
 			break
@@ -462,6 +462,7 @@ func atRest(records []load.Record, names []string) []string {
 			}
 		}
 	}
+	slices.Sort(want)
 	if got := slices.Sorted(slices.Values(rest.Hosts)); !slices.Equal(got, want) {
 		problems = append(problems, fmt.Sprintf("at rest, Rex hosts are %q, want %q", got, want))
 	}
@@ -478,6 +479,37 @@ func atRest(records []load.Record, names []string) []string {
 type vmState struct {
 	Exists, Running, Session bool
 	Tabs                     string
+	// Doing holds how many parts each call in flight has done, as
+	// "call:parts" joined with ",". porcupine may try a call's parts in
+	// any order. This keeps them in order.
+	Doing string
+}
+
+func (s vmState) doing() map[int]int {
+	doing := map[int]int{}
+	for _, entry := range strings.FieldsFunc(s.Doing, func(r rune) bool { return r == ',' }) {
+		var call, parts int
+		// Doing is written by track only, so it parses.
+		_, _ = fmt.Sscanf(entry, "%d:%d", &call, &parts)
+		doing[call] = parts
+	}
+	return doing
+}
+
+// track notes that st was done, or skipped. The last part, or a skipped
+// one, ends its call: no later part can run.
+func (s vmState) track(st step, done bool) vmState {
+	doing := s.doing()
+	delete(doing, st.Call)
+	if done && !st.Last {
+		doing[st.Call] = st.Part + 1
+	}
+	var entries []string
+	for _, call := range slices.Sorted(maps.Keys(doing)) {
+		entries = append(entries, fmt.Sprintf("%d:%d", call, doing[call]))
+	}
+	s.Doing = strings.Join(entries, ",")
+	return s
 }
 
 func (s vmState) tabs() []string {
@@ -488,6 +520,13 @@ func (s vmState) tabs() []string {
 }
 
 func (s vmState) String() string {
+	if s.Doing == "" {
+		return s.vm()
+	}
+	return s.vm() + ", doing " + s.Doing
+}
+
+func (s vmState) vm() string {
 	switch {
 	case !s.Exists:
 		return "absent"
@@ -499,14 +538,17 @@ func (s vmState) String() string {
 	return "running [" + s.Tabs + "]"
 }
 
-// step is one transition of one VM. A command can make several, all
-// within its call: run makes create, session, start. A failed command
-// may or may not have made each.
+// step is one part of a call on one VM. up and run do their parts in
+// order: create, session, then start for run. A failed call did some
+// first parts: maybe none, maybe all.
 type step struct {
 	Op           string // create, session, start, rm, stop, kill-session, ls
 	Ok           bool
 	Agent, Label string // start. Label is empty if run failed
 	Seen         seen   // ls
+	// Call is the call's index in the history. Part counts from 0.
+	Call, Part int
+	Last       bool
 }
 
 func (st step) String() string {
@@ -531,7 +573,8 @@ func (s vmState) effect(st step) (vmState, bool) {
 		s.Running = true
 		return s, true
 	case "session":
-		if !s.Exists {
+		// ssh does not wake a stopped VM.
+		if !s.Running {
 			return s, false
 		}
 		if !s.Session {
@@ -549,12 +592,12 @@ func (s vmState) effect(st step) (vmState, bool) {
 		s.Tabs = strings.Join(append(s.tabs(), want), ",")
 		return s, true
 	case "rm":
-		return vmState{}, true
+		return vmState{Doing: s.Doing}, true
 	case "stop":
 		if !s.Exists {
 			return s, false
 		}
-		return vmState{Exists: true}, true
+		return vmState{Exists: true, Doing: s.Doing}, true
 	case "kill-session":
 		if !s.Running {
 			return s, false
@@ -596,10 +639,13 @@ var vmModel = porcupine.NondeterministicModel{
 		s, st := state.(vmState), input.(step)
 		var next []any
 		if !st.Ok {
-			next = append(next, s)
+			next = append(next, s.track(st, false))
+		}
+		if st.Part != s.doing()[st.Call] {
+			return next
 		}
 		if after, ok := s.effect(st); ok {
-			next = append(next, after)
+			next = append(next, after.track(st, true))
 		}
 		return next
 	},
@@ -610,13 +656,17 @@ var vmModel = porcupine.NondeterministicModel{
 // steps turns the history into the model's steps for VM name.
 func steps(records []load.Record, name string) []porcupine.Operation {
 	var ops []porcupine.Operation
-	add := func(r load.Record, st step) {
-		ops = append(ops, porcupine.Operation{ClientId: r.Process, Input: st, Call: r.Start, Return: r.End})
+	add := func(r load.Record, parts ...step) {
+		for i, st := range parts {
+			st.Part, st.Last = i, i == len(parts)-1
+			ops = append(ops, porcupine.Operation{ClientId: r.Process, Input: st, Call: r.Start, Return: r.End})
+		}
 	}
-	for _, r := range records {
+	for call, r := range records {
 		ok := r.Error == ""
 		if s, read := see(r, name); read {
-			add(r, step{Op: "ls", Ok: true, Seen: s})
+			// No call has index -1, so ls is never kept waiting.
+			add(r, step{Op: "ls", Ok: true, Seen: s, Call: -1})
 			continue
 		}
 		if !on(r, name) {
@@ -624,14 +674,12 @@ func steps(records []load.Record, name string) []porcupine.Operation {
 		}
 		switch r.Command {
 		case "up":
-			add(r, step{Op: "create", Ok: ok})
-			add(r, step{Op: "session", Ok: ok})
+			add(r, step{Op: "create", Ok: ok, Call: call}, step{Op: "session", Ok: ok, Call: call})
 		case "run":
-			add(r, step{Op: "create", Ok: ok})
-			add(r, step{Op: "session", Ok: ok})
-			add(r, step{Op: "start", Ok: ok, Agent: r.Args[1], Label: label(r)})
+			add(r, step{Op: "create", Ok: ok, Call: call}, step{Op: "session", Ok: ok, Call: call},
+				step{Op: "start", Ok: ok, Agent: r.Args[1], Label: label(r), Call: call})
 		case "rm", "stop", "kill-session":
-			add(r, step{Op: r.Command, Ok: ok})
+			add(r, step{Op: r.Command, Ok: ok, Call: call})
 		}
 	}
 	return ops

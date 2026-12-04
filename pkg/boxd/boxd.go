@@ -85,10 +85,17 @@ func Ensure(ctx context.Context, name string, spec Spec) (*Machine, error) {
 	if err != nil {
 		return nil, err
 	}
-	if slices.ContainsFunc(machines, func(i Info) bool { return i.Name == name }) {
+	if i := slices.IndexFunc(machines, func(i Info) bool { return i.Name == name }); i >= 0 {
 		// boxd sets one label per call.
 		for _, key := range slices.Sorted(maps.Keys(spec.Labels)) {
 			if err := command.Run(ctx, "boxd", "machine", "label", "set", name, key, spec.Labels[key]); err != nil {
+				return nil, err
+			}
+		}
+		// ssh wakes a machine in standby or hibernation. A stopped one
+		// needs start.
+		if machines[i].Status == "stopped" {
+			if err := command.Run(ctx, "boxd", "machine", "start", name); err != nil {
 				return nil, err
 			}
 		}
@@ -117,7 +124,10 @@ func labelFlags(labels map[string]string) []string {
 func (m *Machine) Name() string { return m.name }
 
 // Host is the machine's ssh host.
-func (m *Machine) Host() string { return m.name + ".boxd" }
+func (m *Machine) Host() string { return Host(m.name) }
+
+// Host is machine name's ssh host.
+func Host(name string) string { return name + ".boxd" }
 
 // Info returns the machine's name and status, read now.
 func (m *Machine) Info(ctx context.Context) (Info, error) {

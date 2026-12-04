@@ -18,6 +18,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/ibrhmkoz/alel/pkg/boxd"
 	"github.com/ibrhmkoz/alel/pkg/rex"
@@ -106,11 +107,28 @@ func Up(ctx context.Context, name string, cfg Config) (*VM, error) {
 	var wg sync.WaitGroup
 	wg.Go(func() { _ = tidyHosts(ctx) })
 	defer wg.Wait()
-	vm.session, err = rex.Remote(vm.Host()).EnsureSession(ctx, name, cfg.Dir)
+	vm.session, err = ensureSession(ctx, vm.Host(), name, cfg.Dir)
 	if err != nil {
 		return nil, fmt.Errorf("session on %s: %w", vm.Host(), err)
 	}
 	return vm, nil
+}
+
+// ensureSession returns the VM's session, made if missing. Right after a
+// VM boots, ssh answers before Rex does. So it tries for a minute.
+func ensureSession(ctx context.Context, host, label, dir string) (*rex.Session, error) {
+	deadline := time.Now().Add(time.Minute)
+	for {
+		session, err := rex.Remote(host).EnsureSession(ctx, label, dir)
+		if err == nil || time.Now().After(deadline) {
+			return session, err
+		}
+		select {
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		case <-time.After(2 * time.Second):
+		}
+	}
 }
 
 // lockFile is the lock Up and Start take on the VM, relative to home.

@@ -7,7 +7,8 @@
 ## Context
 
 Agents on a kovan VM should follow the user's rules, as they do on the
-laptop. Each agent reads its own file:
+laptop. The user keeps shared rules in `~/.agents/AGENTS.md`. Each
+agent also reads its own file:
 
 - Claude: `~/.claude/CLAUDE.md`
 - Gemini (agy): `~/.gemini/GEMINI.md`
@@ -23,8 +24,8 @@ internet.
 
 ## Decision
 
-kovan copies each agent's file from the laptop to the same path on the
-VM. A file missing on the laptop is skipped.
+kovan copies `~/.agents/AGENTS.md` and each agent's file from the laptop
+to the same path on the VM. A file missing on the laptop is skipped.
 
 This writes over boxd's guide. We accept that. Agents on a kovan VM
 write and test code in a repo. They don't need boxd's guide.

@@ -74,6 +74,8 @@ func TestFlagsReachKovan(t *testing.T) {
 func TestDefaults(t *testing.T) {
 	read := func(path string) ([]byte, error) {
 		switch path {
+		case "/Users/ada/.agents/AGENTS.md":
+			return []byte("spell words out"), nil
 		case "/Users/ada/.claude/CLAUDE.md":
 			return []byte("be brief"), nil
 		case "/Users/ada/.gemini/GEMINI.md", "/Users/carol/.gemini/GEMINI.md":
@@ -86,6 +88,7 @@ func TestDefaults(t *testing.T) {
 
 	assert.EqualText(t, fmt.Sprintf("%+v", defaults("/Users/ada/src/alel", "/Users/ada", read)),
 		"{Snapshot:alel-base TTL:7d Dir:/home/boxd/alel Files:["+
+			"{Path:.agents/AGENTS.md Content:spell words out} "+
 			"{Path:.claude/CLAUDE.md Content:be brief} "+
 			"{Path:.gemini/GEMINI.md Content:use Go} "+
 			"{Path:.codex/AGENTS.md Content:write tests first}]}")

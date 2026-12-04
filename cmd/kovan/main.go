@@ -35,9 +35,9 @@ func main() {
 	os.Exit(run(ctx, os.Args[1:], cfg, os.Stdout, os.Stderr))
 }
 
-// agentRules are the agents' own instruction files. Each is copied to
-// the same path on the VM.
-var agentRules = []string{".claude/CLAUDE.md", ".gemini/GEMINI.md", ".codex/AGENTS.md"}
+// agentRules are the user's instruction files: the shared AGENTS.md,
+// then each agent's own. Each is copied to the same path on the VM.
+var agentRules = []string{".agents/AGENTS.md", ".claude/CLAUDE.md", ".gemini/GEMINI.md", ".codex/AGENTS.md"}
 
 func defaults(top, home string, readFile func(string) ([]byte, error)) kovan.Config {
 	cfg := kovan.Config{TTL: kovan.DefaultTTL}

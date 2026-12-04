@@ -2,6 +2,7 @@ package kovan_test
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"math/rand/v2"
 	"os"
@@ -119,8 +120,8 @@ func TestLoad(t *testing.T) {
 		}},
 		// A cut call is an up or run cut short, as when kovan is killed
 		// or the user presses Ctrl-C. Then ssh, rex and boxd die with it.
-		{Weight: 1, Draw: func(r *rand.Rand) load.Call {
-			name, after := name(r), time.Duration(1+r.IntN(20))*time.Second
+		{Weight: 2, Draw: func(r *rand.Rand) load.Call {
+			name, after := name(r), time.Duration(1+r.IntN(10))*time.Second
 			call := load.Call{Command: "up", Args: []string{name}, Run: func(ctx context.Context) (any, error) {
 				_, err := kovan.Up(ctx, name, cfg)
 				return nil, err
@@ -139,11 +140,11 @@ func TestLoad(t *testing.T) {
 				}}
 			}
 			run := call.Run
-			call.Run = func(ctx context.Context) (any, error) {
-				ctx, cancel := context.WithTimeout(ctx, after)
+			call.Run = func(parent context.Context) (any, error) {
+				ctx, cancel := context.WithTimeout(parent, after)
 				defer cancel()
 				out, err := run(ctx)
-				if err != nil && ctx.Err() != nil {
+				if err != nil && errors.Is(ctx.Err(), context.DeadlineExceeded) && parent.Err() == nil {
 					return out, fmt.Errorf("cut after %v: %w", after, err)
 				}
 				return out, err

@@ -19,7 +19,7 @@ runs made two sessions.
 `make load` runs kovan's commands from 3 workers at once, on 2 real VMs.
 A 4th worker injects faults: stop the VM, delete its Rex host, kill its
 sessions, pause or hibernate it. Some `up` and `run` calls are cut short
-after 1 to 20 seconds, as when the user presses Ctrl-C. The agent is a
+after 1 to 10 seconds, as when the user presses Ctrl-C. The agent is a
 fake that reports like Claude Code. So a run costs no model tokens.
 
 Checks see kovan only through `ls`, as the user does. If `ls` shows a

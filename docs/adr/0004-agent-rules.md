@@ -7,15 +7,15 @@
 ## Context
 
 Agents on a kovan VM should follow the user's rules, as they do on the
-laptop. The user keeps shared rules in `~/.agents/AGENTS.md`. Each
-agent also reads its own file:
+laptop. Agents read these files from the home directory:
 
-- Claude: `~/.claude/CLAUDE.md`
-- Gemini (agy): `~/.gemini/GEMINI.md`
-- Codex: `~/.codex/AGENTS.md`
+- `~/.agents/AGENTS.md`
+- `~/.claude/CLAUDE.md`
+- `~/.gemini/GEMINI.md`
+- `~/.codex/AGENTS.md`
 
-kovan copied only Claude's file, to `~/.claude/rules/laptop-CLAUDE.md`.
-So agy ran without the user's rules.
+kovan copied only `~/.claude/CLAUDE.md`, to
+`~/.claude/rules/laptop-CLAUDE.md`. So agy ran without the user's rules.
 
 On a boxd VM, `~/.claude/CLAUDE.md` and `~/.codex/AGENTS.md` link to
 boxd's own guide, `~/.config/boxd/AGENTS.md`. It tells the agent it is
@@ -24,16 +24,15 @@ internet.
 
 ## Decision
 
-kovan copies `~/.agents/AGENTS.md` and each agent's file from the laptop
-to the same path on the VM. A file missing on the laptop is skipped.
+kovan copies each of these files from the laptop to the same path on
+the VM. A file missing on the laptop is skipped.
 
 This writes over boxd's guide. We accept that. Agents on a kovan VM
 write and test code in a repo. They don't need boxd's guide.
 
 ## Consequences
 
-- Every agent gets the user's rules. Adding an agent means adding one
-  path.
+- Every agent gets the user's rules. A new agent needs one more path.
 - Agents no longer see boxd's guide.
 - If an agent ever needs it, we can add it back to the user's rules.
 

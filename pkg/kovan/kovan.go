@@ -146,13 +146,30 @@ func (v *VM) Info(ctx context.Context) (VMInfo, error) {
 	if machine.Status != "running" {
 		return info, nil
 	}
-	session, err := v.session.Info(ctx)
+	info.Tabs, err = tabs(ctx, v.machine.Name())
 	if err != nil {
-		return VMInfo{}, fmt.Errorf("list tabs on %s: %w", v.Host(), err)
+		return VMInfo{}, err
 	}
-	// The session label is the VM name. Name already has it.
-	info.Tabs = session.Blocks
 	return info, nil
+}
+
+// tabs returns the tabs of every session labeled name on VM name. A race
+// can leave two such sessions. Then the user still sees every tab.
+func tabs(ctx context.Context, name string) ([]rex.BlockInfo, error) {
+	host := rexHost(name)
+	sessions, err := rex.Remote(host).Sessions(ctx, rex.SessionFilter{Label: name})
+	if err != nil {
+		return nil, fmt.Errorf("list sessions on %s: %w", host, err)
+	}
+	var tabs []rex.BlockInfo
+	for _, s := range sessions {
+		info, err := s.Info(ctx)
+		if err != nil {
+			return nil, fmt.Errorf("list tabs on %s: %w", host, err)
+		}
+		tabs = append(tabs, info.Blocks...)
+	}
+	return tabs, nil
 }
 
 // Exec runs script in the repo, in a login shell, and returns its stdout.
@@ -280,21 +297,12 @@ func List(ctx context.Context) (Fleet, error) {
 		// Each VM is a few ssh round trips away. Asking them one by one
 		// made ls take seconds per VM.
 		wg.Go(func() {
-			sessions, err := rex.Remote(host).Sessions(ctx, rex.SessionFilter{Label: m.Name})
+			tabs, err := tabs(ctx, m.Name)
 			if err != nil {
-				fleet.VMs[i].Note = fmt.Sprintf("unreachable: list sessions on %s: %v", host, err)
+				fleet.VMs[i].Note = "unreachable: " + err.Error()
 				return
 			}
-			// No session means no agent ran yet. Up makes one.
-			if len(sessions) == 0 {
-				return
-			}
-			session, err := sessions[0].Info(ctx)
-			if err != nil {
-				fleet.VMs[i].Note = fmt.Sprintf("unreachable: list tabs on %s: %v", host, err)
-				return
-			}
-			fleet.VMs[i].Tabs = session.Blocks
+			fleet.VMs[i].Tabs = tabs
 		})
 	}
 	wg.Wait()
@@ -319,8 +327,7 @@ func tidyHosts(ctx context.Context) error {
 
 // fixHosts adds the Rex host of each VM that lacks one, and deletes each
 // host whose VM is gone. Read hosts before machines. It returns why a
-// VM's host could not be added. rex rewrites one hosts file, so it goes
-// one host at a time.
+// VM's host could not be added.
 func fixHosts(ctx context.Context, hosts []string, machines []boxd.Info) map[string]error {
 	failed := map[string]error{}
 	for _, m := range machines {

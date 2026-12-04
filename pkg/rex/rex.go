@@ -168,7 +168,9 @@ func (s *Server) EnsureSession(ctx context.Context, label, dir string) (*Session
 		return nil, err
 	}
 	if len(sessions) > 0 && sessions[0].id != made.id {
-		return sessions[0], made.Kill(ctx)
+		// If Kill fails, a spare empty session stays. It harms nothing.
+		_ = made.Kill(ctx)
+		return sessions[0], nil
 	}
 	return made, nil
 }

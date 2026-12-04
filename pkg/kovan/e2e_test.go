@@ -2,10 +2,12 @@ package kovan_test
 
 import (
 	"context"
+	"errors"
 	"os"
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"golang.org/x/sync/errgroup"
 
@@ -156,10 +158,13 @@ func TestOnARealVM(t *testing.T) {
 	}
 	assert.Prints(t, status, "[done]: second")
 
-	// A program that never reports still starts. Its status is unknown.
-	quiet, err := vm.Start(ctx, "sleep", "sleep", "600")
-	if err != nil {
-		t.Fatal(err)
+	// Start waits for a program's first report. For a program that
+	// never reports, it waits until ctx ends.
+	short, cancel := context.WithTimeout(ctx, 15*time.Second)
+	quiet, err := vm.Start(short, "sleep", "sleep", "600")
+	cancel()
+	if !errors.Is(err, context.DeadlineExceeded) || quiet == nil {
+		t.Fatalf("Start of a silent program: %v, want the deadline and a tab", err)
 	}
 	status, err = quiet.Status(ctx)
 	if err != nil {

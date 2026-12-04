@@ -137,7 +137,7 @@ func TestTalkToAProgram(t *testing.T) {
 	if _, err := s.Block(ctx, "nothing"); err == nil {
 		t.Errorf("Block of a missing label found one")
 	}
-	if _, err := s.Start(ctx, "busy", dir, "sleep", "600"); err != nil {
+	if _, err := s.Start(ctx, "busy", dir, append(echo, "twin")...); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := s.Block(ctx, "busy"); err == nil {
@@ -182,7 +182,7 @@ func TestTalkToAProgram(t *testing.T) {
 	}
 }
 
-func TestStartAnyProgram(t *testing.T) {
+func TestSilentProgram(t *testing.T) {
 	if os.Getenv("REX_E2E") == "" {
 		t.Skip("set REX_E2E=1; see make e2e")
 	}
@@ -198,10 +198,14 @@ func TestStartAnyProgram(t *testing.T) {
 		}
 	})
 
-	// A program that never reports still starts. Its status is unknown.
-	b, err := s.Start(ctx, "sleep", dir, "sleep", "600")
-	if err != nil {
-		t.Fatal(err)
+	// Start waits for a program's first report. For a program that
+	// never reports, it waits until ctx ends. It still returns the block,
+	// since the program runs on.
+	short, cancel := context.WithTimeout(ctx, 2*time.Second)
+	defer cancel()
+	b, err := s.Start(short, "sleep", dir, "sleep", "600")
+	if !errors.Is(err, context.DeadlineExceeded) {
+		t.Errorf("Start = %v, want the deadline", err)
 	}
 	status, err := b.Status(ctx)
 	if err != nil {
@@ -209,8 +213,8 @@ func TestStartAnyProgram(t *testing.T) {
 	}
 	assert.Prints(t, status, "[-]")
 
-	// Wait on it ends with ctx.
-	short, cancel := context.WithTimeout(ctx, 2*time.Second)
+	// Wait on it ends with ctx too.
+	short, cancel = context.WithTimeout(ctx, 2*time.Second)
 	defer cancel()
 	if _, err := b.Wait(short, rex.Status{}); !errors.Is(err, context.DeadlineExceeded) {
 		t.Errorf("Wait = %v, want the deadline", err)

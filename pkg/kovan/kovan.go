@@ -136,15 +136,15 @@ func (v *VM) Host() string { return rexHost(v.machine.Name()) }
 // what Rex's connect box and rex -S take.
 func (v *VM) Endpoint() string { return "ssh://" + v.machine.Host() }
 
-// Info returns the VM's boxd status and its tabs as they are now. A VM
-// that is not running shows no tabs.
+// Info returns the VM's status and tabs. A VM that is not running has
+// no tabs.
 func (v *VM) Info(ctx context.Context) (VMInfo, error) {
 	machine, err := v.machine.Info(ctx)
 	if err != nil {
 		return VMInfo{}, fmt.Errorf("read %s: %w", v.machine.Name(), err)
 	}
 	info := VMInfo{Name: machine.Name, Status: machine.Status}
-	// Reading tabs goes over ssh, which would wake a stopped VM.
+	// Reading tabs over ssh would wake a stopped VM.
 	if machine.Status != "running" {
 		return info, nil
 	}
@@ -152,8 +152,7 @@ func (v *VM) Info(ctx context.Context) (VMInfo, error) {
 	if err != nil {
 		return VMInfo{}, fmt.Errorf("list tabs on %s: %w", v.Host(), err)
 	}
-	// The session's label is the VM's name, as Up made it. So Name
-	// already holds it.
+	// The session label is the VM name. Name already has it.
 	info.Tabs = session.Blocks
 	return info, nil
 }
@@ -175,10 +174,8 @@ func (v *VM) Write(ctx context.Context, path, content string) error {
 	return nil
 }
 
-// Start runs argv, such as Claude(task), in a new tab in the repo and
-// returns the tab without waiting for the program. A label already in
-// use gets a number, as in claude-2. So each tab can be found by its
-// label.
+// Start runs argv in a new tab in the repo. It returns once the
+// program first reports. A taken label gets a number, like claude-2.
 func (v *VM) Start(ctx context.Context, label string, argv ...string) (*rex.Block, error) {
 	session, err := v.session.Info(ctx)
 	if err != nil {
@@ -191,13 +188,13 @@ func (v *VM) Start(ctx context.Context, label string, argv ...string) (*rex.Bloc
 	label = freeLabel(taken, label)
 	b, err := v.session.Start(ctx, label, v.dir, loginShell(argv)...)
 	if err != nil {
-		return nil, fmt.Errorf("start %s on %s: %w", label, v.Host(), err)
+		return b, fmt.Errorf("start %s on %s: %w", label, v.Host(), err)
 	}
 	return b, nil
 }
 
-// freeLabel returns label, or label-N with the smallest N from 2 that
-// is not taken.
+// freeLabel returns label, or the first free of label-2, label-3 and so
+// on.
 func freeLabel(taken []string, label string) string {
 	if !slices.Contains(taken, label) {
 		return label
@@ -256,14 +253,12 @@ type Fleet struct {
 	VMs []VMInfo
 }
 
-// List returns all kovan VMs with their tabs. Unreachable VMs are noted
-// in VMInfo.Note instead of failing the call. Stopped VMs are not
-// queried so ssh does not wake them. List also removes Rex hosts whose
-// VM boxd deleted, since no command can use them.
+// List returns kovan's VMs and their tabs. An unreachable VM gets a
+// Note. A stopped VM is not asked, so it stays asleep. List also deletes
+// Rex hosts whose VM is gone.
 func List(ctx context.Context) (Fleet, error) {
-	// Read hosts before machines. Up adds a host only after its machine
-	// exists. So every host read here has its machine in the list read
-	// next. A VM another kovan is making never looks deleted.
+	// Read hosts first. Up adds a host only after its VM exists. So a VM
+	// being made never looks gone.
 	hosts, err := rex.Hosts(ctx)
 	if err != nil {
 		return Fleet{}, fmt.Errorf("list Rex hosts: %w", err)

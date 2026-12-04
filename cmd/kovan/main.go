@@ -35,8 +35,8 @@ func main() {
 	os.Exit(run(ctx, os.Args[1:], cfg, os.Stdout, os.Stderr))
 }
 
-// agentRules are the files agents read from the home directory. Each is
-// copied to the same path on the VM.
+// agentRules are the files agents read from home. Each goes to the same
+// path on the VM.
 var agentRules = []string{".agents/AGENTS.md", ".claude/CLAUDE.md", ".gemini/GEMINI.md", ".codex/AGENTS.md"}
 
 func defaults(top, home string, readFile func(string) ([]byte, error)) kovan.Config {

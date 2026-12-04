@@ -46,6 +46,9 @@ type Record struct {
 // Before reports whether r returned before o started.
 func (r Record) Before(o Record) bool { return r.End < o.Start }
 
+// Overlaps reports whether r ran at some point in [start, end].
+func (r Record) Overlaps(start, end int64) bool { return r.Start <= end && r.End >= start }
+
 // History writes calls to w as they return.
 type History struct {
 	mu    sync.Mutex

@@ -248,6 +248,20 @@ func TestRecordBefore(t *testing.T) {
 	}
 }
 
+func TestRecordOverlaps(t *testing.T) {
+	r := load.Record{Start: 10, End: 20}
+	for _, c := range []struct {
+		start, end int64
+		want       bool
+	}{
+		{0, 9, false}, {0, 10, true}, {12, 15, true}, {20, 30, true}, {21, 30, false}, {0, 30, true},
+	} {
+		if got := r.Overlaps(c.start, c.end); got != c.want {
+			t.Errorf("[10, 20].Overlaps(%d, %d) = %v, want %v", c.start, c.end, got, c.want)
+		}
+	}
+}
+
 func TestSummarize(t *testing.T) {
 	ms := int64(time.Millisecond)
 	records := []load.Record{

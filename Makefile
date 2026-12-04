@@ -1,4 +1,4 @@
-.PHONY: ci check lint vet golangci test mutate e2e measurements next-version snapshot vm vm-agent vm-rm vm-ls vm-refresh
+.PHONY: ci check lint vet golangci test mutate e2e load measurements next-version snapshot vm vm-agent vm-rm vm-ls vm-refresh
 
 # Make 4 keeps each parallel job's output together; macOS ships 3.81.
 SYNC := $(if $(filter 4.% 5.%,$(MAKE_VERSION)),--output-sync=target)
@@ -55,6 +55,12 @@ mutate:
 # few cents of credit and a short Claude Code turn; removed at the end.
 e2e:
 	REX_E2E=1 BOXD_E2E=1 KOVAN_E2E=1 go test -count=1 -race ./pkg/rex ./pkg/boxd ./pkg/kovan
+
+# kovan's commands from several workers at once, with faults, against
+# real VMs load-a and load-b; the history is checked after. About ten
+# minutes and both machine slots, so not beside make e2e.
+load:
+	KOVAN_LOAD=1 go test -count=1 -race -timeout 40m -run 'TestLoad$$' -v ./pkg/kovan
 
 measurements:
 	uv run marimo run docs/measurements.py

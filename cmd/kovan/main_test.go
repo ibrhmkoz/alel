@@ -86,9 +86,9 @@ func TestDefaults(t *testing.T) {
 
 	assert.EqualText(t, fmt.Sprintf("%+v", defaults("/Users/ada/src/alel", "/Users/ada", read)),
 		"{Snapshot:alel-base TTL:7d Dir:/home/boxd/alel Files:["+
-			"{Path:.claude/rules/laptop-CLAUDE.md Content:be brief} "+
+			"{Path:.claude/CLAUDE.md Content:be brief} "+
 			"{Path:.gemini/GEMINI.md Content:use Go} "+
-			"{Path:.codex/AGENTS.override.md Content:write tests first}]}")
+			"{Path:.codex/AGENTS.md Content:write tests first}]}")
 	assert.EqualText(t, fmt.Sprintf("%+v", defaults("/src/alel", "/Users/carol", read)),
 		"{Snapshot:alel-base TTL:7d Dir:/home/boxd/alel Files:[{Path:.gemini/GEMINI.md Content:use Go}]}")
 	assert.EqualText(t, fmt.Sprintf("%+v", defaults("", "/Users/bob", read)),

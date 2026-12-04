@@ -35,16 +35,9 @@ func main() {
 	os.Exit(run(ctx, os.Args[1:], cfg, os.Stdout, os.Stderr))
 }
 
-// agentRules maps each agent's instructions on the laptop to where that
-// agent reads them on a VM. On boxd, ~/.claude/CLAUDE.md and
-// ~/.codex/AGENTS.md link to boxd's own AGENTS.md. Writing to them would
-// overwrite it. So Claude's go in its rules folder, and Codex's in
-// AGENTS.override.md, which Codex reads instead.
-var agentRules = []struct{ laptop, vm string }{
-	{".claude/CLAUDE.md", ".claude/rules/laptop-CLAUDE.md"},
-	{".gemini/GEMINI.md", ".gemini/GEMINI.md"},
-	{".codex/AGENTS.md", ".codex/AGENTS.override.md"},
-}
+// agentRules are the agents' own instruction files. Each is copied to
+// the same path on the VM.
+var agentRules = []string{".claude/CLAUDE.md", ".gemini/GEMINI.md", ".codex/AGENTS.md"}
 
 func defaults(top, home string, readFile func(string) ([]byte, error)) kovan.Config {
 	cfg := kovan.Config{TTL: kovan.DefaultTTL}
@@ -55,9 +48,9 @@ func defaults(top, home string, readFile func(string) ([]byte, error)) kovan.Con
 	if home == "" {
 		return cfg
 	}
-	for _, rule := range agentRules {
-		if b, err := readFile(filepath.Join(home, rule.laptop)); err == nil {
-			cfg.Files = append(cfg.Files, kovan.File{Path: rule.vm, Content: string(b)})
+	for _, path := range agentRules {
+		if b, err := readFile(filepath.Join(home, path)); err == nil {
+			cfg.Files = append(cfg.Files, kovan.File{Path: path, Content: string(b)})
 		}
 	}
 	return cfg

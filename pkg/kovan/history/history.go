@@ -9,7 +9,12 @@
 //	stop NAME               - (fault: boxd stops the VM)
 //	drop-host NAME          - (fault: someone deletes the Rex host)
 //	kill-session NAME       - (fault: the VM's Rex sessions die)
+//	pause NAME              - (fault: boxd puts the VM on standby)
+//	hibernate NAME          - (fault: boxd saves the VM to disk)
 //	final                   RestState, read after the load and one more ls
+//
+// An up or run whose error starts with "cut after" was cut short on
+// purpose, as when kovan is killed.
 //
 // [Problems] runs every check: properties, a metamorphic relation over
 // quiet stretches, and linearizability against a model of kovan.
@@ -84,10 +89,12 @@ type Coverage struct {
 	// QuietCalls counts calls whose effect the metamorphic check
 	// follows.
 	QuietCalls int
+	// Cut counts calls cut short, as when kovan is killed.
+	Cut int
 }
 
 func (c Coverage) String() string {
-	return fmt.Sprintf("%d concurrent pairs, %d faults beside a call, %d quiet calls", c.Concurrent, c.FaultsBeside, c.QuietCalls)
+	return fmt.Sprintf("%d concurrent pairs, %d faults beside a call, %d quiet calls, %d cut", c.Concurrent, c.FaultsBeside, c.QuietCalls, c.Cut)
 }
 
 // Covers returns what records put to the test.
@@ -97,6 +104,9 @@ func Covers(records []load.Record) Coverage {
 		return func(b load.Record) bool { return changes(b) && on(b, a.Args[0]) && b.Overlaps(a.Start, a.End) }
 	}
 	for i, a := range records {
+		if cut(a) {
+			c.Cut++
+		}
 		switch {
 		case changes(a):
 			for _, b := range records[i+1:] {
@@ -116,6 +126,9 @@ func Covers(records []load.Record) Coverage {
 	return c
 }
 
+// cut reports whether r was cut short on purpose.
+func cut(r load.Record) bool { return strings.HasPrefix(r.Error, "cut after ") }
+
 // changes reports whether r is a kovan command that changes a VM.
 func changes(r load.Record) bool { return r.Command == "up" || r.Command == "run" || r.Command == "rm" }
 
@@ -124,6 +137,9 @@ type seen struct {
 	Present      bool
 	Status, Note string
 	Tabs         []string
+	// Asleep holds the tabs of a VM on standby. ls can't read them, but
+	// the VM keeps them. Only follow sets it.
+	Asleep []string
 }
 
 // String prints the VM, with its tabs sorted, so two prints compare.
@@ -212,7 +228,11 @@ func dropsTabs(r load.Record) bool {
 }
 
 func isFault(r load.Record) bool {
-	return r.Command == "stop" || r.Command == "drop-host" || r.Command == "kill-session"
+	switch r.Command {
+	case "stop", "drop-host", "kill-session", "pause", "hibernate":
+		return true
+	}
+	return false
 }
 
 // Properties. Each returns what it found wrong, one line per problem.
@@ -319,6 +339,8 @@ func tabsOnlyGrow(records []load.Record, names []string) []string {
 //	drop-host N       unchanged: kovan heals it unseen
 //	kill-session N    N runs with no tabs
 //	stop N            N is stopped
+//	pause N           a running N is on standby, keeping its tabs. up or run wakes it
+//	hibernate N       as pause
 //
 // Every other VM is unchanged. With no call between, the two ls agree.
 // A failed call, or a VM the first ls saw unsettled, is not checked.
@@ -358,6 +380,9 @@ func quietStepsFollow(records []load.Record, names []string) []string {
 func follow(s seen, c load.Record) (after seen, problem string) {
 	switch c.Command {
 	case "up", "run":
+		if s.Status == "standby" {
+			s = seen{Present: true, Status: "running", Tabs: s.Asleep}
+		}
 		if !s.Present || s.Status == "stopped" || len(s.Tabs) == 0 {
 			s = seen{Present: true, Status: "running", Tabs: []string{"shell"}}
 		}
@@ -374,8 +399,12 @@ func follow(s seen, c load.Record) (after seen, problem string) {
 		s = seen{Present: true, Status: "running"}
 	case "stop":
 		s = seen{Present: true, Status: "stopped"}
+	case "pause", "hibernate":
+		if s.Status == "running" {
+			s = seen{Present: true, Status: "standby", Asleep: s.Tabs}
+		}
 	}
-	// drop-host: unchanged.
+	// drop-host: unchanged. A VM on standby stays so: no ssh wakes it.
 	return s, ""
 }
 
@@ -419,7 +448,7 @@ func quietChains(records []load.Record) [][]load.Record {
 func errorsHaveACause(records []load.Record, _ []string) []string {
 	var problems []string
 	for i, r := range records {
-		if r.Error == "" || isFault(r) {
+		if r.Error == "" || isFault(r) || cut(r) {
 			continue
 		}
 		cause := false
@@ -542,7 +571,7 @@ func (s vmState) vm() string {
 // order: create, session, then start for run. A failed call did some
 // first parts: maybe none, maybe all.
 type step struct {
-	Op           string // create, session, start, rm, stop, kill-session, ls
+	Op           string // create, session, start, rm, stop, kill-session, pause, hibernate, ls
 	Ok           bool
 	Agent, Label string // start. Label is empty if run failed
 	Seen         seen   // ls
@@ -604,6 +633,10 @@ func (s vmState) effect(st step) (vmState, bool) {
 		}
 		s.Session, s.Tabs = false, ""
 		return s, true
+	case "pause", "hibernate":
+		// The VM keeps its tabs. ls shows it on standby, which any
+		// state matches, till a call wakes it.
+		return s, s.Exists
 	}
 	// ls reads.
 	return s, s.matches(st.Seen)
@@ -678,7 +711,7 @@ func steps(records []load.Record, name string) []porcupine.Operation {
 		case "run":
 			add(r, step{Op: "create", Ok: ok, Call: call}, step{Op: "session", Ok: ok, Call: call},
 				step{Op: "start", Ok: ok, Agent: r.Args[1], Label: label(r), Call: call})
-		case "rm", "stop", "kill-session":
+		case "rm", "stop", "kill-session", "pause", "hibernate":
 			add(r, step{Op: r.Command, Ok: ok, Call: call})
 		}
 	}

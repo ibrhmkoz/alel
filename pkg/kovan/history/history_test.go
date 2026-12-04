@@ -436,7 +436,7 @@ func TestCoverage(t *testing.T) {
 	}
 	// up and run on a overlap. rm is on b. stop lands beside run; the
 	// two faults at 160 land beside nothing, and on each other.
-	assert.Prints(t, history.Covers(records), "1 concurrent pairs, 1 faults beside a call, 2 quiet calls")
+	assert.Prints(t, history.Covers(records), "1 concurrent pairs, 1 faults beside a call, 2 quiet calls, 0 cut")
 }
 
 // Calls of one run happen in order: create, session, start. So a run
@@ -492,4 +492,60 @@ func TestStartNeedsTheSession(t *testing.T) {
 {"process":9,"command":"kill-session","args":["a"],"start_ns":30,"end_ns":40}
 {"process":0,"command":"ls","start_ns":70,"end_ns":80,"output":{"vms":[{"name":"a","status":"running","tabs":[{"label":"claude"}]}]}}
 `), "a: not linearizable")
+}
+
+// A VM on standby keeps its tabs. ls can't read them till a call wakes
+// the VM.
+func TestPausedVMKeepsItsTabs(t *testing.T) {
+	assert.EqualText(t, check(t, `
+{"process":0,"command":"run","args":["a","claude"],"start_ns":0,"end_ns":10,"output":"claude"}
+{"process":4,"command":"ls","start_ns":20,"end_ns":30,"output":{"vms":[{"name":"a","status":"running","tabs":[{"label":"shell"},{"label":"claude"}]}]}}
+{"process":4,"command":"pause","args":["a"],"start_ns":40,"end_ns":50}
+{"process":4,"command":"drop-host","args":["a"],"start_ns":55,"end_ns":56}
+{"process":4,"command":"ls","start_ns":60,"end_ns":70,"output":{"vms":[{"name":"a","status":"standby"}]}}
+{"process":4,"command":"run","args":["a","claude"],"start_ns":80,"end_ns":90,"output":"claude-2"}
+{"process":4,"command":"ls","start_ns":100,"end_ns":110,"output":{"vms":[{"name":"a","status":"running","tabs":[{"label":"shell"},{"label":"claude"},{"label":"claude-2"}]}]}}
+`), "")
+	// Waking it with its tabs gone is a drift.
+	assert.EqualText(t, check(t, `
+{"process":0,"command":"run","args":["a","claude"],"start_ns":0,"end_ns":10,"output":"claude"}
+{"process":4,"command":"ls","start_ns":20,"end_ns":30,"output":{"vms":[{"name":"a","status":"running","tabs":[{"label":"shell"},{"label":"claude"}]}]}}
+{"process":4,"command":"hibernate","args":["a"],"start_ns":40,"end_ns":50}
+{"process":4,"command":"up","args":["a"],"start_ns":80,"end_ns":90}
+{"process":4,"command":"ls","start_ns":100,"end_ns":110,"output":{"vms":[{"name":"a","status":"running","tabs":[{"label":"shell"}]}]}}
+`), `
+run a returned claude at 10ns, but ls at 100ns shows running [shell]
+a lost claude between ls at 20ns and ls at 100ns
+quiet ls at 20ns, hibernate a, up a, ls at 100ns: a is running [shell], want running [claude,shell]
+a: not linearizable
+`)
+	// pause can't work on a VM no one made.
+	assert.EqualText(t, check(t, `
+{"process":9,"command":"pause","args":["a"],"start_ns":0,"end_ns":10}
+`), "a: not linearizable")
+	// A stopped VM stays stopped.
+	assert.EqualText(t, check(t, `
+{"process":0,"command":"up","args":["a"],"start_ns":0,"end_ns":10}
+{"process":4,"command":"stop","args":["a"],"start_ns":20,"end_ns":30}
+{"process":4,"command":"ls","start_ns":40,"end_ns":50,"output":{"vms":[{"name":"a","status":"stopped"}]}}
+{"process":4,"command":"pause","args":["a"],"start_ns":60,"end_ns":70}
+{"process":4,"command":"ls","start_ns":80,"end_ns":90,"output":{"vms":[{"name":"a","status":"stopped"}]}}
+`), "")
+}
+
+// A call cut short on purpose needs no fault beside it.
+func TestCutCallsNeedNoCause(t *testing.T) {
+	records, err := ndjson.Decode[load.Record](strings.NewReader(`
+{"process":0,"command":"up","args":["a"],"start_ns":0,"end_ns":10,"error":"cut after 3s: context deadline exceeded"}
+{"process":0,"command":"run","args":["a","claude"],"start_ns":20,"end_ns":30,"error":"rex: context deadline exceeded"}
+`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	found, err := history.Problems(records, []string{"a"}, history.Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	assert.EqualText(t, strings.Join(found, "\n"), "run a claude at 20ns failed with no fault beside it: rex: context deadline exceeded")
+	assert.Prints(t, history.Covers(records), "0 concurrent pairs, 0 faults beside a call, 0 quiet calls, 1 cut")
 }

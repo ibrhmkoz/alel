@@ -61,21 +61,31 @@ func Hosts(ctx context.Context) ([]string, error) {
 // EnsureHost adds host label pointing to endpoint (such as ssh://devbox).
 // If label already exists, it does nothing and keeps the existing endpoint.
 func EnsureHost(ctx context.Context, label, endpoint string) error {
-	ok, err := hasHost(ctx, label)
-	if err != nil || ok {
-		return err
-	}
-	return command.Run(ctx, "rex", "hosts", "add", label, endpoint)
+	return setHost(ctx, label, true, "hosts", "add", label, endpoint)
 }
 
 // RemoveHost deletes the record of host label. A host already gone is
 // no error.
 func RemoveHost(ctx context.Context, label string) error {
+	return setHost(ctx, label, false, "hosts", "remove", label)
+}
+
+// setHost runs rex args unless host label already exists as want says.
+func setHost(ctx context.Context, label string, want bool, args ...string) error {
 	ok, err := hasHost(ctx, label)
-	if err != nil || !ok {
+	if err != nil || ok == want {
 		return err
 	}
-	return command.Run(ctx, "rex", "hosts", "remove", label)
+	err = command.Run(ctx, append([]string{"rex"}, args...)...)
+	if err == nil {
+		return nil
+	}
+	// Another caller may have done it meanwhile. Then rex fails, but the
+	// host is as we want.
+	if ok, checkErr := hasHost(ctx, label); checkErr == nil && ok == want {
+		return nil
+	}
+	return err
 }
 
 // hasHost reports whether a host of label exists. It ignores case, as
@@ -114,6 +124,7 @@ type SessionFilter struct {
 	Label string // exact match. Labels need not be unique, so several sessions may match.
 }
 
+// Sessions returns the sessions that match filter, oldest first.
 func (s *Server) Sessions(ctx context.Context, filter SessionFilter) ([]*Session, error) {
 	var out struct {
 		Sessions []struct {
@@ -131,7 +142,35 @@ func (s *Server) Sessions(ctx context.Context, filter SessionFilter) ([]*Session
 		}
 		sessions = append(sessions, &Session{server: s, id: o.ID, label: o.Label})
 	}
+	// A session ID starts with the time it was made. So sorting by ID
+	// puts the oldest first.
+	slices.SortFunc(sessions, func(a, b *Session) int { return strings.Compare(a.id, b.id) })
 	return sessions, nil
+}
+
+// EnsureSession returns the oldest session labeled label. If there is
+// none, it makes one in dir. Calls at once may each make one. Then each
+// closes its own and all return the oldest.
+func (s *Server) EnsureSession(ctx context.Context, label, dir string) (*Session, error) {
+	sessions, err := s.Sessions(ctx, SessionFilter{Label: label})
+	if err != nil {
+		return nil, err
+	}
+	if len(sessions) > 0 {
+		return sessions[0], nil
+	}
+	made, err := s.NewSession(ctx, label, dir)
+	if err != nil {
+		return nil, err
+	}
+	sessions, err = s.Sessions(ctx, SessionFilter{Label: label})
+	if err != nil {
+		return nil, err
+	}
+	if len(sessions) > 0 && sessions[0].id != made.id {
+		return sessions[0], made.Kill(ctx)
+	}
+	return made, nil
 }
 
 // NewSession makes session label. Its first block is a shell in dir.

@@ -9,6 +9,8 @@ import (
 	"testing"
 	"time"
 
+	"golang.org/x/sync/errgroup"
+
 	"github.com/ibrhmkoz/alel/pkg/assert"
 	"github.com/ibrhmkoz/alel/pkg/rex"
 )
@@ -218,5 +220,78 @@ func TestSilentProgram(t *testing.T) {
 	defer cancel()
 	if _, err := b.Wait(short, rex.Status{}); !errors.Is(err, context.DeadlineExceeded) {
 		t.Errorf("Wait = %v, want the deadline", err)
+	}
+}
+
+func TestEnsureSessionAtOnce(t *testing.T) {
+	if os.Getenv("REX_E2E") == "" {
+		t.Skip("set REX_E2E=1 to open a session in this machine's Rex; see make e2e")
+	}
+	ctx := t.Context()
+	dir := t.TempDir()
+	server := rex.Local()
+	t.Cleanup(func() {
+		sessions, err := server.Sessions(context.Background(), rex.SessionFilter{Label: "rex-test-ensure"})
+		if err != nil {
+			t.Errorf("cleanup: %v", err)
+		}
+		for _, s := range sessions {
+			if err := s.Kill(context.Background()); err != nil {
+				t.Errorf("cleanup: %v", err)
+			}
+		}
+	})
+
+	// Four calls at once may each make a session. They all keep one.
+	var g errgroup.Group
+	for range 4 {
+		g.Go(func() error {
+			_, err := server.EnsureSession(ctx, "rex-test-ensure", dir)
+			return err
+		})
+	}
+	if err := g.Wait(); err != nil {
+		t.Fatal(err)
+	}
+	sessions, err := server.Sessions(ctx, rex.SessionFilter{Label: "rex-test-ensure"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(sessions) != 1 {
+		t.Errorf("%d sessions labeled rex-test-ensure, want 1", len(sessions))
+	}
+}
+
+func TestHostsAtOnce(t *testing.T) {
+	if os.Getenv("REX_E2E") == "" {
+		t.Skip("set REX_E2E=1; see make e2e")
+	}
+	ctx := t.Context()
+	t.Cleanup(func() {
+		if err := rex.RemoveHost(context.Background(), "rex-test.example"); err != nil {
+			t.Errorf("cleanup: %v", err)
+		}
+	})
+
+	// Adding or removing a host from several places at once never fails.
+	var g errgroup.Group
+	for range 4 {
+		g.Go(func() error { return rex.EnsureHost(ctx, "rex-test.example", "ssh://rex-test.example") })
+	}
+	if err := g.Wait(); err != nil {
+		t.Fatal(err)
+	}
+	for range 4 {
+		g.Go(func() error { return rex.RemoveHost(ctx, "rex-test.example") })
+	}
+	if err := g.Wait(); err != nil {
+		t.Fatal(err)
+	}
+	hosts, err := rex.Hosts(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if slices.Contains(hosts, "rex-test.example") {
+		t.Errorf("rex-test.example still in %q", hosts)
 	}
 }

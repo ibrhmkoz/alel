@@ -30,7 +30,7 @@ error. Checks read only the history:
 | After `rm` returns, `ls` doesn't list the VM | property |
 | After `run` returns label L, `ls` shows L | property |
 | Tabs only grow, unless a fault or `rm` ran | property |
-| Two `ls` with nothing beside them agree | metamorphic |
+| A quiet stretch follows from its first `ls` | metamorphic |
 | A call fails only beside a fault or `rm` | property |
 | At rest: hosts match VMs, one session per VM | property |
 | Each VM's history fits a model of kovan | linearizability |
@@ -40,12 +40,22 @@ Linearizability uses porcupine. A command is split into its steps:
 may see a VM halfway through `up`. A failed step may or may not have
 happened.
 
+After each round, a quiet phase runs calls one at a time, with `ls`
+between. So the history has quiet stretches: `ls`, some calls, `ls`,
+with nothing beside them. The second `ls` must be the first with each
+call's effect applied: `up` keeps the tabs, `run` adds the next free
+label, `drop-host` changes nothing seen, `kill-session` leaves no tabs,
+`stop` stops, `rm` removes. Other VMs stay as they were. With no call
+between, the two `ls` agree. A stretch like `drop-host`, `up` checks
+that `up` heals the host on its own, with no `ls` to do it.
+
 Workers run closed loop: a worker waits for its call, then makes the
 next. Making a VM takes a minute. Calls sent at a fixed rate would pile
 up.
 
-The checks run in `make ci` on small hand-written histories. A saved
-history can be checked again with `KOVAN_HISTORY=path`.
+The checks live in `pkg/kovan/history`, so `make ci` mutation-tests
+them. Their tests are small hand-written histories. A saved history can
+be checked again with `KOVAN_HISTORY=path`.
 
 ## Consequences
 

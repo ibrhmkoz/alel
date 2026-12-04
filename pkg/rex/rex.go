@@ -287,8 +287,8 @@ func (s *Session) Info(ctx context.Context) (SessionInfo, error) {
 
 // SessionInfo is a session's label and its blocks.
 type SessionInfo struct {
-	Label  string
-	Blocks []BlockInfo
+	Label  string      `json:"label"`
+	Blocks []BlockInfo `json:"blocks"`
 }
 
 // String prints the label, then one indented line per block.
@@ -303,8 +303,8 @@ func (i SessionInfo) String() string {
 
 // BlockInfo is a block's label and what its program last reported.
 type BlockInfo struct {
-	Label  string
-	Status Status
+	Label  string `json:"label"`
+	Status Status `json:"status"`
 }
 
 // String prints the label and status, as in "claude [done]: fix item 4".
@@ -341,6 +341,10 @@ func (s Status) String() string {
 	}
 	return "[" + state + "]: " + s.Msg
 }
+
+// Label is the label the block was started with. Reading it needs no
+// call to Rex.
+func (b *Block) Label() string { return b.label }
 
 // Info returns the block's label and its program's last report, read now.
 func (b *Block) Info(ctx context.Context) (BlockInfo, error) {

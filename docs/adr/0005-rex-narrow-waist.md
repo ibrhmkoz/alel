@@ -41,6 +41,10 @@ rex reads and types. `Send` and `Press` never wait for a program.
 `Session.Run` and the waits inside `Send` are gone. The caller reads
 `Status` and decides when to type.
 
+`Start` still waits until the program first reports. Text sent before
+that is lost, and no caller wants that. Claude Code and agy report
+within a second, even with no task.
+
 `Block.Wait(ctx, after)` is a convenience for callers that want to
 block. It waits for a report other than `working`, newer than the
 status `after`. The zero `Status` means none seen yet:

@@ -117,6 +117,39 @@ func TestLoad(t *testing.T) {
 				return nil, kovan.Remove(ctx, name)
 			})}
 		}},
+		// A cut call is an up or run cut short, as when kovan is killed
+		// or the user presses Ctrl-C. Then ssh, rex and boxd die with it.
+		{Weight: 1, Draw: func(r *rand.Rand) load.Call {
+			name, after := name(r), time.Duration(1+r.IntN(20))*time.Second
+			call := load.Call{Command: "up", Args: []string{name}, Run: func(ctx context.Context) (any, error) {
+				_, err := kovan.Up(ctx, name, cfg)
+				return nil, err
+			}}
+			if r.IntN(2) == 0 {
+				call = load.Call{Command: "run", Args: []string{name, "claude"}, Run: func(ctx context.Context) (any, error) {
+					vm, err := kovan.Up(ctx, name, cfg)
+					if err != nil {
+						return nil, err
+					}
+					tab, err := vm.Start(ctx, "claude", fakeAgent...)
+					if err != nil {
+						return nil, err
+					}
+					return tab.Label(), nil
+				}}
+			}
+			run := call.Run
+			call.Run = func(ctx context.Context) (any, error) {
+				ctx, cancel := context.WithTimeout(ctx, after)
+				defer cancel()
+				out, err := run(ctx)
+				if err != nil && ctx.Err() != nil {
+					return out, fmt.Errorf("cut after %v: %w", after, err)
+				}
+				return out, err
+			}
+			return call
+		}},
 	}
 	// In a round, a fault comes at a random time. The wait is in Draw,
 	// so the history doesn't count it. The quiet phase doesn't wait.
@@ -152,10 +185,23 @@ func TestLoad(t *testing.T) {
 		}
 		return nil
 	}
-	faults := []load.Command{fault("stop", true, stop), fault("drop-host", true, dropHost), fault("kill-session", true, killSession)}
+	sleep := func(how string) func(ctx context.Context, name string) error {
+		return func(ctx context.Context, name string) error {
+			if out, err := exec.CommandContext(ctx, "boxd", "machine", how, name).CombinedOutput(); err != nil {
+				return fmt.Errorf("boxd machine %s: %w: %s", how, err, out)
+			}
+			return nil
+		}
+	}
+	faults := []load.Command{
+		fault("stop", true, stop), fault("drop-host", true, dropHost), fault("kill-session", true, killSession),
+		fault("pause", true, sleep("pause")), fault("hibernate", true, sleep("hibernate")),
+	}
 	// The quiet phase draws kovan's commands but ls, and faults that
 	// don't wait.
-	quiet := append(slices.Clone(commands[:2]), commands[3], fault("stop", false, stop), fault("drop-host", false, dropHost), fault("kill-session", false, killSession))
+	quiet := append(slices.Clone(commands[:2]), commands[3],
+		fault("stop", false, stop), fault("drop-host", false, dropHost), fault("kill-session", false, killSession),
+		fault("pause", false, sleep("pause")), fault("hibernate", false, sleep("hibernate")))
 
 	const rounds = 3
 	for round := range rounds {
@@ -164,7 +210,7 @@ func TestLoad(t *testing.T) {
 			return load.Workers{History: record, Count: 3, Calls: 4, Process: 0, Seed: seed + uint64(round), Commands: commands}.Run(ctx)
 		})
 		g.Go(func() error {
-			return load.Workers{History: record, Count: 1, Calls: 1, Process: 3, Seed: seed + uint64(round), Commands: faults}.Run(ctx)
+			return load.Workers{History: record, Count: 1, Calls: 2, Process: 3, Seed: seed + uint64(round), Commands: faults}.Run(ctx)
 		})
 		if err := g.Wait(); err != nil {
 			t.Fatal(err)
@@ -250,7 +296,7 @@ func checkFile(t *testing.T, path string, names []string) {
 	// Checks that pass on a load that tested nothing say nothing.
 	coverage := history.Covers(records)
 	t.Logf("tested: %s", coverage)
-	if coverage.Concurrent == 0 || coverage.FaultsBeside == 0 || coverage.QuietCalls == 0 {
+	if coverage.Concurrent == 0 || coverage.FaultsBeside == 0 || coverage.QuietCalls == 0 || coverage.Cut == 0 {
 		t.Error("the load left a check with nothing to check")
 	}
 	if !slices.ContainsFunc(records, func(r load.Record) bool { return r.Command == "final" }) {

@@ -134,7 +134,9 @@ func (v *VM) Host() string { return rexHost(v.machine.Name()) }
 // Endpoint is where the Rex host reaches the VM, such as
 // ssh://feat-a.boxd. Host is only a label in Rex's host list; Endpoint is
 // what Rex's connect box and rex -S take.
-func (v *VM) Endpoint() string { return "ssh://" + v.machine.Host() }
+func (v *VM) Endpoint() string { return endpoint(v.machine.Name()) }
+
+func endpoint(name string) string { return "ssh://" + boxd.Host(name) }
 
 // Info returns the VM's status and tabs. A VM that is not running has
 // no tabs.
@@ -228,8 +230,8 @@ func Remove(ctx context.Context, name string) error {
 	return nil
 }
 
-// VMInfo is a VM as List or Info saw it: its boxd status, its tabs, and
-// a Note when its tabs are unknown.
+// VMInfo is a VM as List or Info saw it: its status, its tabs, and a
+// Note when its tabs can't be read.
 type VMInfo struct {
 	Name, Status, Note string
 	Tabs               []rex.BlockInfo
@@ -253,9 +255,9 @@ type Fleet struct {
 	VMs []VMInfo
 }
 
-// List returns kovan's VMs and their tabs. An unreachable VM gets a
-// Note. A stopped VM is not asked, so it stays asleep. List also deletes
-// Rex hosts whose VM is gone.
+// List returns kovan's VMs and their tabs. It also fixes Rex hosts. It
+// adds a missing one and deletes one whose VM is gone. An unreachable VM
+// gets a Note. A stopped VM is not asked, so it stays asleep.
 func List(ctx context.Context) (Fleet, error) {
 	// Read hosts first. Up adds a host only after its VM exists. So a VM
 	// being made never looks gone.
@@ -272,24 +274,24 @@ func List(ctx context.Context) (Fleet, error) {
 	wg.Go(func() { removeOrphanHosts(ctx, hosts, machines) })
 	for i, m := range machines {
 		fleet.VMs[i] = VMInfo{Name: m.Name, Status: m.Status}
-		if m.Status != "running" {
-			continue
-		}
-		if !slices.Contains(hosts, rexHost(m.Name)) {
-			fleet.VMs[i].Note = "not ready"
-			continue
-		}
-		// Each VM is a few ssh round trips away; asking them one by one
+		host := rexHost(m.Name)
+		// Each VM is a few ssh round trips away. Asking them one by one
 		// made ls take seconds per VM.
 		wg.Go(func() {
-			host := rexHost(m.Name)
+			if !slices.Contains(hosts, host) {
+				// A failed add is tried again on the next ls.
+				_ = rex.EnsureHost(ctx, host, endpoint(m.Name))
+			}
+			if m.Status != "running" {
+				return
+			}
 			sessions, err := rex.Remote(host).Sessions(ctx, rex.SessionFilter{Label: m.Name})
 			if err != nil {
 				fleet.VMs[i].Note = fmt.Sprintf("unreachable: list sessions on %s: %v", host, err)
 				return
 			}
+			// No session means no agent ran yet. Up makes one.
 			if len(sessions) == 0 {
-				fleet.VMs[i].Note = "not ready"
 				return
 			}
 			session, err := sessions[0].Info(ctx)

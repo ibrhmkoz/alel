@@ -48,9 +48,9 @@ func TestVMInfoPrintsNameStatusNoteAndTabs(t *testing.T) {
 	assert.Prints(t, kovan.VMInfo{Name: "feat-a", Status: "stopped"}, `
 		feat-a  stopped
 	`)
-	assert.Prints(t, kovan.VMInfo{Name: "feat-a", Status: "running", Note: "not ready"}, `
+	assert.Prints(t, kovan.VMInfo{Name: "feat-a", Status: "running", Note: "unreachable: ssh timed out"}, `
 		feat-a  running
-		  not ready
+		  unreachable: ssh timed out
 	`)
 	assert.Prints(t, kovan.VMInfo{Name: "feat-a", Status: "running", Tabs: []rex.BlockInfo{
 		{Label: "shell"},
@@ -77,7 +77,7 @@ func TestFleetPrintsEachVM(t *testing.T) {
 			{
 				Name:   "feat-b",
 				Status: "running",
-				Note:   "not ready",
+				Note:   "unreachable: ssh timed out",
 			},
 			{
 				Name:   "feat-c",
@@ -90,7 +90,7 @@ func TestFleetPrintsEachVM(t *testing.T) {
 		  claude [working]: running make ci
 		  agy [done]: reviewed PR 18
 		feat-b  running
-		  not ready
+		  unreachable: ssh timed out
 		feat-c  stopped
 	`)
 }

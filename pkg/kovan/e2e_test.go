@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"os"
+	"os/exec"
 	"slices"
 	"strings"
 	"testing"
@@ -216,6 +217,35 @@ func TestOnARealVM(t *testing.T) {
 	if !strings.Contains(screen, "● PING-PANG") {
 		t.Errorf("no PING-PANG after the second turn:\n%s", screen)
 	}
+
+	// List puts back a Rex host that went missing, and shows the tabs.
+	if err := rex.RemoveHost(ctx, "kovan-e2e.kovan"); err != nil {
+		t.Fatal(err)
+	}
+	f, err = kovan.List(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(f.String(), info.String()) {
+		t.Errorf("List lacks\n%s\nin\n%s", info, f)
+	}
+
+	// Up starts a stopped VM. ssh alone would not wake it.
+	if out, err := exec.CommandContext(ctx, "boxd", "machine", "stop", "kovan-e2e").CombinedOutput(); err != nil {
+		t.Fatalf("boxd machine stop: %v: %s", err, out)
+	}
+	vm, err = kovan.Up(ctx, "kovan-e2e", cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	info, err = vm.Info(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	assert.Prints(t, info, `
+		kovan-e2e  running
+		  shell [-]
+	`)
 
 	// Up fast-forwards a clean main that fell behind origin, and leaves
 	// a dirty one where it is.

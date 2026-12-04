@@ -18,8 +18,13 @@ runs made two sessions.
 
 `make load` runs kovan's commands from 3 workers at once, on 2 real VMs.
 A 4th worker injects faults: stop the VM, delete its Rex host, kill its
-sessions. The agent is a fake that reports like Claude Code. So a run
-costs no model tokens.
+sessions, pause or hibernate it. Some `up` and `run` calls are cut short
+after 1 to 20 seconds, as when the user presses Ctrl-C. The agent is a
+fake that reports like Claude Code. So a run costs no model tokens.
+
+Checks see kovan only through `ls`, as the user does. If `ls` shows a
+VM running with its tabs, the user can reach the agents. That is the
+promise.
 
 Each call goes to an NDJSON history: command, args, start, end, output,
 error. Checks read only the history:
@@ -45,7 +50,9 @@ between. So the history has quiet stretches: `ls`, some calls, `ls`,
 with nothing beside them. The second `ls` must be the first with each
 call's effect applied: `up` keeps the tabs, `run` adds the next free
 label, `drop-host` changes nothing seen, `kill-session` leaves no tabs,
-`stop` stops, `rm` removes. Other VMs stay as they were. With no call
+`stop` stops, `rm` removes. `pause` and `hibernate` put a running VM on
+standby: `ls` shows no tabs, and the next `up` or `run` wakes it with
+its tabs. Other VMs stay as they were. With no call
 between, the two `ls` agree. A stretch like `drop-host`, `up` checks
 that `up` heals the host on its own, with no `ls` to do it.
 
@@ -62,8 +69,8 @@ calls take turns, or faults land when nothing runs. "Load Fiction"
 (Das et al., SoCC '26) shows the same for load generators: totals look
 right while the load that arrived was not the one planned. So the test
 also counts what the history tested: calls on one VM that overlapped,
-faults beside a call, and calls in quiet stretches. If any count is
-zero, the test fails.
+faults beside a call, calls in quiet stretches, and calls cut short.
+If any count is zero, the test fails.
 
 The latencies it prints come from a closed loop. They hide waits under
 load, so they are not a measure of how slow kovan gets.

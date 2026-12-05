@@ -377,13 +377,6 @@ func (b *Block) Wait(ctx context.Context, after Status) (Status, error) {
 	})
 }
 
-// Next waits for any report newer than after, working or not.
-func (b *Block) Next(ctx context.Context, after Status) (Status, error) {
-	return b.poll(ctx, func(status Status) bool {
-		return status.State != "" && status.UpdatedAt.After(after.UpdatedAt)
-	})
-}
-
 func (b *Block) poll(ctx context.Context, ok func(Status) bool) (Status, error) {
 	// Rex has no status stream yet. So poll asks once a second.
 	tick := time.NewTicker(time.Second)

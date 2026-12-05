@@ -70,7 +70,7 @@ func TestClaudeOnARealVM(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := found.Send(ctx, "Two lines follow; reply with only their words joined by a dash.\nPING\nPANG"); err != nil {
+	if err := found.Send(ctx, "Two lines follow; reply with only their words joined by a dash.\nPING\nPANG"); err != nil {
 		t.Fatal(err)
 	}
 	found, err = kovan.FindTab(ctx, "kovan-e2e", "claude")

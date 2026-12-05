@@ -121,6 +121,11 @@ func Ensure(ctx context.Context, name string, spec Spec) (*Machine, error) {
 	return m, m.ready(ctx)
 }
 
+// Open returns machine name without asking it. Its calls reach the
+// machine over ssh, which wakes one on standby. They fail if there is
+// no such machine, or it is stopped.
+func Open(name string) *Machine { return &Machine{name: name} }
+
 // statusOf returns machine name's status, or "" if it is not listed.
 func statusOf(ctx context.Context, name string) (string, error) {
 	machines, err := List(ctx, Filter{})
@@ -196,6 +201,14 @@ func (m *Machine) Write(ctx context.Context, file, content string) error {
 	line := command.ShellJoin("mkdir", "-p", path.Dir(file)) + " && cat > " + command.ShellJoin(file)
 	_, err := command.Exec(ctx, strings.NewReader(content), "ssh", "-o", "BatchMode=yes", m.Host(), line)
 	return err
+}
+
+// Read returns file, a path relative to the home directory. A file that
+// is not there reads as empty.
+func (m *Machine) Read(ctx context.Context, file string) (string, error) {
+	line := "test ! -f " + command.ShellJoin(file) + " || cat " + command.ShellJoin(file)
+	out, err := command.Exec(ctx, nil, "ssh", "-o", "BatchMode=yes", m.Host(), line)
+	return string(out), err
 }
 
 // Lock holds a lock on file, a path relative to the home directory,

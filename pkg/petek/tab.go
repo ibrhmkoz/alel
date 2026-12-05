@@ -5,6 +5,8 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"strings"
+	"time"
 
 	"github.com/ibrhmkoz/alel/pkg/boxd"
 	"github.com/ibrhmkoz/alel/pkg/rex"
@@ -22,7 +24,9 @@ var ErrStopped = errors.New("stopped")
 // be a new process. So a Tab keeps no status between calls, and each
 // call reads what it needs.
 type Tab struct {
-	block *rex.Block
+	block   *rex.Block
+	name    string // the VM
+	machine *boxd.Machine
 }
 
 // FindTab returns the tab labeled label on VM name.
@@ -50,10 +54,24 @@ func FindTabFunc(ctx context.Context, name string, choose func(tabs []rex.BlockI
 	// A race can leave two sessions. The tab is in one of them.
 	for _, s := range sessions {
 		if b, err := s.Block(ctx, label); err == nil {
-			return &Tab{block: b}, nil
+			return &Tab{block: b, name: name, machine: boxd.Open(name)}, nil
 		}
 	}
 	return nil, fmt.Errorf("%w: %s has no tab %q", ErrNoTab, name, label)
+}
+
+// vmError says why VM name has no tabs: it is gone or stopped. It is nil
+// if the VM is among machines and ssh can reach it.
+func vmError(machines []boxd.Info, name string) error {
+	i := slices.IndexFunc(machines, func(m boxd.Info) bool { return m.Name == name })
+	if i < 0 {
+		return fmt.Errorf("%w: VM %s is gone", ErrNoTab, name)
+	}
+	// ssh wakes a VM on standby, but not a stopped one.
+	if machines[i].Status == "stopped" {
+		return fmt.Errorf("%w: %s is %w", ErrNoTab, name, ErrStopped)
+	}
+	return nil
 }
 
 // look finds the sessions of VM name and their tabs.
@@ -65,13 +83,8 @@ func look(ctx context.Context, name string) ([]*rex.Session, []rex.BlockInfo, er
 	if err != nil {
 		return nil, nil, fmt.Errorf("list VMs: %w", err)
 	}
-	i := slices.IndexFunc(machines, func(m boxd.Info) bool { return m.Name == name })
-	if i < 0 {
-		return nil, nil, fmt.Errorf("%w: VM %s is gone", ErrNoTab, name)
-	}
-	// ssh wakes a VM on standby, but not a stopped one.
-	if machines[i].Status == "stopped" {
-		return nil, nil, fmt.Errorf("%w: %s is %w", ErrNoTab, name, ErrStopped)
+	if err := vmError(machines, name); err != nil {
+		return nil, nil, err
 	}
 	// Someone may have deleted the host. List would put it back, so this
 	// does too.
@@ -91,33 +104,119 @@ func look(ctx context.Context, name string) ([]*rex.Session, []rex.BlockInfo, er
 }
 
 // Send gives the program message, as if pasted and sent with Enter. It
-// waits for the program's turn to end first. Text sent mid-turn waits in
-// the terminal, and the next report would be the old turn's. Then Send
-// returns once the program reports after the message. So a Wait after it
-// sees the answer, not an older report.
-func (t *Tab) Send(ctx context.Context, message string) (rex.BlockInfo, error) {
-	before, err := t.block.Wait(ctx, rex.Status{})
+// never waits, not even for the program's turn to end. So the caller can
+// interrupt a busy agent, queue a message for after its turn, or call
+// Wait for the answer.
+//
+// Each Send and Wait may be a new process. So Send keeps the time of the
+// program's last report on the VM, in ~/.petek/sent/LABEL, and Wait
+// reads it. Rex stamps that time on the VM. So the VM's clock is the only
+// one involved, and the laptop's skew does not matter.
+func (t *Tab) Send(ctx context.Context, message string) error {
+	before, err := t.block.Status(ctx)
 	if err != nil {
-		return rex.BlockInfo{}, err
+		return err
 	}
-	if err := t.block.Send(ctx, message); err != nil {
-		return rex.BlockInfo{}, err
+	if err := t.machine.Write(ctx, sentFile(t.block.Label()), formatSent(before.UpdatedAt)); err != nil {
+		return fmt.Errorf("keep send time of %s: %w", t.block.Label(), err)
 	}
-	status, err := t.block.Next(ctx, before)
+	return t.block.Send(ctx, message)
+}
+
+// Wait waits for a report that is not working and is newer than the
+// report the last Send saw. With no Send, any report that is not working
+// ends it: done, idle, failed, or blocked on a question.
+//
+// Known limit: Rex's status has no turn id (ADR-0005). A message queued
+// while the program works can make Wait end at the end of the current
+// turn. The caller waits again if the answer is not to its message.
+//
+// Wait rides out drops of the network: see ride.
+func (t *Tab) Wait(ctx context.Context) (rex.BlockInfo, error) {
+	status, err := ride(ctx, func(ctx context.Context) (rex.Status, error) {
+		sent, err := t.machine.Read(ctx, sentFile(t.block.Label()))
+		if err != nil {
+			return rex.Status{}, err
+		}
+		return t.block.Wait(ctx, rex.Status{UpdatedAt: parseSent(sent)})
+	}, t.gone, retryPause)
 	if err != nil {
 		return rex.BlockInfo{}, err
 	}
 	return rex.BlockInfo{Label: t.block.Label(), Status: status}, nil
 }
 
-// Wait waits until the program is not working: done, idle, failed, or
-// blocked on a question.
-func (t *Tab) Wait(ctx context.Context) (rex.BlockInfo, error) {
-	status, err := t.block.Wait(ctx, rex.Status{})
-	if err != nil {
-		return rex.BlockInfo{}, err
+// retryPause is how long ride rests after a failed try.
+const retryPause = 2 * time.Second
+
+// ride calls try until it works or ctx ends. A failed try ends it only
+// if gone says the tab or its VM is gone. Any other failure is taken for
+// a drop of the network, as when a laptop sleeps, and try runs again.
+//
+// This is petek's job, not Rex's: rex stays a thin reader, and only petek
+// knows the VM and the tab to ask about. It does not read the error's
+// text. It asks if the VM and tab still exist, which no wording of ssh
+// or rex can change.
+func ride[T any](ctx context.Context, try func(context.Context) (T, error), gone func(context.Context) error, pause time.Duration) (T, error) {
+	for {
+		value, err := try(ctx)
+		if err == nil {
+			return value, nil
+		}
+		var zero T
+		if ctx.Err() != nil {
+			if errors.Is(err, ctx.Err()) {
+				return zero, err
+			}
+			return zero, fmt.Errorf("%w: last error: %v", ctx.Err(), err)
+		}
+		if goneErr := gone(ctx); goneErr != nil {
+			return zero, goneErr
+		}
+		select {
+		case <-ctx.Done():
+			return zero, fmt.Errorf("%w: last error: %v", ctx.Err(), err)
+		case <-time.After(pause):
+		}
 	}
-	return rex.BlockInfo{Label: t.block.Label(), Status: status}, nil
+}
+
+// gone returns ErrNoTab if the tab or its VM is really gone, and nil if
+// they are there or the answer can't be had now.
+func (t *Tab) gone(ctx context.Context) error {
+	machines, err := boxd.List(ctx, boxd.Filter{Labels: ownLabels()})
+	if err != nil {
+		return nil
+	}
+	if err := vmError(machines, t.name); err != nil {
+		return err
+	}
+	tabs, err := tabs(ctx, t.name)
+	if err != nil {
+		return nil
+	}
+	label := t.block.Label()
+	if !slices.ContainsFunc(tabs, func(tab rex.BlockInfo) bool { return tab.Label == label }) {
+		return fmt.Errorf("%w: %s has no tab %q", ErrNoTab, t.name, label)
+	}
+	return nil
+}
+
+// sentFile is where Send keeps the time for tab label, relative to the
+// home directory.
+func sentFile(label string) string { return ".petek/sent/" + label }
+
+// formatSent writes the time a report was stamped, to the nanosecond.
+func formatSent(at time.Time) string { return at.UTC().Format(time.RFC3339Nano) + "\n" }
+
+// parseSent reads what formatSent wrote. Nothing, or text it can't read,
+// is the zero time: no send.
+func parseSent(content string) time.Time {
+	at, err := time.Parse(time.RFC3339Nano, strings.TrimSpace(content))
+	if err != nil {
+		return time.Time{}
+	}
+	return at
 }
 
 // Screen returns what the tab shows, with its scrollback.

@@ -121,29 +121,67 @@ func TestOnARealVM(t *testing.T) {
 		t.Errorf("screen lacks the message:\n%s", screen)
 	}
 
-	// FindTab finds a tab again by the VM's name and the tab's label.
-	found, err := petek.FindTab(ctx, "petek-e2e", "echo")
+	// Ask: send, then wait, each from a fresh FindTab, as two kovan
+	// processes would. Send returns at once. The Wait after it sees the
+	// answer, not the report before.
+	sender, err := petek.FindTab(ctx, "petek-e2e", "echo")
 	if err != nil {
 		t.Fatal(err)
 	}
-	// Send returns once the program took the message. So the Wait after
-	// it sees the answer, not the report before.
-	sent, err := found.Send(ctx, "then open a PR")
+	if err := sender.Send(ctx, "then open a PR"); err != nil {
+		t.Fatal(err)
+	}
+	waiter, err := petek.FindTab(ctx, "petek-e2e", "echo")
 	if err != nil {
 		t.Fatal(err)
 	}
-	assert.EqualText(t, sent.Status.Msg, "then open a PR")
-	answer, err := found.Wait(ctx)
+	answer, err := waiter.Wait(ctx)
 	if err != nil {
 		t.Fatal(err)
 	}
 	assert.Prints(t, answer, "echo [done]: then open a PR")
-	screen, err = found.Screen(ctx)
+	screen, err = waiter.Screen(ctx)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if !strings.Contains(screen, "then open a PR") {
 		t.Errorf("screen lacks the message:\n%s", screen)
+	}
+
+	// Interrupt and queue: Send never waits. The second goes while echo
+	// works on the first, and waits in the terminal until echo reads it.
+	// Both get answered.
+	busy, err := petek.FindTab(ctx, "petek-e2e", "echo")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := busy.Send(ctx, "first"); err != nil {
+		t.Fatal(err)
+	}
+	if err := busy.Send(ctx, "second"); err != nil {
+		t.Fatal(err)
+	}
+	// Wait may end at the answer to first, which was the turn running.
+	// Then wait again, as ADR-0010 says.
+	for {
+		answer, err = busy.Wait(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if answer.Status.Msg == "second" {
+			break
+		}
+		assert.Prints(t, answer, "echo [done]: first")
+	}
+	assert.Prints(t, answer, "echo [done]: second")
+	screen, err = busy.Screen(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, message := range []string{"first", "second"} {
+		if !strings.Contains(screen, message) {
+			t.Errorf("screen lacks %q:\n%s", message, screen)
+		}
 	}
 	_, err = petek.FindTab(ctx, "petek-e2e", "nothing")
 	if !errors.Is(err, petek.ErrNoTab) {
@@ -165,7 +203,7 @@ func TestOnARealVM(t *testing.T) {
 	}
 	assert.Prints(t, info2, "echo-2 [done]: again")
 	assert.EqualText(t, again.Label(), "echo-2")
-	found, err = petek.FindTab(ctx, "petek-e2e", "echo-2")
+	found, err := petek.FindTab(ctx, "petek-e2e", "echo-2")
 	if err != nil {
 		t.Fatal(err)
 	}

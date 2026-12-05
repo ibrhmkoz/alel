@@ -179,11 +179,10 @@ func command(ctx context.Context, args []string, cfg petek.Config, stdin io.Read
 		if err != nil {
 			return err
 		}
-		info, err := tab.Send(ctx, message)
-		if err != nil {
+		// Send returns at once and prints nothing. kovan wait prints the answer.
+		if err := tab.Send(ctx, message); err != nil {
 			return err
 		}
-		_, _ = fmt.Fprintln(stdout, info)
 	case cmd == "wait" && (len(args) == 1 || len(args) == 2):
 		tab, err := kovan.FindTab(ctx, args[0], tabLabel(args))
 		if err != nil {

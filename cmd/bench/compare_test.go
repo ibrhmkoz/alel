@@ -72,6 +72,11 @@ func TestComparisonFailsOnlyWhenWorse(t *testing.T) {
 
 // A base that scores 0 gives no number to fall below.
 func TestComparisonWithBaseScoringZero(t *testing.T) {
+	assert.Prints(t, compare(metric{Bin: "base", M: 0}, metric{Bin: "new", M: 0.5}, 0.02), `
+		base M 0.0000  unknown 0
+		new  M 0.5000  unknown 0
+		delta +0.00%, noise ±2.00%: better beyond noise
+	`)
 	c := compare(metric{Bin: "base", M: 0}, metric{Bin: "new", M: 0}, 0.02)
 	if c.Worse() {
 		t.Errorf("0 against 0 is worse: %v", c)
@@ -184,5 +189,68 @@ func TestCLIRerunsWithMoreRepsWhenDeltaIsNearTheBand(t *testing.T) {
 	}
 	if code != 0 || strings.Count(string(args), "\n") != 4 {
 		t.Errorf("exit %d, %d runs, want 4: %s%s", code, strings.Count(string(args), "\n"), stdout.String(), stderr.String())
+	}
+}
+
+func TestCLIClampsANegativeNoiseToZero(t *testing.T) {
+	corpus, ref, rerun := t.TempDir(), t.TempDir(), t.TempDir()
+	writeFile(t, filepath.Join(corpus, "m", "go.mod"), "module example.com/m\n\ngo 1.21\n")
+	if err := refMatrix(false).Write(filepath.Join(ref, "m")); err != nil {
+		t.Fatal(err)
+	}
+	if err := refMatrix(true).Write(filepath.Join(rerun, "m")); err != nil {
+		t.Fatal(err)
+	}
+	writeFile(t, filepath.Join(corpus, "m", "good.json"), line(reported(1, "p.go", "killed")))
+	good := fakeMutant(t, "good")
+	var stdout, stderr strings.Builder
+	code := cli(t.Context(), []string{"-corpus", corpus, "-ref", ref, "-rerun", rerun, "-repos", "m", "-reps", "1", "-confirm-reps", "0", "-j", "1", "-seeds", "1", "-noise", "-1", "base=" + good, "new=" + good}, &stdout, &stderr)
+	// Exit 0 or 3: two runs of one build differ in T, and the band is none.
+	if !strings.Contains(stdout.String(), "noise ±0.00%") {
+		t.Errorf("noise -1 is not clamped to 0: exit %d: %s%s", code, stdout.String(), stderr.String())
+	}
+}
+
+// A build that looks as good as the base on the first run and worse on the
+// longer one fails: the longer run decides. A build that stops working
+// during it is an error, not a pass.
+func TestCLIRerunDecides(t *testing.T) {
+	corpus, ref, rerun := t.TempDir(), t.TempDir(), t.TempDir()
+	writeFile(t, filepath.Join(corpus, "m", "go.mod"), "module example.com/m\n\ngo 1.21\n")
+	if err := refMatrix(false).Write(filepath.Join(ref, "m")); err != nil {
+		t.Fatal(err)
+	}
+	if err := refMatrix(true).Write(filepath.Join(rerun, "m")); err != nil {
+		t.Fatal(err)
+	}
+	good := line(reported(1, "p.go", "killed")) + line(reported(3, "sub/s.go", "survived"))
+	hiding := line(reported(1, "p.go", "killed")) + line(reported(4, "sub/s.go", "killed"))
+	writeFile(t, filepath.Join(corpus, "m", "good.json"), good)
+	writeFile(t, filepath.Join(corpus, "m", "hiding.json"), hiding)
+	flags := []string{"-corpus", corpus, "-ref", ref, "-rerun", rerun, "-repos", "m", "-reps", "1", "-confirm-reps", "2", "-j", "1", "-seeds", "1", "-noise", "0.05"}
+
+	// Its first two runs (one untimed, one timed) look like good's.
+	dir := t.TempDir()
+	count := filepath.Join(dir, "count")
+	script := "#!/bin/sh\nn=$(cat " + count + " 2>/dev/null || echo 0)\necho $((n+1)) > " + count + "\n" +
+		"if [ $n -lt 2 ]; then cat " + corpus + "/m/good.json; elif [ -n \"$DIE\" ]; then exit 2; else cat " + corpus + "/m/hiding.json; fi\n"
+	if err := os.WriteFile(filepath.Join(dir, "late"), []byte(script), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	var stdout, stderr strings.Builder
+	code := cli(t.Context(), append(flags, "base="+fakeMutant(t, "good"), "new="+filepath.Join(dir, "late")), &stdout, &stderr)
+	if code != 3 || !strings.Contains(stdout.String(), "worse beyond noise") {
+		t.Errorf("worse only on the longer run: exit %d, want 3: %s%s", code, stdout.String(), stderr.String())
+	}
+
+	if err := os.Remove(count); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("DIE", "1")
+	stdout.Reset()
+	stderr.Reset()
+	code = cli(t.Context(), append(flags, "base="+fakeMutant(t, "good"), "new="+filepath.Join(dir, "late")), &stdout, &stderr)
+	if code != 1 {
+		t.Errorf("a build that fails during the rerun: exit %d, want 1: %s%s", code, stdout.String(), stderr.String())
 	}
 }

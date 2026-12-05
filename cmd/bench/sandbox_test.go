@@ -75,3 +75,89 @@ echo '{"file":"p.go","line":1,"verdict":"killed"}'
 		}
 	}
 }
+
+// The Go cache is warmed by building the corpus where it is, not wherever
+// bench runs. A toolexec wrapper logs which packages the warm-up compiles.
+func TestWarmUpBuildsEachRepository(t *testing.T) {
+	corpus := t.TempDir()
+	writeFile(t, filepath.Join(corpus, "m", "go.mod"), "module example.com/m\n\ngo 1.21\n")
+	writeFile(t, filepath.Join(corpus, "m", "m.go"), "package m\n")
+	log := filepath.Join(t.TempDir(), "compiled.log")
+	wrapper := filepath.Join(t.TempDir(), "wrap")
+	if err := os.WriteFile(wrapper, []byte("#!/bin/sh\necho \"$*\" >> "+log+"\nexec \"$@\"\n"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("GOFLAGS", "-toolexec="+wrapper)
+	_, done, err := findToolchain(t.Context(), corpus, []string{"m"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer done()
+	data, err := os.ReadFile(log)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(data), "-p example.com/m ") {
+		t.Errorf("the warm-up did not compile the repository:\n%s", data)
+	}
+}
+
+func TestRunsPassTheRestOfTheEnvironmentOn(t *testing.T) {
+	corpus, ref, rerun := t.TempDir(), t.TempDir(), t.TempDir()
+	writeFile(t, filepath.Join(corpus, "m", "go.mod"), "module example.com/m\n\ngo 1.21\n")
+	if err := refMatrix(false).Write(filepath.Join(ref, "m")); err != nil {
+		t.Fatal(err)
+	}
+	if err := refMatrix(true).Write(filepath.Join(rerun, "m")); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("BENCH_PROBE", "kept")
+	bins := t.TempDir()
+	log := filepath.Join(bins, "probe.log")
+	script := "#!/bin/sh\necho \"$BENCH_PROBE $GOTOOLCHAIN $(command -v go)\" >> " + log + "\necho '{\"file\":\"p.go\",\"line\":1,\"verdict\":\"killed\"}'\n"
+	if err := os.WriteFile(filepath.Join(bins, "fake"), []byte(script), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	var stdout, stderr strings.Builder
+	code := cli(t.Context(), []string{"-corpus", corpus, "-ref", ref, "-rerun", rerun, "-repos", "m", "-reps", "1", "-j", "1", "-seeds", "1", filepath.Join(bins, "fake")}, &stdout, &stderr)
+	data, err := os.ReadFile(log)
+	if err != nil {
+		t.Fatal(err)
+	}
+	first, _, _ := strings.Cut(string(data), "\n")
+	if code != 0 || !strings.HasPrefix(first, "kept local /") {
+		t.Errorf("exit %d, want the probe kept, GOTOOLCHAIN=local and a go on PATH: %q", code, first)
+	}
+}
+
+func TestSandboxFailures(t *testing.T) {
+	// No go on PATH: bench cannot find the toolchain.
+	corpus, ref := t.TempDir(), t.TempDir()
+	writeFile(t, filepath.Join(corpus, "m", "go.mod"), "module example.com/m\n\ngo 1.21\n")
+	if err := refMatrix(false).Write(filepath.Join(ref, "m")); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", t.TempDir())
+	var stdout, stderr strings.Builder
+	code := cli(t.Context(), []string{"-corpus", corpus, "-ref", ref, "-repos", "m", "-reps", "1", "/bin/true"}, &stdout, &stderr)
+	if code != 1 || !strings.Contains(stderr.String(), "go") {
+		t.Errorf("no go: exit %d: %s%s", code, stdout.String(), stderr.String())
+	}
+}
+
+func TestSandboxNeedsAWarmCacheAndATempDir(t *testing.T) {
+	if _, err := (toolchain{warm: filepath.Join(t.TempDir(), "gone")}).newSandbox(); err == nil {
+		t.Error("a missing warm cache gave a sandbox")
+	}
+	t.Setenv("TMPDIR", filepath.Join(t.TempDir(), "gone"))
+	if _, err := (toolchain{warm: t.TempDir()}).newSandbox(); err == nil {
+		t.Error("a missing TMPDIR gave a sandbox")
+	}
+	if _, _, err := findToolchain(t.Context(), t.TempDir(), nil); err == nil {
+		t.Error("a missing TMPDIR gave a warm cache")
+	}
+	b := bench{tools: toolchain{warm: filepath.Join(t.TempDir(), "gone")}}
+	if _, err := b.mutantOn(t.Context(), bin{"x", "/bin/true"}, t.TempDir(), "./..."); err == nil {
+		t.Error("a run without a sandbox went ahead")
+	}
+}

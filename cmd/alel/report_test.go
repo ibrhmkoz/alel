@@ -652,8 +652,8 @@ func TestReportGroupsSubtestsOfOneTable(t *testing.T) {
 			{ID: 3, Name: "TestBadUsageShowsHelp/no_args"},
 			{ID: 4, Name: "TestCommands/down"},
 			{ID: 5, Name: "TestPlain"},
-			{ID: 6, Name: "TestOther"},
-			{ID: 7, Name: "TestLast"},
+			{ID: 6, Name: "TestOther/a"},
+			{ID: 7, Name: "TestOther/b"},
 		},
 		Results: []killmatrix.Result{
 			{MutantID: 1, TestID: 1, Status: killmatrix.Survived},
@@ -667,7 +667,7 @@ func TestReportGroupsSubtestsOfOneTable(t *testing.T) {
 	}
 	read := func(string) ([]byte, error) { return []byte("package p\nx a > b\n"), nil }
 	assert.EqualText(t, report(m, "/src", read), `
-		survived  p.go:2  ROR  (7 tests pass with it: TestCommands (3 cases), TestBadUsageShowsHelp (1 case), TestPlain, +2 more)
+		survived  p.go:2  ROR  (7 tests pass with it: TestCommands (3 cases), TestBadUsageShowsHelp (1 case), TestPlain, +1 more)
 		  -x a > b
 		  +x a >= b
 

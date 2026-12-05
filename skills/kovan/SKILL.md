@@ -7,7 +7,7 @@ description: Hand coding tasks to agents (Claude Code or agy) on throwaway boxd 
 
 `kovan` makes a VM from the repo's boxd snapshot, starts an agent in a
 tab of the VM's Rex session, and lets you talk to it. The user can
-watch any agent live in the Rex app (Switch Host: `NAME.kovan`).
+watch any agent live in the Rex app (Switch Host: `NAME.petek`).
 
 Run it inside the repo. Every command takes the VM's `NAME`: lowercase
 letters, digits and dashes. Use the task's slug, e.g. `14-ignore-reporting`.

@@ -3,7 +3,7 @@
 // package lists machines by label, ensures one (makes it from a snapshot
 // or reuses it), runs scripts, writes files, locks and removes machines.
 //
-//	spec := boxd.Spec{Snapshot: "alel-base", TTL: "7d", Labels: map[string]string{"managed-by": "kovan"}}
+//	spec := boxd.Spec{Snapshot: "alel-base", TTL: "7d", Labels: map[string]string{"managed-by": "petek"}}
 //	m, err := boxd.Ensure(ctx, "feat-a", spec) // returns once ssh answers
 //	out, err := m.Exec(ctx, "/home/boxd/alel", "make ci")
 //	machines, err := boxd.List(ctx, boxd.Filter{Labels: spec.Labels})

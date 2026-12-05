@@ -59,8 +59,10 @@ jobs:
       - name: A/A
         if: github.event_name == 'workflow_dispatch'
         run: |
+          mkdir -p .bench
           for run in $(seq "${{ inputs.runs }}"); do
-            make bench BASE=HEAD BENCH_OUT=.bench/aa-$run.ndjson | tee .bench/aa-$run.out || true
+            # No rerun (-confirm-reps 0): the band is the spread of one run.
+            make bench BASE=HEAD BENCH_OUT=$PWD/.bench/aa-$run.ndjson BENCH_FLAGS='-confirm-reps 0' | tee .bench/aa-$run.out || true
             { echo "### A/A run $run"; echo '```'; cat .bench/aa-$run.out; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
           done
 

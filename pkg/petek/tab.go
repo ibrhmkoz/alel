@@ -27,7 +27,20 @@ type Tab struct {
 
 // FindTab returns the tab labeled label on VM name.
 func FindTab(ctx context.Context, name, label string) (*Tab, error) {
+	return FindTabFunc(ctx, name, func(tabs []rex.BlockInfo) (string, error) {
+		return label, nil
+	})
+}
+
+// FindTabFunc returns the tab that choose picks from the tabs of VM name,
+// in one lookup. choose returns the tab's label, or an error to give up.
+// A label no tab has is ErrNoTab.
+func FindTabFunc(ctx context.Context, name string, choose func(tabs []rex.BlockInfo) (label string, err error)) (*Tab, error) {
 	sessions, tabs, err := look(ctx, name)
+	if err != nil {
+		return nil, err
+	}
+	label, err := choose(slices.Clone(tabs))
 	if err != nil {
 		return nil, err
 	}
@@ -41,13 +54,6 @@ func FindTab(ctx context.Context, name, label string) (*Tab, error) {
 		}
 	}
 	return nil, fmt.Errorf("%w: %s has no tab %q", ErrNoTab, name, label)
-}
-
-// Tabs returns the tabs of VM name, as FindTab sees them. A VM that is
-// gone or stopped is ErrNoTab.
-func Tabs(ctx context.Context, name string) ([]rex.BlockInfo, error) {
-	_, tabs, err := look(ctx, name)
-	return tabs, err
 }
 
 // look finds the sessions of VM name and their tabs.

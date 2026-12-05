@@ -14,20 +14,14 @@ import (
 // the VM's only agent: its one tab that is not the shell. A stopped VM's
 // error says how to start it.
 func FindTab(ctx context.Context, name, label string) (*petek.Tab, error) {
-	if label == "" {
-		tabs, err := petek.Tabs(ctx, name)
-		if err != nil {
-			return nil, hint(name, err)
-		}
-		if label, err = onlyAgent(name, tabs); err != nil {
-			return nil, err
-		}
+	if label != "" {
+		tab, err := petek.FindTab(ctx, name, label)
+		return tab, hint(name, err)
 	}
-	tab, err := petek.FindTab(ctx, name, label)
-	if err != nil {
-		return nil, hint(name, err)
-	}
-	return tab, nil
+	tab, err := petek.FindTabFunc(ctx, name, func(tabs []rex.BlockInfo) (string, error) {
+		return onlyAgent(name, tabs)
+	})
+	return tab, hint(name, err)
 }
 
 func hint(name string, err error) error {

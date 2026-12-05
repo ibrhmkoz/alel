@@ -1,7 +1,6 @@
 ---
 title: Bench gate for PRs that change mutants
-status: in-progress
-assignee: bench-gate
+status: done
 labels: [ci, metric]
 ---
 

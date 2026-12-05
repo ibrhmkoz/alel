@@ -251,6 +251,38 @@ func TestLoad(t *testing.T) {
 				_, _ = record.Do(ctx, 4, ls)
 			}
 		}
+		// Random labels mostly miss. So each round also talks to a tab
+		// it just made, and the answer check has something to check.
+		vm := name(r)
+		out, err := record.Do(ctx, 4, load.Call{Command: "run", Args: []string{vm, "claude"}, Run: timed(func(ctx context.Context) (any, error) {
+			v, err := kovan.Up(ctx, vm, cfg)
+			if err != nil {
+				return nil, err
+			}
+			tab, err := v.Start(ctx, "claude", fakeAgent...)
+			if err != nil {
+				return nil, err
+			}
+			return tab.Label(), nil
+		})})
+		if err == nil {
+			label, text := out.(string), fmt.Sprintf("note %d: it's $HOME", r.IntN(1_000_000))
+			_, _ = record.Do(ctx, 4, load.Call{Command: "send", Args: []string{vm, label, text}, Run: timed(func(ctx context.Context) (any, error) {
+				tab, err := kovan.FindTab(ctx, vm, label)
+				if err != nil {
+					return nil, err
+				}
+				return tab.Send(ctx, text)
+			})})
+			_, _ = record.Do(ctx, 4, load.Call{Command: "wait", Args: []string{vm, label}, Run: timed(func(ctx context.Context) (any, error) {
+				tab, err := kovan.FindTab(ctx, vm, label)
+				if err != nil {
+					return nil, err
+				}
+				return tab.Wait(ctx)
+			})})
+			_, _ = record.Do(ctx, 4, ls)
+		}
 	}
 	// At rest: one more ls heals what it can, then read what is left.
 	out, err := record.Do(ctx, 4, ls)

@@ -4,3 +4,4 @@ dist/
 __pycache__/
 __marimo__/
 mise.local.toml
+.bench/

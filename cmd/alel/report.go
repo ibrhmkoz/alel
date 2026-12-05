@@ -68,7 +68,7 @@ func choose(o options, path string, ms []mutant.Mutant) []int {
 	for i, m := range ms {
 		inDiff := o.diff == nil || o.diff.Has(path, m.Pos.Line)
 		if m.Arid == "alel:ignore" && !o.arid && inDiff && o.ignored != nil {
-			o.ignored.add(origPath, m.Pos.Line, m.Ignore)
+			o.ignored.add(origPath, m.Pos.Line, m.IgnoreReason)
 		}
 		if m.Equivalent != "" || m.Arid != "" && !o.arid || o.diff != nil && !o.diff.Has(path, m.Pos.Line) {
 			continue

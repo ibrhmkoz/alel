@@ -464,53 +464,64 @@ func quietChains(records []load.Record) [][]load.Record {
 	return chains
 }
 
-// answer is a wait whose report answersFollowSends checks: its tab
-// heard only one send beside the last send before it, and nothing that
-// drops tabs.
+// answer is a wait whose report answersFollowSends checks.
 type answer struct {
 	index int // of the wait in the history
 	call  load.Record
-	send  load.Record // the send it answers
+	sends []load.Record // the sends made on its tab since the wait before it
 }
 
-// answers returns what answersFollowSends checks. Another send to the
-// tab beside the last one may take its answer. Something that drops tabs
-// may put a new program under the label. Either way the report is not
-// known.
+// answers returns what answersFollowSends checks: each wait that has
+// sends on its tab since the successful wait before it. The wait may see
+// the answer to any of them, as Rex's status has no turn id (ADR-0005).
+// It is not checked if the report is not known: a send that failed or
+// ran beside another or beside the wait, or something that drops tabs,
+// which may put a new program under the label.
 func answers(records []load.Record) []answer {
-	same := func(a, b load.Record) bool { return talks(b) && b.Args[0] == a.Args[0] && b.Args[1] == a.Args[1] }
-	alone := func(i int, end int64) bool {
-		send := records[i]
-		for j, o := range records {
-			if j != i && same(send, o) && o.Command == "send" && o.Overlaps(send.Start, end) ||
-				dropsTabs(o) && on(o, send.Args[0]) && o.Overlaps(send.Start, end) {
-				return false
-			}
-		}
-		return true
-	}
 	var found []answer
 	for i, r := range records {
 		if r.Command != "wait" || r.Error != "" {
 			continue
 		}
-		last := -1
-		for j, o := range records {
-			if same(r, o) && o.Command == "send" && o.Error == "" && o.Before(r) && (last < 0 || o.End > records[last].End) {
-				last = j
+		tab := func(o load.Record) bool { return talks(o) && o.Args[0] == r.Args[0] && o.Args[1] == r.Args[1] }
+		// The round starts when the last successful wait before this one
+		// ended.
+		var since int64
+		for _, o := range records {
+			if o.Command == "wait" && o.Error == "" && tab(o) && o.Before(r) && o.End > since {
+				since = o.End
 			}
 		}
-		if last >= 0 && alone(last, r.End) {
-			found = append(found, answer{index: i, call: r, send: records[last]})
+		var sends []load.Record
+		known := true
+		for _, o := range records {
+			if o.Command != "send" || !tab(o) || !o.Overlaps(since, r.End) {
+				continue
+			}
+			if o.Error != "" || !o.Before(r) || o.Start < since || slices.ContainsFunc(sends, func(p load.Record) bool { return p.Overlaps(o.Start, o.End) }) {
+				known = false
+			}
+			sends = append(sends, o)
 		}
+		if len(sends) == 0 || !known {
+			continue
+		}
+		first := slices.MinFunc(sends, func(a, b load.Record) int { return cmp.Compare(a.Start, b.Start) })
+		if slices.ContainsFunc(records, func(o load.Record) bool {
+			return dropsTabs(o) && on(o, r.Args[0]) && o.Overlaps(first.Start, r.End)
+		}) {
+			continue
+		}
+		found = append(found, answer{index: i, call: r, sends: sends})
 	}
 	return found
 }
 
 // answersFollowSends: in the load the program is a fake that reports done
-// with the last line it read. A wait after a send, with nothing else
-// sent beside it, sees that text, not an older answer. And wait never
-// returns while the program works.
+// with the last line it read. A wait after sends, with nothing else
+// sent beside them, sees the answer to one of the sends made since the
+// wait before it, not an older answer. And wait never returns while the
+// program works.
 func answersFollowSends(records []load.Record, _ []string) []string {
 	checked := map[int]answer{}
 	for _, a := range answers(records) {
@@ -524,8 +535,17 @@ func answersFollowSends(records []load.Record, _ []string) []string {
 		if report(r).State == "working" {
 			problems = append(problems, fmt.Sprintf("wait %s %s at %v returned while working", r.Args[0], r.Args[1], at(r.Start)))
 		}
-		if a, ok := checked[i]; ok && report(r).Msg != lastLine(a.send.Args[2]) {
-			problems = append(problems, fmt.Sprintf("wait %s %s at %v saw %q, want %q, the answer to send at %v", r.Args[0], r.Args[1], at(r.Start), report(r).Msg, lastLine(a.send.Args[2]), at(a.send.Start)))
+		a, ok := checked[i]
+		if !ok {
+			continue
+		}
+		var want, times []string
+		for _, send := range a.sends {
+			want = append(want, fmt.Sprintf("%q", lastLine(send.Args[2])))
+			times = append(times, at(send.Start).String())
+		}
+		if !slices.Contains(want, fmt.Sprintf("%q", report(r).Msg)) {
+			problems = append(problems, fmt.Sprintf("wait %s %s at %v saw %q, want %s, the answer to a send at %s", r.Args[0], r.Args[1], at(r.Start), report(r).Msg, strings.Join(want, " or "), strings.Join(times, ", ")))
 		}
 	}
 	return problems

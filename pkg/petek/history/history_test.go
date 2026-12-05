@@ -591,16 +591,55 @@ func TestWaitAfterSendShowsTheAnswer(t *testing.T) {
 {"process":0,"command":"send","args":["a","claude","note 8"],"start_ns":60,"end_ns":70}
 {"process":0,"command":"wait","args":["a","claude"],"start_ns":80,"end_ns":90,"output":{"label":"claude","status":{"state":"working","msg":"note 8"}}}
 `), `
-wait a claude at 40ns saw "start", want "note 7", the answer to send at 20ns
+wait a claude at 40ns saw "start", want "note 7", the answer to a send at 20ns
 wait a claude at 80ns returned while working
 `[1:])
-	// A wait answers the last send before it.
+	// A wait sees the answer to a send made since the last wait. An
+	// older answer is wrong.
+	assert.EqualText(t, check(t, `
+{"process":0,"command":"run","args":["a","claude"],"start_ns":0,"end_ns":10,"output":"claude"}
+{"process":0,"command":"send","args":["a","claude","note 7"],"start_ns":20,"end_ns":30}
+{"process":0,"command":"send","args":["a","claude","note 8"],"start_ns":40,"end_ns":50}
+{"process":0,"command":"wait","args":["a","claude"],"start_ns":60,"end_ns":70,"output":{"label":"claude","status":{"state":"done","msg":"start"}}}
+`), `wait a claude at 60ns saw "start", want "note 7" or "note 8", the answer to a send at 20ns, 40ns`)
+}
+
+// Rex's status has no turn id. So with send 7 then send 8, a wait may
+// end at the answer to either.
+func TestWaitAfterTwoSendsMaySeeEither(t *testing.T) {
 	assert.EqualText(t, check(t, `
 {"process":0,"command":"run","args":["a","claude"],"start_ns":0,"end_ns":10,"output":"claude"}
 {"process":0,"command":"send","args":["a","claude","note 7"],"start_ns":20,"end_ns":30}
 {"process":0,"command":"send","args":["a","claude","note 8"],"start_ns":40,"end_ns":50}
 {"process":0,"command":"wait","args":["a","claude"],"start_ns":60,"end_ns":70,"output":{"label":"claude","status":{"state":"done","msg":"note 7"}}}
-`), `wait a claude at 60ns saw "note 7", want "note 8", the answer to send at 40ns`)
+`), "")
+	assert.EqualText(t, check(t, `
+{"process":0,"command":"run","args":["a","claude"],"start_ns":0,"end_ns":10,"output":"claude"}
+{"process":0,"command":"send","args":["a","claude","note 7"],"start_ns":20,"end_ns":30}
+{"process":0,"command":"send","args":["a","claude","note 8"],"start_ns":40,"end_ns":50}
+{"process":0,"command":"wait","args":["a","claude"],"start_ns":60,"end_ns":70,"output":{"label":"claude","status":{"state":"done","msg":"note 8"}}}
+`), "")
+}
+
+// The sends of an earlier round are not candidates: a wait that saw their
+// answer once must not see it again.
+func TestWaitDoesNotSeeAnOlderRound(t *testing.T) {
+	assert.EqualText(t, check(t, `
+{"process":0,"command":"run","args":["a","claude"],"start_ns":0,"end_ns":10,"output":"claude"}
+{"process":0,"command":"send","args":["a","claude","note 7"],"start_ns":20,"end_ns":30}
+{"process":0,"command":"wait","args":["a","claude"],"start_ns":40,"end_ns":50,"output":{"label":"claude","status":{"state":"done","msg":"note 7"}}}
+{"process":0,"command":"send","args":["a","claude","note 8"],"start_ns":60,"end_ns":70}
+{"process":0,"command":"wait","args":["a","claude"],"start_ns":80,"end_ns":90,"output":{"label":"claude","status":{"state":"done","msg":"note 7"}}}
+`), `wait a claude at 80ns saw "note 7", want "note 8", the answer to a send at 60ns`)
+	// A failed wait does not end a round.
+	assert.EqualText(t, check(t, `
+{"process":0,"command":"run","args":["a","claude"],"start_ns":0,"end_ns":10,"output":"claude"}
+{"process":0,"command":"send","args":["a","claude","note 7"],"start_ns":20,"end_ns":30}
+{"process":4,"command":"drop-host","args":["a"],"start_ns":35,"end_ns":55}
+{"process":0,"command":"wait","args":["a","claude"],"start_ns":40,"end_ns":50,"error":"host a.petek could not be reached"}
+{"process":0,"command":"send","args":["a","claude","note 8"],"start_ns":60,"end_ns":70}
+{"process":0,"command":"wait","args":["a","claude"],"start_ns":80,"end_ns":90,"output":{"label":"claude","status":{"state":"done","msg":"note 7"}}}
+`), "")
 }
 
 // A wait that failed has no report to check.

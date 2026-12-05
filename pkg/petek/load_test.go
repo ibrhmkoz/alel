@@ -161,7 +161,7 @@ func TestLoad(t *testing.T) {
 				if err != nil {
 					return nil, err
 				}
-				return tab.Send(ctx, text)
+				return nil, tab.Send(ctx, text)
 			})}
 		}},
 		{Weight: 2, Draw: func(r *rand.Rand) load.Call {
@@ -272,7 +272,7 @@ func TestLoad(t *testing.T) {
 				if err != nil {
 					return nil, err
 				}
-				return tab.Send(ctx, text)
+				return nil, tab.Send(ctx, text)
 			})})
 			_, _ = record.Do(ctx, 4, load.Call{Command: "wait", Args: []string{vm, label}, Run: timed(func(ctx context.Context) (any, error) {
 				tab, err := petek.FindTab(ctx, vm, label)

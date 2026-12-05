@@ -63,7 +63,7 @@ Read the mutated line and its surrounding function. Place each mutant into one o
      ```
 
 3. **Unproductive / arid** — observable behavior changes, but testing it adds noise rather than safety.
-   - `alel` already skips logging, metrics, tracing, and slice/map capacity hints by default. Use `//alel:ignore <reason>` for remaining noise such as CLI flag wiring in `main()`.
+   - `alel` already skips logging, metrics, tracing, and slice/map capacity hints by default. The body of `func main` in package main is skipped too. Use `//alel:ignore <reason>` for remaining noise.
 
 ### 4. Re-run to verify
 

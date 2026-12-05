@@ -861,3 +861,75 @@ func f(n int) int {
 	}
 	assert.EqualText(t, fmt.Sprint(seen), `map[4:same result either way 5: 7:alone above 8:block 11:two lines]`)
 }
+
+func TestAridMain(t *testing.T) {
+	// A test cannot call func main of package main, so its mutants are
+	// arid. A method named main, helpers of package main and a func main
+	// of another package are not.
+	for _, tc := range []struct{ name, src, want string }{
+		{"package main", `package main
+
+type runner struct{}
+
+func (runner) main(n int) int { return n + 1 }
+
+func helper(n int) int { return n + 2 }
+
+func main() {
+	n := helper(3)
+	_ = n + 4
+}
+`, `
+			5 AOR: - ×4
+			7 AOR: - ×4
+			11 SDL: process wiring ×1
+			11 AOR: process wiring ×4
+		`},
+		{"package before main", `package app
+
+func main() {
+	n := 1
+	_ = n + 4
+}
+`, `
+			5 SDL: - ×1
+			5 AOR: - ×4
+		`},
+		{"package after main", `package zip
+
+func main() {
+	n := 1
+	_ = n + 4
+}
+`, `
+			5 SDL: - ×1
+			5 AOR: - ×4
+		`},
+	} {
+		fset := token.NewFileSet()
+		f, err := parser.ParseFile(fset, "p.go", tc.src, parser.ParseComments)
+		if err != nil {
+			t.Fatal(err)
+		}
+		info := &types.Info{Types: map[ast.Expr]types.TypeAndValue{}, Defs: map[*ast.Ident]types.Object{}, Uses: map[*ast.Ident]types.Object{}, Selections: map[*ast.SelectorExpr]*types.Selection{}}
+		if _, err := (&types.Config{Importer: stdImporter}).Check("p", fset, []*ast.File{f}, info); err != nil {
+			t.Fatal(err)
+		}
+		var b strings.Builder
+		var last string
+		count := 0
+		for _, m := range mutant.Find(fset, f, []byte(tc.src), info) {
+			line := fmt.Sprintf("%d %s: %s", m.Pos.Line, m.Operator, cmp.Or(m.Arid, "-"))
+			if line != last && count > 0 {
+				fmt.Fprintf(&b, "%s ×%d\n", last, count)
+				count = 0
+			}
+			last = line
+			count++
+		}
+		fmt.Fprintf(&b, "%s ×%d\n", last, count)
+		t.Run(tc.name, func(t *testing.T) {
+			assert.EqualText(t, b.String(), tc.want)
+		})
+	}
+}

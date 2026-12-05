@@ -139,6 +139,12 @@ func (f *finder) markArid(file *ast.File) {
 	var spans []aridSpan
 	ast.Inspect(file, func(n ast.Node) bool {
 		switch n := n.(type) {
+		case *ast.FuncDecl:
+			// A test cannot call main without ending the process. The
+			// logic worth testing sits in a function main calls.
+			if n.Name.Name == "main" && n.Recv == nil && n.Body != nil && file.Name.Name == "main" {
+				spans = append(spans, aridSpan{f.offset(n.Body.Pos()), f.offset(n.Body.End()), "process wiring"})
+			}
 		case ast.Stmt:
 			if why := f.aridStmt(n); why != "" {
 				spans = append(spans, aridSpan{f.offset(n.Pos()), f.offset(n.End()), why})

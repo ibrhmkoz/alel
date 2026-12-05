@@ -44,7 +44,7 @@ Prebuilt binaries for macOS, Linux, and Windows are on [Releases](https://github
 | `alel ./...` | Test every package, one mutant per line |
 | `alel -diff main ./...` | Only mutate lines changed since `main` (includes uncommitted edits and untracked `.go` files) |
 | `alel -all ./...` | Run every mutant on a line, not just one. A default pass can leave survivors `-all` finds on the same line; the summary reads `46 mutants (of 94 candidates; use -all for all)` |
-| `alel -arid ./...` | Include logging, metrics, capacity hints, and ignored lines |
+| `alel -arid ./...` | Include logging, metrics, capacity hints, `func main`, and ignored lines |
 | `alel -strict ./...` | Exit 1 if any mutant survives or is not covered (for CI) |
 | `alel -json ./...` | Print one JSON object per mutant, all verdicts included |
 | `alel -github ./...` | Also print a GitHub Actions warning on each survived, not covered, or timed-out mutant's line |
@@ -81,7 +81,7 @@ Defaults come from measurements on 10 libraries and 3 services (`make measuremen
 - **One build per package:** All mutants compile into one test binary, toggled at runtime via the `ALEL` env var. Build time across the test suite dropped from 47 min to 0.9 min.
 - **Targeted tests:** A baseline run tracks which tests reach a function and change a mutant's value. Only those tests run, fastest first, stopping at the first kill.
 - **One mutant per line:** Picks the mutant fewest tests affect (or an unreached one). Finds more bugs with less noise than running every mutant.
-- **Noise skipped:** Ignores equivalent mutants (`len(s) == 0` → `<= 0`, `i != 0` → `i > 0` on a `range` index, `u > 0` on unsigned `u`) and arid code (logging, metrics, tracing, capacity hints, `//alel:ignore`).
+- **Noise skipped:** Ignores equivalent mutants (`len(s) == 0` → `<= 0`, `i != 0` → `i > 0` on a `range` index, `u > 0` on unsigned `u`) and arid code (logging, metrics, tracing, capacity hints, the body of `func main`, `//alel:ignore`).
 - **Flake check:** A kill counts only if the test passes on original code and fails twice on the mutant.
 - **Build repair:** Adds `_ = x` when deleting a line leaves an unused variable. Cut build errors from 249 to 20.
 

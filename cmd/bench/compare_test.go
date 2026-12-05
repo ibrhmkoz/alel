@@ -1,6 +1,7 @@
 package main
 
 import (
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -124,5 +125,64 @@ func TestCLIComparesTwoBuilds(t *testing.T) {
 	code = cli(t.Context(), append(flags, "good="+good), &stdout, &stderr)
 	if code != 0 || strings.Contains(stdout.String(), "noise") {
 		t.Errorf("one build has nothing to compare: exit %d: %s%s", code, stdout.String(), stderr.String())
+	}
+}
+
+// Passing every neutral change that a lucky run lets through would ratchet
+// the noise in. When the change in M is within twice the band, bench runs
+// again with more reps, and the longer run decides.
+func TestCLIRerunsWithMoreRepsWhenDeltaIsNearTheBand(t *testing.T) {
+	corpus, ref, rerun := t.TempDir(), t.TempDir(), t.TempDir()
+	writeFile(t, filepath.Join(corpus, "m", "go.mod"), "module example.com/m\n\ngo 1.21\n")
+	if err := refMatrix(false).Write(filepath.Join(ref, "m")); err != nil {
+		t.Fatal(err)
+	}
+	if err := refMatrix(true).Write(filepath.Join(rerun, "m")); err != nil {
+		t.Fatal(err)
+	}
+	writeFile(t, filepath.Join(corpus, "m", "good.json"), line(reported(1, "p.go", "killed"))+line(reported(3, "sub/s.go", "survived")))
+	writeFile(t, filepath.Join(corpus, "m", "hiding.json"), line(reported(1, "p.go", "killed"))+line(reported(4, "sub/s.go", "killed")))
+	flags := []string{"-corpus", corpus, "-ref", ref, "-rerun", rerun, "-repos", "m", "-reps", "1", "-confirm-reps", "3", "-j", "1", "-seeds", "2", "-noise", "0.05"}
+
+	// A build against itself: delta 0 is inside 2x the band. One untimed
+	// and one timed run, then one untimed and three timed.
+	good := fakeMutant(t, "good")
+	var stdout, stderr strings.Builder
+	code := cli(t.Context(), append(flags, "base="+good, "new="+good), &stdout, &stderr)
+	args, err := os.ReadFile(good + ".args")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if code != 0 || strings.Count(string(args), "\n") != 2*2+2*4 {
+		t.Errorf("exit %d, %d runs, want 12: %s%s", code, strings.Count(string(args), "\n"), stdout.String(), stderr.String())
+	}
+	if !strings.Contains(stdout.String(), "within 2x the noise: running again with 3 reps") {
+		t.Errorf("no word of the rerun: %s", stdout.String())
+	}
+
+	// A change far outside the band is not run twice.
+	stdout.Reset()
+	stderr.Reset()
+	far := fakeMutant(t, "hiding")
+	code = cli(t.Context(), append(flags, "base="+good, "new="+far), &stdout, &stderr)
+	args, err = os.ReadFile(far + ".args")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if code != 3 || strings.Count(string(args), "\n") != 2 {
+		t.Errorf("exit %d, %d runs, want 2: %s%s", code, strings.Count(string(args), "\n"), stdout.String(), stderr.String())
+	}
+
+	// -confirm-reps 0 turns the rerun off.
+	stdout.Reset()
+	stderr.Reset()
+	again := fakeMutant(t, "good")
+	code = cli(t.Context(), append(flags, "-confirm-reps", "0", "base="+again, "new="+again), &stdout, &stderr)
+	args, err = os.ReadFile(again + ".args")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if code != 0 || strings.Count(string(args), "\n") != 4 {
+		t.Errorf("exit %d, %d runs, want 4: %s%s", code, strings.Count(string(args), "\n"), stdout.String(), stderr.String())
 	}
 }

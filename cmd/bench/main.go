@@ -66,6 +66,7 @@ func cli(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 	corpus := fs.String("corpus", cmp.Or(os.Getenv("CORPUS_CACHE"), filepath.Join(home, ".cache", "alel-corpus")), "directory holding the corpus clones")
 	ref := fs.String("ref", "docs/data", "exhaustive kill matrices, one directory per repository")
 	rerun := fs.String("rerun", "docs/data-rerun", "a second exhaustive run; only mutants both agree on count toward F")
+	confirmReps := fs.Int("confirm-reps", 5, "with two builds, when the change in M is within twice the noise: run again with this many reps, and let that run decide; 0 never reruns")
 	reps := fs.Int("reps", 3, "timed runs per build and repository")
 	jobs := fs.Int("j", 8, "the -j each build runs with")
 	seeds := fs.Int("seeds", 10, "simulations per repository for D")
@@ -89,7 +90,7 @@ func cli(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 		_, _ = fmt.Fprintln(stderr, "bench:", err)
 		return 2
 	}
-	b := bench{corpus: *corpus, ref: *ref, rerun: *rerun, reps: *reps, jobs: *jobs, seeds: *seeds, noise: *noise, repos: strings.Split(*only, ","), stdout: stdout, stderr: stderr}
+	b := bench{corpus: *corpus, ref: *ref, rerun: *rerun, reps: *reps, jobs: *jobs, seeds: *seeds, noise: *noise, confirmReps: *confirmReps, repos: strings.Split(*only, ","), stdout: stdout, stderr: stderr}
 	if *trees != "" {
 		if b.faults, err = readFaults(*trees, *faultDetail); err != nil {
 			_, _ = fmt.Fprintln(stderr, "bench:", err)
@@ -136,6 +137,7 @@ type bench struct {
 	corpus, ref, rerun string
 	reps, jobs, seeds  int
 	noise              float64
+	confirmReps        int
 	repos              []string
 	faults             []fault
 	rows               *json.Encoder
@@ -169,6 +171,30 @@ func (b bench) run(ctx context.Context, bins []bin) error {
 		}
 		refs[repo] = newReference(module, m, again)
 	}
+	metrics, err := b.measure(ctx, bins, refs)
+	if err != nil {
+		return err
+	}
+	if len(metrics) != 2 {
+		return nil
+	}
+	c := compare(metrics[0], metrics[1], b.noise)
+	if c.near() && b.confirmReps > b.reps {
+		_, _ = fmt.Fprintf(b.stdout, "\n%v\n\ndelta within 2x the noise: running again with %d reps\n\n", c, b.confirmReps)
+		b.reps = b.confirmReps
+		if metrics, err = b.measure(ctx, bins, refs); err != nil {
+			return err
+		}
+		c = compare(metrics[0], metrics[1], b.noise)
+	}
+	_, _ = fmt.Fprintf(b.stdout, "\n%v\n", c)
+	if c.Worse() {
+		return errWorse
+	}
+	return nil
+}
+
+func (b bench) measure(ctx context.Context, bins []bin, refs map[string]*reference) ([]metric, error) {
 	var metrics []metric
 	walls := map[[2]string][]float64{}
 	worst := map[[2]string]score{}
@@ -185,7 +211,7 @@ func (b bench) run(ctx context.Context, bins []bin) error {
 				start := time.Now()
 				vs, err := b.mutant(ctx, bn, filepath.Join(b.corpus, repo))
 				if err != nil {
-					return fmt.Errorf("%s on %s: %w", bn.name, repo, err)
+					return nil, fmt.Errorf("%s on %s: %w", bn.name, repo, err)
 				}
 				wall := time.Since(start).Seconds()
 				if rep < 1 {
@@ -220,7 +246,7 @@ func (b bench) run(ctx context.Context, bins []bin) error {
 		if len(b.faults) > 0 {
 			r, err := b.faultR(ctx, bn)
 			if err != nil {
-				return err
+				return nil, err
 			}
 			m.R = r
 		}
@@ -228,14 +254,7 @@ func (b bench) run(ctx context.Context, bins []bin) error {
 		metrics = append(metrics, m)
 		_, _ = fmt.Fprintf(b.stdout, "%-6s M = %.4f  (D %.4f, R %.4f, F %.4f, T %.2fs)\n", bn.name, m.M, m.D, m.R, m.F, m.T)
 	}
-	if len(metrics) == 2 {
-		c := compare(metrics[0], metrics[1], b.noise)
-		_, _ = fmt.Fprintf(b.stdout, "\n%v\n", c)
-		if c.Worse() {
-			return errWorse
-		}
-	}
-	return nil
+	return metrics, nil
 }
 
 // errWorse is the one error that is a result, not a failure: the second

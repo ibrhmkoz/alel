@@ -181,23 +181,39 @@ func ride[T any](ctx context.Context, try func(context.Context) (T, error), gone
 	}
 }
 
-// gone returns ErrNoTab if the tab or its VM is really gone, and nil if
-// they are there or the answer can't be had now.
+// gone is checkTab on the real boxd and Rex.
 func (t *Tab) gone(ctx context.Context) error {
-	machines, err := boxd.List(ctx, boxd.Filter{Labels: ownLabels()})
+	return checkTab(ctx, t.name, t.block.Label(), func(ctx context.Context) ([]boxd.Info, error) {
+		return boxd.List(ctx, boxd.Filter{Labels: ownLabels()})
+	}, func(ctx context.Context) error {
+		return rex.EnsureHost(ctx, rexHost(t.name), endpoint(t.name))
+	}, t.block.Exists)
+}
+
+// checkTab returns ErrNoTab if the tab, or its VM, is really gone. It
+// returns nil if they are there, or if the answer can't be had now.
+//
+// It also puts the Rex host back. Someone may have deleted it, as look
+// does. Then every call fails and nothing else would heal it. The tab is
+// found by its block, not its label: a tab closed and made again with the
+// same label is another tab, and this one is gone.
+func checkTab(ctx context.Context, name, label string, list func(context.Context) ([]boxd.Info, error), heal func(context.Context) error, exists func(context.Context) (bool, error)) error {
+	machines, err := list(ctx)
 	if err != nil {
 		return nil
 	}
-	if err := vmError(machines, t.name); err != nil {
+	if err := vmError(machines, name); err != nil {
 		return err
 	}
-	tabs, err := tabs(ctx, t.name)
+	if err := heal(ctx); err != nil {
+		return nil
+	}
+	ok, err := exists(ctx)
 	if err != nil {
 		return nil
 	}
-	label := t.block.Label()
-	if !slices.ContainsFunc(tabs, func(tab rex.BlockInfo) bool { return tab.Label == label }) {
-		return fmt.Errorf("%w: %s has no tab %q", ErrNoTab, t.name, label)
+	if !ok {
+		return fmt.Errorf("%w: %s has no tab %q", ErrNoTab, name, label)
 	}
 	return nil
 }

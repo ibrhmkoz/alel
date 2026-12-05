@@ -7,7 +7,7 @@ import (
 	"testing"
 
 	"github.com/ibrhmkoz/alel/pkg/assert"
-	"github.com/ibrhmkoz/alel/pkg/kovan"
+	"github.com/ibrhmkoz/alel/pkg/petek"
 )
 
 // These cases all stop before kovan runs boxd, rex or ssh; the commands
@@ -21,7 +21,7 @@ func kovanCmd(t *testing.T, args ...string) (code int, stdout, stderr string) {
 func kovanCmdIn(t *testing.T, stdin string, args ...string) (code int, stdout, stderr string) {
 	t.Helper()
 	var out, errOut strings.Builder
-	cfg := kovan.Config{Snapshot: "alel-base", TTL: "7d", Dir: "/home/boxd/alel"}
+	cfg := petek.Config{Snapshot: "alel-base", TTL: "7d", Dir: "/home/boxd/alel"}
 	code = run(t.Context(), args, cfg, strings.NewReader(stdin), &out, &errOut)
 	return code, out.String(), errOut.String()
 }

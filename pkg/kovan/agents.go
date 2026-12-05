@@ -1,3 +1,7 @@
+// Package kovan runs coding agents on throwaway boxd VMs. It sits on
+// package petek, which makes the VMs and runs programs in their tabs,
+// and keeps only what is about agents: the command lines of Claude and
+// agy, and finding a VM's only agent when no tab is named.
 package kovan
 
 // Claude is the command line that starts Claude Code on task. The VM is

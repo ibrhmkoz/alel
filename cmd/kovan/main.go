@@ -1,5 +1,6 @@
 // Command kovan runs coding agents on throwaway boxd VMs, each in a tab
-// of the VM's Rex session, where a laptop or phone can watch it:
+// of the VM's Rex session, where a laptop or phone can watch it. The VMs
+// and tabs are package petek's; kovan adds the agents:
 //
 //	kovan up NAME                  VM NAME from the repo's snapshot, ready for agents
 //	kovan run NAME AGENT [TASK]    AGENT (claude or agy) on it, TASK its first message, - reads stdin
@@ -28,6 +29,7 @@ import (
 	"strings"
 
 	"github.com/ibrhmkoz/alel/pkg/kovan"
+	"github.com/ibrhmkoz/alel/pkg/petek"
 )
 
 func main() {
@@ -43,8 +45,8 @@ func main() {
 // path on the VM.
 var agentRules = []string{".agents/AGENTS.md", ".claude/CLAUDE.md", ".gemini/GEMINI.md", ".codex/AGENTS.md"}
 
-func defaults(top, home string, readFile func(string) ([]byte, error)) kovan.Config {
-	cfg := kovan.Config{TTL: kovan.DefaultTTL}
+func defaults(top, home string, readFile func(string) ([]byte, error)) petek.Config {
+	cfg := petek.Config{TTL: petek.DefaultTTL}
 	if top != "" {
 		repo := filepath.Base(top)
 		cfg.Snapshot, cfg.Dir = repo+"-base", "/home/boxd/"+repo
@@ -54,7 +56,7 @@ func defaults(top, home string, readFile func(string) ([]byte, error)) kovan.Con
 	}
 	for _, path := range agentRules {
 		if b, err := readFile(filepath.Join(home, path)); err == nil {
-			cfg.Files = append(cfg.Files, kovan.File{Path: path, Content: string(b)})
+			cfg.Files = append(cfg.Files, petek.File{Path: path, Content: string(b)})
 		}
 	}
 	return cfg
@@ -75,7 +77,7 @@ TAB defaults to the VM's only agent.
 flags:
 `
 
-func run(ctx context.Context, args []string, cfg kovan.Config, stdin io.Reader, stdout, stderr io.Writer) int {
+func run(ctx context.Context, args []string, cfg petek.Config, stdin io.Reader, stdout, stderr io.Writer) int {
 	fs := flag.NewFlagSet("kovan", flag.ContinueOnError)
 	fs.SetOutput(stderr)
 	fs.Usage = func() {
@@ -89,6 +91,9 @@ func run(ctx context.Context, args []string, cfg kovan.Config, stdin io.Reader, 
 		return 2
 	}
 	err := command(ctx, fs.Args(), cfg, stdin, stdout)
+	if errors.Is(err, petek.ErrNoRepo) {
+		err = fmt.Errorf("%w: run kovan in a repo, or pass -snapshot and -dir", err)
+	}
 	if errors.Is(err, errUsage) {
 		fs.Usage()
 		return 2
@@ -107,14 +112,14 @@ var agents = map[string]func(task string) []string{
 	"agy":    kovan.Agy,
 }
 
-func command(ctx context.Context, args []string, cfg kovan.Config, stdin io.Reader, stdout io.Writer) error {
+func command(ctx context.Context, args []string, cfg petek.Config, stdin io.Reader, stdout io.Writer) error {
 	if len(args) == 0 {
 		return errUsage
 	}
 	cmd, args := args[0], args[1:]
 	switch {
 	case cmd == "up" && len(args) == 1:
-		vm, err := kovan.Up(ctx, args[0], cfg)
+		vm, err := petek.Up(ctx, args[0], cfg)
 		if err != nil {
 			return err
 		}
@@ -135,7 +140,7 @@ func command(ctx context.Context, args []string, cfg kovan.Config, stdin io.Read
 				return err
 			}
 		}
-		vm, err := kovan.Up(ctx, args[0], cfg)
+		vm, err := petek.Up(ctx, args[0], cfg)
 		if err != nil {
 			return err
 		}
@@ -152,13 +157,13 @@ func command(ctx context.Context, args []string, cfg kovan.Config, stdin io.Read
 		// needs Endpoint.
 		_, _ = fmt.Fprintf(stdout, "%swatch it in the Rex app:\n  Switch Host: %s\n  or connect to: %s\n", info, vm.Host(), vm.Endpoint())
 	case cmd == "ls" && len(args) == 0:
-		fleet, err := kovan.List(ctx)
+		fleet, err := petek.List(ctx)
 		if err != nil {
 			return err
 		}
 		_, _ = fmt.Fprint(stdout, fleet)
 	case cmd == "rm" && len(args) == 1:
-		if err := kovan.Remove(ctx, args[0]); err != nil {
+		if err := petek.Remove(ctx, args[0]); err != nil {
 			return err
 		}
 		_, _ = fmt.Fprintf(stdout, "%s gone\n", args[0])

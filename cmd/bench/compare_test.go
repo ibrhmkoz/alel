@@ -12,25 +12,43 @@ func TestComparison(t *testing.T) {
 	base := metric{Bin: "base", M: 1.3740}
 
 	assert.Prints(t, compare(base, metric{Bin: "new", M: 1.3740}, 0.015), `
-		base M 1.3740
-		new  M 1.3740
+		base M 1.3740  unknown 0
+		new  M 1.3740  unknown 0
 		delta +0.00%, noise ±1.50%: within noise
 	`)
 	assert.Prints(t, compare(base, metric{Bin: "new", M: 1.3600}, 0.015), `
-		base M 1.3740
-		new  M 1.3600
+		base M 1.3740  unknown 0
+		new  M 1.3600  unknown 0
 		delta -1.02%, noise ±1.50%: within noise
 	`)
 	assert.Prints(t, compare(base, metric{Bin: "new", M: 1.3400}, 0.015), `
-		base M 1.3740
-		new  M 1.3400
+		base M 1.3740  unknown 0
+		new  M 1.3400  unknown 0
 		delta -2.47%, noise ±1.50%: worse beyond noise
 	`)
 	assert.Prints(t, compare(base, metric{Bin: "new", M: 1.4200}, 0.015), `
-		base M 1.3740
-		new  M 1.4200
+		base M 1.3740  unknown 0
+		new  M 1.4200  unknown 0
 		delta +3.35%, noise ±1.50%: better beyond noise
 	`)
+}
+
+// A build that renames its mutants' text or operator makes the reference
+// miss them: they leave D and F, so M can rise. More unknown mutants than
+// the base fails whatever M says.
+func TestComparisonFailsOnMoreUnknownMutants(t *testing.T) {
+	base := metric{Bin: "base", M: 1.3740, Unknown: 2}
+	assert.Prints(t, compare(base, metric{Bin: "new", M: 1.4000, Unknown: 3}, 0.015), `
+		base M 1.3740  unknown 2
+		new  M 1.4000  unknown 3
+		delta +1.89%, noise ±1.50%: more unknown mutants than base
+	`)
+	if !compare(base, metric{Bin: "new", M: 1.4000, Unknown: 3}, 0.015).Worse() {
+		t.Error("one more unknown mutant must fail")
+	}
+	if compare(base, metric{Bin: "new", M: 1.3740, Unknown: 1}, 0.015).Worse() {
+		t.Error("fewer unknown mutants must not fail")
+	}
 }
 
 func TestComparisonFailsOnlyWhenWorse(t *testing.T) {
@@ -70,6 +88,7 @@ func TestCLIComparesTwoBuilds(t *testing.T) {
 	}
 	writeFile(t, filepath.Join(corpus, "m", "good.json"), line(reported(1, "p.go", "killed"))+line(reported(3, "sub/s.go", "survived")))
 	writeFile(t, filepath.Join(corpus, "m", "hiding.json"), line(reported(1, "p.go", "killed"))+line(reported(4, "sub/s.go", "killed")))
+	writeFile(t, filepath.Join(corpus, "m", "renamed.json"), line(reported(1, "p.go", "killed"))+line(reported(3, "sub/s.go", "survived"))+line(reported(9, "zz.go", "killed")))
 	flags := []string{"-corpus", corpus, "-ref", ref, "-rerun", rerun, "-repos", "m", "-reps", "1", "-j", "1", "-seeds", "2", "-noise", "0.05"}
 	good, hiding := fakeMutant(t, "good"), fakeMutant(t, "hiding")
 
@@ -91,6 +110,13 @@ func TestCLIComparesTwoBuilds(t *testing.T) {
 	code = cli(t.Context(), append(flags, "base="+hiding, "new="+good), &stdout, &stderr)
 	if code != 0 || !strings.Contains(stdout.String(), "better beyond noise") {
 		t.Errorf("a build that finds the gap: exit %d: %s%s", code, stdout.String(), stderr.String())
+	}
+
+	stdout.Reset()
+	stderr.Reset()
+	code = cli(t.Context(), append(flags, "base="+good, "new="+fakeMutant(t, "renamed")), &stdout, &stderr)
+	if code != 3 || !strings.Contains(stdout.String(), "more unknown mutants than base") {
+		t.Errorf("a build whose mutants the reference lacks: exit %d, want 3: %s%s", code, stdout.String(), stderr.String())
 	}
 
 	stdout.Reset()

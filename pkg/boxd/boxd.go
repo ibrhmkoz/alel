@@ -196,11 +196,18 @@ func (m *Machine) Exec(ctx context.Context, dir, script string) (string, error) 
 }
 
 // Write puts content in file, a path relative to the home directory. It
-// makes the file's directory first.
+// makes the file's directory first. A reader never sees a partial file.
 func (m *Machine) Write(ctx context.Context, file, content string) error {
-	line := command.ShellJoin("mkdir", "-p", path.Dir(file)) + " && cat > " + command.ShellJoin(file)
-	_, err := command.Exec(ctx, strings.NewReader(content), "ssh", "-o", "BatchMode=yes", m.Host(), line)
+	_, err := command.Exec(ctx, strings.NewReader(content), "ssh", "-o", "BatchMode=yes", m.Host(), writeLine(file))
 	return err
+}
+
+// writeLine is the shell line that reads stdin into file. It fills a
+// temp file named with the shell's pid and moves it into place. A
+// reader sees the old content or the new, never an empty file.
+func writeLine(file string) string {
+	temp := command.ShellJoin(file+".tmp") + `"$$"`
+	return command.ShellJoin("mkdir", "-p", path.Dir(file)) + " && cat > " + temp + " && mv " + temp + " " + command.ShellJoin(file)
 }
 
 // Read returns file, a path relative to the home directory. A file that

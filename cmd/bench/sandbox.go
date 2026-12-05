@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -12,8 +13,9 @@ import (
 // HOME, XDG_CACHE_HOME, TMPDIR and GOCACHE, so that nothing a run keeps on
 // disk reaches the next. The Go cache starts as a copy of one warmed by
 // bench itself, so a run pays no more to compile the standard library
-// than the one before it. The module cache and the toolchain are shared:
-// they are inputs, and bench does not run the build with them writable.
+// than the one before it. The repository is copied in too. The module
+// cache and the toolchain are shared and not protected: Go makes the
+// modules it extracts read-only, but cache/download stays writable.
 type sandbox struct {
 	root string
 	env  []string
@@ -81,6 +83,19 @@ func (tc toolchain) newSandbox() (sandbox, error) {
 		return sandbox{}, err
 	}
 	return sandbox{root, tc.env(home, gocache)}, nil
+}
+
+// copyRepo copies the repository at src into the sandbox and returns the
+// copy's directory. cp -a keeps symbolic links and modes.
+func (s sandbox) copyRepo(ctx context.Context, src string) (string, error) {
+	dst := filepath.Join(s.root, "repo")
+	if err := os.Mkdir(dst, 0o700); err != nil {
+		return "", err //alel:ignore fails only where the temp dir just made is unwritable
+	}
+	if out, err := exec.CommandContext(ctx, "cp", "-a", src+"/.", dst).CombinedOutput(); err != nil {
+		return "", fmt.Errorf("copying %s: %w: %s", src, err, strings.TrimSpace(string(out)))
+	}
+	return dst, nil
 }
 
 func (s sandbox) remove() {

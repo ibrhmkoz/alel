@@ -875,6 +875,8 @@ func (runner) main(n int) int { return n + 1 }
 
 func helper(n int) int { return n + 2 }
 
+func zoo(n int) int { return n + 5 }
+
 func main() {
 	n := helper(3)
 	_ = n + 4
@@ -882,8 +884,9 @@ func main() {
 `, `
 			5 AOR: - ×4
 			7 AOR: - ×4
-			11 SDL: process wiring ×1
-			11 AOR: process wiring ×4
+			9 AOR: - ×4
+			13 SDL: process wiring ×1
+			13 AOR: process wiring ×4
 		`},
 		{"package before main", `package app
 

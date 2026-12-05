@@ -286,16 +286,46 @@ func TestCLICountsTheMostUnknownMutantsOfAnyRep(t *testing.T) {
 	writeFile(t, filepath.Join(corpus, "m", "extra.json"), line(reported(1, "p.go", "killed"))+line(reported(9, "zz.go", "killed")))
 	dir := t.TempDir()
 	count := filepath.Join(dir, "count")
-	// Call 1 is the untimed rep, call 2 rep 1, call 3 rep 2: only rep 1 has an unknown mutant.
+	// Call 1 is the untimed rep, call 2 rep 1, call 3 rep 2: only rep 2 has an
+	// unknown mutant, and it scores no worse than rep 1, so it is not "the worst rep".
 	script := "#!/bin/sh\nn=$(cat " + count + " 2>/dev/null || echo 0)\necho $((n+1)) > " + count + "\n" +
-		"if [ $n -eq 1 ]; then cat " + corpus + "/m/extra.json; else cat " + corpus + "/m/good.json; fi\n"
+		"if [ $n -eq 2 ]; then cat " + corpus + "/m/extra.json; else cat " + corpus + "/m/good.json; fi\n"
 	if err := os.WriteFile(filepath.Join(dir, "flicker"), []byte(script), 0o700); err != nil {
 		t.Fatal(err)
 	}
 	var stdout, stderr strings.Builder
-	code := cli(t.Context(), []string{"-corpus", corpus, "-ref", ref, "-rerun", rerun, "-repos", "m", "-reps", "2", "-confirm-reps", "0", "-j", "1", "-seeds", "1", "-noise", "0.5",
+	code := cli(t.Context(), []string{"-corpus", corpus, "-ref", ref, "-rerun", rerun, "-repos", "m", "-reps", "3", "-confirm-reps", "0", "-j", "1", "-seeds", "1", "-noise", "0.5",
 		"base=" + fakeMutant(t, "good"), "new=" + filepath.Join(dir, "flicker")}, &stdout, &stderr)
 	if code != 3 || !strings.Contains(stdout.String(), "more unknown mutants than base") {
 		t.Errorf("unknown in one rep: exit %d, want 3: %s%s", code, stdout.String(), stderr.String())
+	}
+}
+
+// A rep can be worse than the ones after it. The worst rep counts, not the
+// first or the last.
+func TestCLIScoresTheWorstRep(t *testing.T) {
+	corpus, ref, rerun := t.TempDir(), t.TempDir(), t.TempDir()
+	writeFile(t, filepath.Join(corpus, "m", "go.mod"), "module example.com/m\n\ngo 1.21\n")
+	if err := refMatrix(false).Write(filepath.Join(ref, "m")); err != nil {
+		t.Fatal(err)
+	}
+	if err := refMatrix(true).Write(filepath.Join(rerun, "m")); err != nil {
+		t.Fatal(err)
+	}
+	writeFile(t, filepath.Join(corpus, "m", "good.json"), line(reported(1, "p.go", "killed"))+line(reported(3, "sub/s.go", "survived")))
+	writeFile(t, filepath.Join(corpus, "m", "hiding.json"), line(reported(1, "p.go", "killed"))+line(reported(4, "sub/s.go", "killed")))
+	dir := t.TempDir()
+	count := filepath.Join(dir, "count")
+	// Call 1 is the untimed rep, call 2 rep 1 (hides a gap), calls 3 and 4 are clean.
+	script := "#!/bin/sh\nn=$(cat " + count + " 2>/dev/null || echo 0)\necho $((n+1)) > " + count + "\n" +
+		"if [ $n -eq 1 ]; then cat " + corpus + "/m/hiding.json; else cat " + corpus + "/m/good.json; fi\n"
+	if err := os.WriteFile(filepath.Join(dir, "early"), []byte(script), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	var stdout, stderr strings.Builder
+	code := cli(t.Context(), []string{"-corpus", corpus, "-ref", ref, "-rerun", rerun, "-repos", "m", "-reps", "3", "-confirm-reps", "0", "-j", "1", "-seeds", "1", "-noise", "0.05",
+		"base=" + fakeMutant(t, "good"), "new=" + filepath.Join(dir, "early")}, &stdout, &stderr)
+	if code != 3 {
+		t.Errorf("a gap hidden in rep 1 only: exit %d, want 3: %s%s", code, stdout.String(), stderr.String())
 	}
 }

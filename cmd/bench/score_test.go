@@ -188,3 +188,10 @@ func TestCounter(t *testing.T) {
 		gap     hidden  build   hidden  hidden  -
 	`)
 }
+
+func TestCombineKeepsUnknownMutantsByRepository(t *testing.T) {
+	m := combine("x", []score{{Repo: "glob", Unknown: 2, D: 1}, {Repo: "sjson", D: 1}, {Repo: "decimal", Unknown: 1, D: 1}}, 10)
+	if m.Unknown != 3 || m.UnknownIn["glob"] != 2 || m.UnknownIn["sjson"] != 0 || m.UnknownIn["decimal"] != 1 {
+		t.Errorf("Unknown %d, UnknownIn %v, want 3 and glob 2, sjson 0, decimal 1", m.Unknown, m.UnknownIn)
+	}
+}

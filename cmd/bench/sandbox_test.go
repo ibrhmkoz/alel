@@ -159,8 +159,9 @@ func TestSandboxNeedsAWarmCacheAndATempDir(t *testing.T) {
 		t.Error("a missing TMPDIR gave a warm cache")
 	}
 	b := bench{tools: toolchain{warm: filepath.Join(t.TempDir(), "gone")}}
-	if _, _, err := b.mutantOn(t.Context(), bin{"x", "/bin/true"}, t.TempDir(), "./..."); err == nil {
-		t.Error("a run without a sandbox went ahead")
+	// The error is the sandbox's, not a later step's: it names the missing cache.
+	if _, _, err := b.mutantOn(t.Context(), bin{"x", "/bin/true"}, t.TempDir(), "./..."); err == nil || !strings.Contains(err.Error(), "gone") {
+		t.Errorf("a run without a sandbox: %v, want the sandbox's error", err)
 	}
 }
 

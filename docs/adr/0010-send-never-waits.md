@@ -38,8 +38,10 @@ the tab or its VM is really gone: the tab closed, or the VM removed or
 stopped. Any other failure is taken as "can't reach the VM now", and
 Wait polls again after two seconds, until ctx ends. petek does this, not
 rex. rex stays a thin reader. Only petek knows which VM and tab to
-check. It checks them with `boxd list` and a tab list, not by reading
-the error text.
+check. It checks them with `boxd list` and the tab's block id, not by
+reading the error text. A tab closed and made again with the same label
+is another block, so the old one is gone. The same check puts back the
+Rex host if someone deleted it, as `FindTab` does.
 
 `rex.Block.Next` had one user, `Send`. It is gone.
 
@@ -53,8 +55,9 @@ the error text.
   while the agent works can make `Wait` end at the end of the current
   turn. The caller waits again if the answer is not to its message.
 - Two sends to one tab keep only the last send's time. A wait after both
-  ends at the first answer that is newer than the one before the last
-  send.
+  may end at the answer to either.
+- Send writes the time to a temp file and moves it into place. A Wait
+  never reads an empty file.
 - A wait of a tab with a permanent error that no check can tell from a
   drop, such as `rex` missing from PATH, polls until ctx ends.
 - A tab with a label that is re-used by a new program keeps the old

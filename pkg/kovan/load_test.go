@@ -151,6 +151,29 @@ func TestLoad(t *testing.T) {
 			}
 			return call
 		}},
+		// send and wait to a tab a run may have made. A missing tab is
+		// an answer the model checks.
+		{Weight: 2, Draw: func(r *rand.Rand) load.Call {
+			name, label := name(r), []string{"claude", "agy", "claude-2"}[r.IntN(3)]
+			text := fmt.Sprintf("note %d: it's $HOME", r.IntN(1_000_000))
+			return load.Call{Command: "send", Args: []string{name, label, text}, Run: timed(func(ctx context.Context) (any, error) {
+				tab, err := kovan.FindTab(ctx, name, label)
+				if err != nil {
+					return nil, err
+				}
+				return tab.Send(ctx, text)
+			})}
+		}},
+		{Weight: 2, Draw: func(r *rand.Rand) load.Call {
+			name, label := name(r), []string{"claude", "agy", "claude-2"}[r.IntN(3)]
+			return load.Call{Command: "wait", Args: []string{name, label}, Run: timed(func(ctx context.Context) (any, error) {
+				tab, err := kovan.FindTab(ctx, name, label)
+				if err != nil {
+					return nil, err
+				}
+				return tab.Wait(ctx)
+			})}
+		}},
 	}
 	// In a round, a fault comes at a random time. The wait is in Draw,
 	// so the history doesn't count it. The quiet phase doesn't wait.
@@ -198,9 +221,9 @@ func TestLoad(t *testing.T) {
 		fault("stop", true, stop), fault("drop-host", true, dropHost), fault("kill-session", true, killSession),
 		fault("pause", true, sleep("pause")), fault("hibernate", true, sleep("hibernate")),
 	}
-	// The quiet phase draws kovan's commands but ls, and faults that
-	// don't wait.
-	quiet := append(slices.Clone(commands[:2]), commands[3],
+	// The quiet phase draws kovan's commands but ls and cut calls, and
+	// faults that don't wait.
+	quiet := append(slices.Clone(commands[:2]), commands[3], commands[5], commands[6],
 		fault("stop", false, stop), fault("drop-host", false, dropHost), fault("kill-session", false, killSession),
 		fault("pause", false, sleep("pause")), fault("hibernate", false, sleep("hibernate")))
 
@@ -297,7 +320,7 @@ func checkFile(t *testing.T, path string, names []string) {
 	// Checks that pass on a load that tested nothing say nothing.
 	coverage := history.Covers(records)
 	t.Logf("tested: %s", coverage)
-	if coverage.Concurrent == 0 || coverage.FaultsBeside == 0 || coverage.QuietCalls == 0 || coverage.Cut == 0 {
+	if coverage.Concurrent == 0 || coverage.FaultsBeside == 0 || coverage.QuietCalls == 0 || coverage.Cut == 0 || coverage.Answers == 0 {
 		t.Error("the load left a check with nothing to check")
 	}
 	if !slices.ContainsFunc(records, func(r load.Record) bool { return r.Command == "final" }) {

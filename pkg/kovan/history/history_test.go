@@ -436,7 +436,7 @@ func TestCoverage(t *testing.T) {
 	}
 	// up and run on a overlap. rm is on b. stop lands beside run; the
 	// two faults at 160 land beside nothing, and on each other.
-	assert.Prints(t, history.Covers(records), "1 concurrent pairs, 1 faults beside a call, 2 quiet calls, 0 cut")
+	assert.Prints(t, history.Covers(records), "1 concurrent pairs, 1 faults beside a call, 2 quiet calls, 0 cut, 0 answers")
 }
 
 // Calls of one run happen in order: create, session, start. So a run
@@ -547,7 +547,7 @@ func TestCutCallsNeedNoCause(t *testing.T) {
 		t.Fatal(err)
 	}
 	assert.EqualText(t, strings.Join(found, "\n"), "run a claude at 20ns failed with no fault beside it: rex: context deadline exceeded")
-	assert.Prints(t, history.Covers(records), "0 concurrent pairs, 0 faults beside a call, 0 quiet calls, 1 cut")
+	assert.Prints(t, history.Covers(records), "0 concurrent pairs, 0 faults beside a call, 0 quiet calls, 1 cut, 0 answers")
 }
 
 // Only a call wakes a VM on standby. ls does not.
@@ -571,4 +571,102 @@ func TestLsDoesNotWakeAPausedVM(t *testing.T) {
 {"process":4,"command":"stop","args":["a"],"start_ns":20,"end_ns":30}
 {"process":4,"command":"ls","start_ns":40,"end_ns":50,"output":{"vms":[{"name":"a","status":"standby"}]}}
 `), "a: not linearizable")
+}
+
+// send and wait talk to an agent. In the load it is a fake that reports
+// done with the last line it read. So wait after send shows the text.
+func TestSendThenWaitShowsTheAnswer(t *testing.T) {
+	assert.EqualText(t, check(t, `
+{"process":0,"command":"run","args":["a","claude"],"start_ns":0,"end_ns":10,"output":"claude"}
+{"process":0,"command":"send","args":["a","claude","note 7"],"start_ns":20,"end_ns":30,"output":{"label":"claude","status":{"state":"working","msg":"note 7"}}}
+{"process":0,"command":"wait","args":["a","claude"],"start_ns":40,"end_ns":50,"output":{"label":"claude","status":{"state":"done","msg":"note 7"}}}
+{"process":1,"command":"ls","start_ns":60,"end_ns":70,"output":{"vms":[{"name":"a","status":"running","tabs":[{"label":"shell"},{"label":"claude"}]}]}}
+`), "")
+	// An old answer, a wait that returns mid-turn, and a send that
+	// reports another message are each wrong.
+	assert.EqualText(t, check(t, `
+{"process":0,"command":"run","args":["a","claude"],"start_ns":0,"end_ns":10,"output":"claude"}
+{"process":0,"command":"send","args":["a","claude","note 7"],"start_ns":20,"end_ns":30,"output":{"label":"claude","status":{"state":"done","msg":"start"}}}
+{"process":0,"command":"wait","args":["a","claude"],"start_ns":40,"end_ns":50,"output":{"label":"claude","status":{"state":"done","msg":"start"}}}
+{"process":0,"command":"send","args":["a","claude","note 8"],"start_ns":60,"end_ns":70,"output":{"label":"claude","status":{"state":"working","msg":"note 8"}}}
+{"process":0,"command":"wait","args":["a","claude"],"start_ns":80,"end_ns":90,"output":{"label":"claude","status":{"state":"working","msg":"note 8"}}}
+`), `
+send a claude at 20ns reported "start", want "note 7"
+wait a claude at 40ns saw "start", want "note 7", the answer to send at 20ns
+wait a claude at 80ns returned while working
+`[1:])
+	// A wait answers the last send before it.
+	assert.EqualText(t, check(t, `
+{"process":0,"command":"run","args":["a","claude"],"start_ns":0,"end_ns":10,"output":"claude"}
+{"process":0,"command":"send","args":["a","claude","note 7"],"start_ns":20,"end_ns":30,"output":{"label":"claude","status":{"state":"working","msg":"note 7"}}}
+{"process":0,"command":"send","args":["a","claude","note 8"],"start_ns":40,"end_ns":50,"output":{"label":"claude","status":{"state":"working","msg":"note 8"}}}
+{"process":0,"command":"wait","args":["a","claude"],"start_ns":60,"end_ns":70,"output":{"label":"claude","status":{"state":"done","msg":"note 7"}}}
+`), `wait a claude at 60ns saw "note 7", want "note 8", the answer to send at 40ns`)
+}
+
+// Two sends on one tab at once may see each other's reports. So neither
+// is checked, nor a wait after both.
+func TestSendsAtOnceAreNotChecked(t *testing.T) {
+	assert.EqualText(t, check(t, `
+{"process":0,"command":"run","args":["a","claude"],"start_ns":0,"end_ns":10,"output":"claude"}
+{"process":0,"command":"send","args":["a","claude","note 7"],"start_ns":20,"end_ns":40,"output":{"label":"claude","status":{"state":"working","msg":"note 8"}}}
+{"process":1,"command":"send","args":["a","claude","note 8"],"start_ns":25,"end_ns":35,"output":{"label":"claude","status":{"state":"working","msg":"note 8"}}}
+{"process":0,"command":"wait","args":["a","claude"],"start_ns":50,"end_ns":60,"output":{"label":"claude","status":{"state":"done","msg":"note 7"}}}
+`), "")
+}
+
+// "no tab" is an answer, not a failure: it needs no fault beside it.
+// But it must be true.
+func TestNoTabMustBeTrue(t *testing.T) {
+	assert.EqualText(t, check(t, `
+{"process":0,"command":"run","args":["a","claude"],"start_ns":0,"end_ns":10,"output":"claude"}
+{"process":0,"command":"send","args":["a","agy","hi"],"start_ns":20,"end_ns":30,"error":"no tab: a has no tab \"agy\""}
+{"process":0,"command":"wait","args":["b","claude"],"start_ns":40,"end_ns":50,"error":"no tab: VM b is gone"}
+`), "")
+	assert.EqualText(t, check(t, `
+{"process":0,"command":"run","args":["a","claude"],"start_ns":0,"end_ns":10,"output":"claude"}
+{"process":0,"command":"wait","args":["a","claude"],"start_ns":20,"end_ns":30,"error":"no tab: a has no tab \"claude\""}
+`), "a: not linearizable")
+	// Nor can a send or wait work on a tab that is not there.
+	assert.EqualText(t, check(t, `
+{"process":0,"command":"run","args":["a","claude"],"start_ns":0,"end_ns":10,"output":"claude"}
+{"process":0,"command":"wait","args":["a","agy"],"start_ns":20,"end_ns":30,"output":{"label":"agy","status":{"state":"done","msg":"start"}}}
+`), "a: not linearizable")
+}
+
+// send and wait reach the VM over ssh. So they wake one on standby.
+func TestSendWakesAPausedVM(t *testing.T) {
+	assert.EqualText(t, check(t, `
+{"process":4,"command":"run","args":["a","claude"],"start_ns":0,"end_ns":10,"output":"claude"}
+{"process":4,"command":"ls","start_ns":20,"end_ns":30,"output":{"vms":[{"name":"a","status":"running","tabs":[{"label":"shell"},{"label":"claude"}]}]}}
+{"process":4,"command":"pause","args":["a"],"start_ns":40,"end_ns":50}
+{"process":4,"command":"wait","args":["a","claude"],"start_ns":60,"end_ns":70,"output":{"label":"claude","status":{"state":"done","msg":"start"}}}
+{"process":4,"command":"ls","start_ns":80,"end_ns":90,"output":{"vms":[{"name":"a","status":"running","tabs":[{"label":"shell"},{"label":"claude"}]}]}}
+`), "")
+	// A quiet wait on a tab ls did not show worked by mistake.
+	assert.EqualText(t, check(t, `
+{"process":4,"command":"ls","start_ns":0,"end_ns":10,"output":{"vms":[{"name":"a","status":"running","tabs":[{"label":"shell"}]}]}}
+{"process":4,"command":"wait","args":["a","claude"],"start_ns":20,"end_ns":30,"output":{"label":"claude","status":{"state":"done","msg":"start"}}}
+{"process":4,"command":"ls","start_ns":40,"end_ns":50,"output":{"vms":[{"name":"a","status":"running","tabs":[{"label":"shell"}]}]}}
+`), `
+quiet ls at 0s, wait a claude, ls at 40ns: wait a claude worked, but a has no tab claude
+a: not linearizable
+`[1:])
+}
+
+// A load whose sends all ran beside each other checked no answer. The
+// load test fails on that.
+func TestAnswersCount(t *testing.T) {
+	records, err := ndjson.Decode[load.Record](strings.NewReader(`
+{"process":0,"command":"run","args":["a","claude"],"start_ns":0,"end_ns":10,"output":"claude"}
+{"process":0,"command":"send","args":["a","claude","note 7"],"start_ns":20,"end_ns":30,"output":{"label":"claude","status":{"state":"working","msg":"note 7"}}}
+{"process":0,"command":"wait","args":["a","claude"],"start_ns":40,"end_ns":50,"output":{"label":"claude","status":{"state":"done","msg":"note 7"}}}
+{"process":0,"command":"send","args":["a","claude","note 8"],"start_ns":60,"end_ns":80,"output":{"label":"claude","status":{"state":"working","msg":"note 9"}}}
+{"process":1,"command":"send","args":["a","claude","note 9"],"start_ns":65,"end_ns":75,"output":{"label":"claude","status":{"state":"working","msg":"note 9"}}}
+{"process":0,"command":"wait","args":["a","claude"],"start_ns":90,"end_ns":95,"output":{"label":"claude","status":{"state":"done","msg":"note 8"}}}
+`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	assert.Prints(t, history.Covers(records), "0 concurrent pairs, 0 faults beside a call, 0 quiet calls, 0 cut, 2 answers")
 }

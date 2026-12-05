@@ -6,6 +6,8 @@
 //	run NAME AGENT          the new tab's label
 //	ls                      kovan.Fleet
 //	rm NAME                 -
+//	send NAME TAB TEXT      rex.BlockInfo, the report that shows the agent took TEXT
+//	wait NAME TAB           rex.BlockInfo, the agent's report once it stopped working
 //	stop NAME               - (fault: boxd stops the VM)
 //	drop-host NAME          - (fault: someone deletes the Rex host)
 //	kill-session NAME       - (fault: the VM's Rex sessions die)
@@ -14,7 +16,9 @@
 //	final                   RestState, read after the load and one more ls
 //
 // An up or run whose error starts with "cut after" was cut short on
-// purpose, as when kovan is killed.
+// purpose, as when kovan is killed. A send or wait whose error starts
+// with "no tab: " found no such tab. That is an answer, which the model
+// checks, not a failure.
 //
 // [Problems] runs every check: properties, a metamorphic relation over
 // quiet stretches, and linearizability against a model of kovan.
@@ -34,6 +38,7 @@ import (
 
 	"github.com/ibrhmkoz/alel/pkg/kovan"
 	"github.com/ibrhmkoz/alel/pkg/load"
+	"github.com/ibrhmkoz/alel/pkg/rex"
 )
 
 // RestState is the Rex hosts and sessions of the load's VMs, read once
@@ -59,7 +64,7 @@ type Options struct {
 func Problems(records []load.Record, names []string, opts Options) ([]string, error) {
 	var all []string
 	for _, check := range []func([]load.Record, []string) []string{
-		uniqueLabels, rmIsFinal, runIsVisible, tabsOnlyGrow, quietStepsFollow, errorsHaveACause, atRest,
+		uniqueLabels, rmIsFinal, runIsVisible, tabsOnlyGrow, quietStepsFollow, errorsHaveACause, atRest, answersFollowSends,
 	} {
 		all = append(all, check(records, names)...)
 	}
@@ -91,10 +96,13 @@ type Coverage struct {
 	QuietCalls int
 	// Cut counts calls cut short, as when kovan is killed.
 	Cut int
+	// Answers counts sends and waits whose report answersFollowSends
+	// checks.
+	Answers int
 }
 
 func (c Coverage) String() string {
-	return fmt.Sprintf("%d concurrent pairs, %d faults beside a call, %d quiet calls, %d cut", c.Concurrent, c.FaultsBeside, c.QuietCalls, c.Cut)
+	return fmt.Sprintf("%d concurrent pairs, %d faults beside a call, %d quiet calls, %d cut, %d answers", c.Concurrent, c.FaultsBeside, c.QuietCalls, c.Cut, c.Answers)
 }
 
 // Covers returns what records put to the test.
@@ -123,6 +131,7 @@ func Covers(records []load.Record) Coverage {
 	for _, chain := range quietChains(records) {
 		c.QuietCalls += len(chain) - 2
 	}
+	c.Answers = len(answers(records))
 	return c
 }
 
@@ -226,6 +235,12 @@ func count(labels []string, l string) int {
 func dropsTabs(r load.Record) bool {
 	return r.Command == "rm" || r.Command == "stop" || r.Command == "kill-session"
 }
+
+// noTab reports whether r found no such tab.
+func noTab(r load.Record) bool { return strings.HasPrefix(r.Error, "no tab: ") }
+
+// talks reports whether r is a send or wait to tab Args[1].
+func talks(r load.Record) bool { return r.Command == "send" || r.Command == "wait" }
 
 func isFault(r load.Record) bool {
 	switch r.Command {
@@ -341,6 +356,7 @@ func tabsOnlyGrow(records []load.Record, names []string) []string {
 //	stop N            N is stopped
 //	pause N           a running N is on standby, keeping its tabs. up or run wakes it
 //	hibernate N       as pause
+//	send N L, wait N L   unchanged, but N must have L. They wake N on standby
 //
 // Every other VM is unchanged. With no call between, the two ls agree.
 // A failed call, or a VM the first ls saw unsettled, is not checked.
@@ -393,6 +409,13 @@ func follow(s seen, c load.Record) (after seen, problem string) {
 			}
 			s.Tabs = append(slices.Clone(s.Tabs), want)
 		}
+	case "send", "wait":
+		if s.Status == "standby" {
+			s = seen{Present: true, Status: "running", Tabs: s.Asleep}
+		}
+		if s.Status != "running" || !slices.Contains(s.Tabs, c.Args[1]) {
+			return s, fmt.Sprintf("%s %s %s worked, but %s has no tab %s", c.Command, c.Args[0], c.Args[1], c.Args[0], c.Args[1])
+		}
 	case "rm":
 		s = seen{}
 	case "kill-session":
@@ -442,13 +465,99 @@ func quietChains(records []load.Record) [][]load.Record {
 	return chains
 }
 
+// answer is a send or wait whose report answersFollowSends checks: a
+// send with no other send to its tab beside it, or a wait whose tab
+// heard only Send since it.
+type answer struct {
+	index int // of call in the history
+	call  load.Record
+	send  load.Record // for a wait, the send it answers
+}
+
+// answers returns what answersFollowSends checks. Another send to the
+// tab beside a send may take its report. Something that drops tabs may
+// put a new agent under the label. Either way the report is not known.
+func answers(records []load.Record) []answer {
+	same := func(a, b load.Record) bool { return talks(b) && b.Args[0] == a.Args[0] && b.Args[1] == a.Args[1] }
+	alone := func(i int, end int64) bool {
+		send := records[i]
+		for j, o := range records {
+			if j != i && same(send, o) && o.Command == "send" && o.Overlaps(send.Start, end) ||
+				dropsTabs(o) && on(o, send.Args[0]) && o.Overlaps(send.Start, end) {
+				return false
+			}
+		}
+		return true
+	}
+	var found []answer
+	for i, r := range records {
+		if !talks(r) || r.Error != "" {
+			continue
+		}
+		if r.Command == "send" {
+			if alone(i, r.End) {
+				found = append(found, answer{index: i, call: r})
+			}
+			continue
+		}
+		last := -1
+		for j, o := range records {
+			if same(r, o) && o.Command == "send" && o.Error == "" && o.Before(r) && (last < 0 || o.End > records[last].End) {
+				last = j
+			}
+		}
+		if last >= 0 && alone(last, r.End) {
+			found = append(found, answer{index: i, call: r, send: records[last]})
+		}
+	}
+	return found
+}
+
+// answersFollowSends: in the load the agent is a fake that reports done
+// with the last line it read. So a send reports its own text: Send
+// returns once the agent took it. A wait after it sees the same text,
+// not an older answer. And wait never returns while the agent works.
+func answersFollowSends(records []load.Record, _ []string) []string {
+	checked := map[int]answer{}
+	for _, a := range answers(records) {
+		checked[a.index] = a
+	}
+	var problems []string
+	for i, r := range records {
+		if r.Command == "wait" && report(r).State == "working" {
+			problems = append(problems, fmt.Sprintf("wait %s %s at %v returned while working", r.Args[0], r.Args[1], at(r.Start)))
+		}
+		a, ok := checked[i]
+		switch {
+		case !ok:
+		case r.Command == "send" && report(r).Msg != lastLine(r.Args[2]):
+			problems = append(problems, fmt.Sprintf("send %s %s at %v reported %q, want %q", r.Args[0], r.Args[1], at(r.Start), report(r).Msg, lastLine(r.Args[2])))
+		case r.Command == "wait" && report(r).Msg != lastLine(a.send.Args[2]):
+			problems = append(problems, fmt.Sprintf("wait %s %s at %v saw %q, want %q, the answer to send at %v", r.Args[0], r.Args[1], at(r.Start), report(r).Msg, lastLine(a.send.Args[2]), at(a.send.Start)))
+		}
+	}
+	return problems
+}
+
+// report is the status a send or wait printed.
+func report(r load.Record) rex.Status {
+	var info rex.BlockInfo
+	_ = json.Unmarshal(r.Output, &info)
+	return info.Status
+}
+
+func lastLine(text string) string {
+	lines := strings.Split(text, "\n")
+	return lines[len(lines)-1]
+}
+
 // errorsHaveACause: a call fails only if a fault, or rm, on the same VM
 // ran beside it. A call on no VM, such as ls, reads every VM. So it may
 // fail beside any of them.
 func errorsHaveACause(records []load.Record, _ []string) []string {
 	var problems []string
 	for i, r := range records {
-		if r.Error == "" || isFault(r) || cut(r) {
+		if r.Error == "" || isFault(r) || cut(r) || noTab(r) {
 			continue
 		}
 		cause := false
@@ -576,9 +685,10 @@ func (s vmState) vm() string {
 // order: create, session, then start for run. A failed call did some
 // first parts: maybe none, maybe all.
 type step struct {
-	Op           string // create, session, start, rm, stop, kill-session, pause, hibernate, ls
+	Op           string // create, session, start, rm, stop, kill-session, pause, hibernate, send, wait, ls
 	Ok           bool
-	Agent, Label string // start. Label is empty if run failed
+	Agent, Label string // start: Label is empty if run failed. send, wait: the tab
+	NoTab        bool   // send, wait: it found no such tab
 	Seen         seen   // ls
 	// Call is the call's index in the history. Part counts from 0.
 	Call, Part int
@@ -591,6 +701,10 @@ func (st step) String() string {
 		return fmt.Sprintf("start %s -> %s", st.Agent, st.Label)
 	case st.Op == "ls":
 		return "ls -> " + st.Seen.String()
+	case st.NoTab:
+		return fmt.Sprintf("%s %s -> no tab", st.Op, st.Label)
+	case st.Op == "send" || st.Op == "wait":
+		return fmt.Sprintf("%s %s -> %s", st.Op, st.Label, map[bool]string{true: "ok", false: "failed"}[st.Ok])
 	case !st.Ok:
 		return st.Op + " -> failed"
 	}
@@ -644,6 +758,15 @@ func (s vmState) effect(st step) (vmState, bool) {
 		}
 		s.Asleep = s.Running
 		return s, true
+	case "send", "wait":
+		has := s.Running && s.Session && slices.Contains(s.tabs(), st.Label)
+		// They reach a running VM over ssh, which wakes it. Only a
+		// running VM can be asleep.
+		s.Asleep = false
+		if st.NoTab {
+			return s, !has
+		}
+		return s, has || !st.Ok
 	}
 	// ls reads.
 	return s, s.matches(st.Seen)
@@ -723,6 +846,9 @@ func steps(records []load.Record, name string) []porcupine.Operation {
 				step{Op: "start", Ok: ok, Agent: r.Args[1], Label: label(r), Call: call})
 		case "rm", "stop", "kill-session", "pause", "hibernate":
 			add(r, step{Op: r.Command, Ok: ok, Call: call})
+		case "send", "wait":
+			// "no tab" is an answer. So it is Ok: the model must explain it.
+			add(r, step{Op: r.Command, Ok: ok || noTab(r), Label: r.Args[1], NoTab: noTab(r), Call: call})
 		}
 	}
 	return ops

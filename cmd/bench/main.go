@@ -152,6 +152,7 @@ type bench struct {
 	reps, jobs, seeds  int
 	noise              float64
 	confirmReps        int
+	now                func() time.Time // nil reads the wall clock
 	tools              toolchain
 	repos              []string
 	faults             []fault
@@ -220,7 +221,9 @@ func (b bench) measure(ctx context.Context, bins []bin, refs map[string]*referen
 	walls := map[[2]string][]float64{}
 	worst := map[[2]string]score{}
 	mostUnknown := map[[2]string]int{}
-	// Rep 0 warms the build cache and is not timed. Builds take turns, in
+	// Rep 0 is not timed. It warms the operating system's file cache and the
+	// module cache, not the Go build cache: each run gets its own copy of
+	// one bench warmed. Builds take turns, in
 	// reverse order every other rep, so none always runs on the caches the
 	// one before it warmed.
 	for rep := range b.reps + 1 {
@@ -230,12 +233,10 @@ func (b bench) measure(ctx context.Context, bins []bin, refs map[string]*referen
 				slices.Reverse(order)
 			}
 			for _, bn := range order {
-				start := time.Now()
-				vs, err := b.mutant(ctx, bn, filepath.Join(b.corpus, repo))
+				vs, wall, err := b.mutant(ctx, bn, filepath.Join(b.corpus, repo))
 				if err != nil {
 					return nil, fmt.Errorf("%s on %s: %w", bn.name, repo, err)
 				}
-				wall := time.Since(start).Seconds()
 				if rep < 1 {
 					continue
 				}
@@ -295,7 +296,7 @@ func (b bench) emit(row any) {
 func (b bench) faultR(ctx context.Context, bn bin) (float64, error) {
 	sum := 0.0
 	for _, f := range b.faults {
-		vs, err := b.mutantOn(ctx, bn, f.tree, "./"+f.pkg)
+		vs, _, err := b.mutantOn(ctx, bn, f.tree, "./"+f.pkg)
 		if err != nil {
 			return 0, fmt.Errorf("%s on fault %s: %w", bn.name, f, err)
 		}
@@ -315,26 +316,39 @@ func (b bench) faultR(ctx context.Context, bn bin) (float64, error) {
 	return sum / float64(len(b.faults)), nil
 }
 
-func (b bench) mutant(ctx context.Context, bn bin, dir string) ([]verdict, error) {
+func (b bench) mutant(ctx context.Context, bn bin, dir string) ([]verdict, float64, error) {
 	return b.mutantOn(ctx, bn, dir, "./...")
 }
 
-func (b bench) mutantOn(ctx context.Context, bn bin, dir, pattern string) ([]verdict, error) {
+func (b bench) clock() time.Time {
+	if b.now != nil {
+		return b.now()
+	}
+	return time.Now()
+}
+
+// mutantOn runs the build once and returns its verdicts and its wall
+// seconds. The wall time is the build's own: the sandbox is made before
+// the clock starts and removed after it stops.
+func (b bench) mutantOn(ctx context.Context, bn bin, dir, pattern string) ([]verdict, float64, error) {
 	cmd := exec.CommandContext(ctx, bn.path, "-no-cache", "-json", "-j", fmt.Sprint(b.jobs), pattern)
 	cmd.Dir = dir
 	box, err := b.tools.newSandbox()
 	if err != nil {
-		return nil, err
+		return nil, 0, err
 	}
 	defer box.remove()
 	cmd.Env = box.env
 	var stderr bytes.Buffer
 	cmd.Stderr = &stderr
+	start := b.clock()
 	out, err := cmd.Output()
+	wall := b.clock().Sub(start).Seconds()
 	if err != nil {
-		return nil, fmt.Errorf("%w: %s", err, stderr.Bytes())
+		return nil, 0, fmt.Errorf("%w: %s", err, stderr.Bytes())
 	}
-	return ndjson.Decode[verdict](bytes.NewReader(out))
+	vs, err := ndjson.Decode[verdict](bytes.NewReader(out))
+	return vs, wall, err
 }
 
 func modulePath(dir string) (string, error) {

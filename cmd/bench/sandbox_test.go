@@ -1,10 +1,12 @@
 package main
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 // Every run of the build under test, the untimed one too, gets its own
@@ -157,7 +159,42 @@ func TestSandboxNeedsAWarmCacheAndATempDir(t *testing.T) {
 		t.Error("a missing TMPDIR gave a warm cache")
 	}
 	b := bench{tools: toolchain{warm: filepath.Join(t.TempDir(), "gone")}}
-	if _, err := b.mutantOn(t.Context(), bin{"x", "/bin/true"}, t.TempDir(), "./..."); err == nil {
+	if _, _, err := b.mutantOn(t.Context(), bin{"x", "/bin/true"}, t.TempDir(), "./..."); err == nil {
 		t.Error("a run without a sandbox went ahead")
+	}
+}
+
+// The wall time of a run is the build's own. Making the sandbox (a copy of
+// the warm Go cache) and removing it must fall outside the two readings of
+// the clock: the sandbox exists at both.
+func TestTimingExcludesTheSandbox(t *testing.T) {
+	corpus, ref, rerun := t.TempDir(), t.TempDir(), t.TempDir()
+	writeFile(t, filepath.Join(corpus, "m", "go.mod"), "module example.com/m\n\ngo 1.21\n")
+	if err := refMatrix(false).Write(filepath.Join(ref, "m")); err != nil {
+		t.Fatal(err)
+	}
+	if err := refMatrix(true).Write(filepath.Join(rerun, "m")); err != nil {
+		t.Fatal(err)
+	}
+	writeFile(t, filepath.Join(corpus, "m", "good.json"), line(reported(1, "p.go", "killed")))
+	tmp := t.TempDir()
+	t.Setenv("TMPDIR", tmp)
+	var sandboxes []int
+	clock := func() time.Time {
+		found, _ := filepath.Glob(filepath.Join(tmp, "bench-run-*"))
+		sandboxes = append(sandboxes, len(found))
+		return time.Unix(int64(len(sandboxes)), 0)
+	}
+	var stdout, stderr strings.Builder
+	b := bench{corpus: corpus, ref: ref, rerun: rerun, reps: 1, jobs: 1, seeds: 1, repos: []string{"m"}, stdout: &stdout, stderr: &stderr, now: clock}
+	if err := b.run(t.Context(), []bin{{"good", fakeMutant(t, "good")}}); err != nil {
+		t.Fatal(err)
+	}
+	// An untimed run and a timed one, two readings each.
+	if got := fmt.Sprint(sandboxes); got != "[1 1 1 1]" {
+		t.Errorf("sandboxes at each reading of the clock = %s, want [1 1 1 1]", got)
+	}
+	if !strings.Contains(stderr.String(), "1.00s") {
+		t.Errorf("the timed run should read 1s on the fake clock: %s", stderr.String())
 	}
 }

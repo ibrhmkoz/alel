@@ -77,8 +77,16 @@ jobs:
         env:
           BASE_REF: ${{ github.base_ref }}
         run: |
+          # The script comes from the base commit, never from the branch, and
+          # runs directly: make would turn exit codes 3 and 4 into 2.
           status=0
-          make bench BASE="$(git merge-base HEAD "origin/$BASE_REF")" > bench.out 2> >(tee bench.err >&2) || status=$?
+          base="$(git merge-base HEAD "origin/$BASE_REF")"
+          if git show "$base:scripts/bench" > "$RUNNER_TEMP/bench.sh" 2> bench.err; then
+            BASE="$base" sh "$RUNNER_TEMP/bench.sh" > bench.out 2> >(tee -a bench.err >&2) || status=$?
+          else
+            echo "the base commit has no scripts/bench: this pull request adds the gate" > bench.out
+            status=4
+          fi
           echo "status=$status" >> "$GITHUB_OUTPUT"
 
       # One comment, found by its marker and updated on each push.
@@ -96,12 +104,13 @@ jobs:
             case "$STATUS" in
               0) echo 'M is not lower beyond the noise.' ;;
               3) echo '**M is lower beyond the noise, or more mutants are unknown to the reference.**' ;;
-              4) echo '**This pull request changes the judge** (cmd/bench, docs/data*, docs/labels, docs/corpus.sh, scripts/bench or this workflow). A change to what scores a build cannot be scored by itself: a human must merge it.' ;;
+              4) echo '**This pull request changes the judge** (see the workflow's header for the list). A change to what scores a build cannot be scored by itself: a human must merge it.' ;;
               *) echo "**The bench failed** (exit $STATUS)." ;;
             esac
             echo
             echo '```'
-            tail -n 8 bench.out
+            # Both builds' M lines, the comparison, and a rerun notice.
+            grep -E ' M = |^base M|^new  M|^delta|running again|^the judge|^the base|^A change' bench.out || true
             # Nothing on stdout means bench never ran: show why.
             [ -s bench.out ] || tail -n 8 bench.err
             echo '```'

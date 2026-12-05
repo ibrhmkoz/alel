@@ -1,57 +1,51 @@
 # Metrik tasarım rehberi
 
-Ibrahim Koz'un rehberi. M v3 bu 12 adımdan geçerek tasarlanır (bkz. `docs/backlog/m-v3-review.md`).
+Ibrahim Koz'un rehberi. M v3 bundan geçerek tasarlanır (`docs/backlog/m-v3-review.md`).
 
-Her adımda önce parantez içindeki **sezgisel hamleyi** savun, ardından **kırılma sorusuyla** onu kendi elinle çökertmeye çalış; formülün neden patladığını kanıtlamadan bir sonraki adıma geçme.
+Kural: her adımda sezgisel hamleyi savun, sonra 2-3 satırlık bir sayı tablosuyla kendin çökert, en küçük düzeltmeyi yaz. Çöküşü göstermeden sonraki adıma geçme.
 
-## Faz 1: Ölçümün Doğası ve İkili Kararlar
+## Kısım 1: 12 adım
 
-1. **Vekil ve Kör Nokta** *(Sezgi: "Ölçebildiğim en hızlı sayıyı hedef yaparım.")*
-   - **Avlayacağın soru:** Asıl hedefe ulaşamadığın için ucuz bir vekil seçtiğinde, zeki bir optimizasyoncu asıl işi bozarak bu vekilde nasıl +%10 puan kasabilir?
-   - **Açılan kilit:** Vekil (proxy) yelpazesi ve Goodhart Yasası.
-2. **Tek Taraf ve Bölüm (Oran) Tuzağı** *(Sezgi: "Sadece yakalamayı ölçeyim; olmadı Kazanç / Maliyet yapayım.")*
-   - **Avlayacağın soru:** Maliyet cezası yokken "her şeye alarm çal" stratejisi nasıl kazanır? Peki $\text{Kazanç} / \text{Maliyet}$ oranına geçtiğinde, hiç çalışmayan veya kötü bir strateji **paydayı küçülterek** sistemi nasıl hack'ler?
-   - **Açılan kilit:** Bölme yerine çıkarma gerekliliği.
-3. **Ham Adet ve Dengesizlik Tuzağı** *(Sezgi: "Tamam, Yakalanan − Yanlış Alarm çıkarayım.")*
-   - **Avlayacağın soru:** 20 gerçek hata ve 1.000 temiz satır olan bir sistemde %80 yakalayıp %3 yanlış alarm veren harika bir model, hiçbir şey yapmayan ($0 - 0 = 0$) tembel modele neden yenilir? İki tarafı da kendi havuzuna göre orana çevirince hangi 3 akılsız strateji tam $0$'da kilitlenir?
-   - **Açılan kilit:** Ölçek/dengesizlik bağışıklığı ve Youden $J = \text{TPR} - \text{FPR}$.
-4. **Kayan Taban ($\lambda \neq 1$)** *(Sezgi: "Hata kaçırmak 2 kat pahalıysa $\text{TPR} - 0{,}5 \cdot \text{FPR}$ yazarım.")*
-   - **Avlayacağın soru:** $\lambda = 0{,}5$ iken "her şeye alarm çal" stratejisi nasıl $+0{,}50$ gibi pozitif bir puan alıp $0$ kilidini kırar? Hangi referans tabanını ($\max(0,\; 1 - \lambda)$) çıkarırsan kilit tüm $\lambda$ değerleri için geri gelir?
-   - **Açılan kilit:** Açık döviz kuru ve Yetenek Skoru (*Skill Score*).
+| # | Sezgisel hamle | Kırılma sorusu | Kilit |
+|---|---|---|---|
+| 1 | En hızlı ölçtüğüm sayıyı hedef yaparım. | Optimizasyoncu asıl işi bozarak vekilde nasıl +%10 kasar? | Vekil yelpazesi, Goodhart |
+| 2 | Sadece yakalamayı ölçerim, olmadı Kazanç/Maliyet. | Ceza yokken "her şeye alarm" nasıl kazanır? Oranda kötü strateji paydayı küçülterek nasıl kazanır? | Bölme değil çıkarma |
+| 3 | Yakalanan − Yanlış Alarm. | 20 hata / 1000 temiz satırda %80 yakalayıp %3 yanlış alarm veren model, hiçbir şey yapmayana (0 − 0) neden yenilir? İki taraf kendi havuzuna oranlanınca hangi 3 akılsız strateji 0'da kilitlenir? | Youden J = TPR − FPR |
+| 4 | Kaçırmak 2 kat pahalı: TPR − 0,5·FPR. | λ = 0,5'te "her şeye alarm" nasıl +0,50 alır? Hangi taban kilidi her λ için geri getirir? | Skill Score, taban max(0, 1 − λ) |
+| 5 | 5 hedefin hepsini tek formüle koyarım. | Hangi hedefler takas edilemez, kapıda geçti/kaldı olmalı? Ağırlık bilmeden kötü adaylar nasıl elenir? | Sert barajlar, Pareto cephesi |
+| 6 | w₁A + w₂B + w₃C. | (a) Birim/varyans 100 katsa? (b) İki kazanç aynı şeyi ölçüyorsa? (c) Birbirinin yerini tutmayan iki hedefte kolayı şişirmek neden kazandırır? | Ölçek baskınlığı, çift sayım, ikame testi |
+| 7 | Ham değer ya da z-skoruyla birleştiririm. | Yeterince hızlı sistemi daha da hızlandırıp kaliteden çalmak nasıl engellenir? Her birim tabanda 0, tavanda 1 olan tek eğriye nasıl iner? | Derringer–Suich arzu edilebilirlik (L, U, s) |
+| 8 | Normalize d'leri toplarım. | Çarpımda (∏dᵢ^wᵢ) bir hedefin 0'a inmesi neden her şeyi kilitler? Birimi 100'le çarpınca kazanan neden değişmez? | Ağırlıklı geometrik ortalama, Nash pazarlığı |
+| 9 | Ağırlıkları oynatıp Pareto'da istediğim noktayı seçerim. | İçbükey cephede düz toplam neden ortayı hiç seçemez? Saf min-max eşit en kötü iki aday arasında neden kör kalır? +ρΣ bunu nasıl kapatır? | Artırılmış Tchebycheff (ASF) |
+| 10 | Youden J ile hızı yan yana koyarım. | 1 saniyede biten ama hep alarm çalan (ya da susan) hileci, hız puanıyla gerçek modelleri nasıl ezemez? | İç katman max(0, S) × dış katman |
+| 11 | w₁ = 0,6, w₂ = 0,4 makul görünüyor. | Ağırlık "X'i şu kadar artırmak için Y'den ne kadar feda ederim?" pazarlığından nasıl çıkar? Birim maliyet ve prevalans biliniyorsa λ nasıl türetilir? | İkili pazarlık, Bayes karar sınırı |
+| 12 | Formül temiz, optimizasyona başlayalım. | Hangi 5 saldırı: 3 aptal strateji, bilerek kötü ters kontrol, holdout, örneklem hata payı / çözünürlük? Hızlı vekil kapı ile yavaş hakem birlikte nasıl çalışır? | OEC stres testleri, hızlı kapı + yavaş hakem |
 
-## Faz 2: Çoklu Hedefler ve Doğrusallığın Çöküşü
+## Kısım 2: Adversarial süreç
 
-5. **Pazarlıksız Sınırlar ve Ön Eleme** *(Sezgi: "Elimdeki 5 hedefin hepsini tek formüle koyayım.")*
-   - **Avlayacağın soru:** Hangi hedefler ağırlıkla takas edilemez ve kapıda "geçti/kaldı" olarak kesilmelidir? Kalanlar arasında ağırlıkları bilmeden tartışmasız kötü adayları nasıl elersin?
-   - **Açılan kilit:** Sert barajlar (*guardrails*) ve Pareto cephesi.
-6. **Düz Ağırlıklı Toplamın 3 Açığı** *(Sezgi: "Kalan hedefleri $w_1 A + w_2 B + w_3 C$ diye toplayayım.")*
-   - **Avlayacağın soru:** Üç saldırıyı sırayla dene: (a) Bir hedefin birimi veya varyansı diğerinin 100 katıysa ne olur? (b) İki kazanç aslında aynı şeyi ölçüyorsa maliyet cezası nasıl ezilir? (c) Birbirinin yerini tutmayan iki hedefte kolay olanı şişirip zor olanı dibe çekmek neden hâlâ puan kazandırır?
-   - **Açılan kilit:** Ölçek baskınlığı, çift sayım ve ikame (substitutability) testi.
-7. **Taban Veto ve Tavan Doyum** *(Sezgi: "Metrikleri ham değerleriyle veya basit $z$-skoruyla birleştireyim.")*
-   - **Avlayacağın soru:** Zaten "yeterince hızlı" olan bir sistemi daha da hızlandırarak kaliteden çalmayı nasıl engellersin? Farklı birimdeki (ms, %, MB) her hedefi hem **kabul edilemez tabanda $0$**, hem **doyum tavanında $1$** olacak tek bir eğriye nasıl indirgersin?
-   - **Açılan kilit:** Derringer–Suich Arzu Edilebilirlik fonksiyonları ($d_i \in [0, 1]$, parametreler: $L_i, U_i, s_i$).
+Bağışık metrik bir kerede yazılmaz. Saldır, kapat, tekrar saldır. M v3'te (2026-12-05) yaşadığımız tuzaklar, karşılaştığımız sırayla:
 
-## Faz 3: Evrensel Birleştiriciler ve Geometri
+| # | Tuzak | Nerede gördük | Savunma |
+|---|---|---|---|
+| 1 | **Sonuca göre seçim.** Metrik sadece raporlananı puanlıyor. Kötü olanları raporlamamak skoru artırır. | Bütün survivor'ları atmak M v2'yi +%23 artırdı. D ve F etkilenmedi, T düştü. | Skoru, aracın seçemediği sabit bir kümede ölç: etiketli survivor'larda recall. |
+| 2 | **Birim uyuşmazlığı.** Kazanç tarafı iç bükey, ceza doğrusal. Rastgele seyreltme kazanır. | D(p) iç bükey, FPR(p) = p. Satırların yarısını atmak S'yi +%28 artırdı. | İki tarafı aynı birimde ve aynı kümede ölç: TPR ve FPR aynı etiketli survivor'larda. |
+| 3 | **Sayılan ama kullanılmayan alan.** Ölçülüp skora girmeyen her şey saklanma yeridir. | `Unknown` sayılıyor, `combine` kullanmıyor. Mutantın adını değiştirmek onu D'den ve F'den gizler. | Sayılan her alan ya skorda ya bir barajda olsun. Artarsa kapı kalsın. |
+| 4 | **Hakemi aday değiştirir.** Ölçüm aracı ya da veri PR'ın içindeyse PR kendi notunu yazar. | Sabitler, corpus, etiketler PR'da değişebiliyordu. Zamanlanmayan rep 0 cache ısıtıyordu. | Hakem base commit'ten okunur. Hakeme dokunan PR'ı sadece insan merge eder. Her rep boş cache ile çalışır. |
+| 5 | **Ham toplam az sayıda birimin elindedir.** | T'nin %63'ü iki repodan. shlex'in 2 dominator'ı geometrik ortalamanın %10'u. | Birim başına normalize et, geometrik ortalama al. Çok küçük birimlere ağırlık sınırı koy. |
+| 6 | **Düz tavan ve dik yamaç.** Tavanda yavaşlamak bedava. Yamaçta hız kaliteyi satın alır. | d_T tavanında şişirme, ortasında Confirm'i kapatmak kârlı. | Hiç düzleşmeyen, esnekliği düşük, kesin azalan bir eğri kullan. |
+| 7 | **Görünür ve az etiket.** Optimizasyoncu etiketleri okuyup ezberler. Tek etiketin etkisi gerçek bir kazanca eşittir. | Etiketleri koda gömmek +%31. Tek etiket +%1,6, gerçek kazanç +%1,8. | Holdout repo dışında, sadece CI'da. Etiket havuzu küçükken S puan vermesin, sadece kapı olsun. |
+| 8 | **Kazananın laneti.** Döngüde gürültünün üstünde şanslı çıkan her nötr değişiklik birikir. | 3 rep, F tek satırda ±0,002 oynuyor. | Banda yakın sonuçta daha çok rep ile yeniden ölç. Baseline donuk olsun, her merge'de kaymasın. |
+| 9 | **Tasarımcının kendine saldırısı yetmez.** | agy 3 turda 27 açık "kapalı" dedi. 9'u elle yazılmış `False` bayrağıyla kapalıydı. Farklı bir model ilk turda 6 açık buldu. | Saldırıyı farklı bir model yapsın. "Kapalı" hesaplanmış olmalı. Var olmayan bir hakeme dayanan satır "kanıtlanmadı" sayılır. |
+| 10 | **Türetilmiş görünen sabit.** Döngüsel ya da yanlış veriden türetilmiş katsayı. | π = 0,54 örnekleme kotasından geliyordu, gerçek prevalans 0,14. Bununla M baseline'da 0'a çöküyor. TPR = 1 iken veri λ'yı hiç test edemiyor. | Sabiti politika olarak yaz. Onu gerçekten zorlayan bir kontrol ekle, mesela kasıtlı recall kaybı. |
+| 11 | **Donmuş ortam sayısı "değişmez" diye sunulur.** | Düz `go test` süresi yazarın makinesinden. 2 kat yavaş runner'da M −%4,5. | Referansı aynı runner'da, aynı rep içinde ölç. |
+| 12 | **Yol tetiklemeli kapı atlatılır.** | Ağır hakem sadece belli yollara dokunan PR'larda çalışıyor. Kodu başka pakete taşımak yetiyor. | Tetiği etkiye bağla: S ya da D yükselirse hakem çalışır. Yol listesi elle değil, `go list -deps` ile çıksın. |
+| 13 | **Hakemin kör olduğu birimler.** | Fault verisi 10 repodan 6'sında. Kalan 4'ü D'nin %43'ü, sürenin %74'ü. | Hakemin görmediği birimlerde birim başına gerileme tabanı koy. |
+| 14 | **Kendi kuralıyla çelişen tablo.** | İşaret testi k ≥ 5 istiyor. k = 4 olan satır WIN yazıyor. | Kuralları script'te kodla ve her satıra uygula. Tablo elle yazılmasın. |
 
-8. **Çarpım ve Ölçek Bağımsızlığı** *(Sezgi: "Normalize ettiğim $d_i$'leri artık toplayabilirim.")*
-   - **Avlayacağın soru:** $d_i$'leri toplamak yerine çarptığında ($\prod d_i^{w_i}$), tek bir hedefin $0$'a inmesi neden tüm skoru kilitler? Bir hedefin birimini 100'le çarpsan bile kazananın matematiksel olarak *hiç değişmemesini* sağlayan özellik nedir?
-   - **Açılan kilit:** Ağırlıklı Geometrik Ortalama ve Nash Pazarlık Çözümü.
-9. **İçbükey (Non-Convex) Pareto Körlüğü** *(Sezgi: "Ağırlıkları oynatarak Pareto cephesindeki istediğim dengeli noktayı seçebilirim.")*
-   - **Avlayacağın soru:** İki hedefin sert biçimde çatıştığı içbükey bir Pareto cephesinde, düz ağırlıklı toplam ağırlıkları ne kadar değiştirirsen değiştir ortadaki dengeli çözümü neden **matematiksel olarak asla seçemez** ve sadece aşırı köşelere zıplar? En zayıf halkaya bakan saf $\min\text{-}\max$ bunu nasıl çözer; ama aynı en kötü puana sahip iki aday arasında neden kör kalır (*zayıf Pareto*) ve küçük bir $+\rho \sum$ terimi bu açığı nasıl kapatır?
-   - **Açılan kilit:** Artırılmış Tchebycheff Skalarizasyonu (ASF).
-10. **İki Katmanlı Çifte Kilit** *(Sezgi: "Youden $J$ ile hızı aynı düzlemde yan yana koyayım.")*
-    - **Avlayacağın soru:** 1 saniyede biten ama her şeye alarm çalan (veya susan) bir hilecinin, devasa hız puanıyla gerçek modelleri ezmesini nasıl matematiksel olarak imkânsız kılarsın?
-    - **Açılan kilit:** Modüler mimari — İç Katman ($\max(0, S_{\text{yetenek}})$) × Dış Katman (Sistem hedefleri).
+Süreç:
 
-## Faz 4: Kalibrasyon ve Metrik Yönetişimi
-
-11. **Katsayıları Kafadan Atmamak** *(Sezgi: "$w_1 = 0{,}6,\; w_2 = 0{,}4$ gözüme makul görünüyor.")*
-    - **Avlayacağın soru:** $w_i$ ağırlıklarını tek bir çapa hedefe karşı somut *"X'i şu kadar artırmak için Y'den en fazla ne kadar feda ederim?"* denkleminden nasıl çekersin? İkili kararda birim maliyetler ve gerçek hata sıklığı (*prevalence*) biliniyorsa doğru $\lambda$ sayısı nasıl türetilir?
-    - **Açılan kilit:** İkili Pazarlık Kalibrasyonu ve Bayes karar sınırı.
-12. **Metriği Koda Sürmeden Çökertmek** *(Sezgi: "Formül temiz duruyor, optimizasyona başlayabiliriz.")*
-    - **Avlayacağın soru:** Optimizasyona açmadan önce metriğine hangi **5 saldırıyı** uygularsın? (3 aptal strateji, bilerek kötü ters kontrol, görmediği veri / *holdout*, örneklem hata payı / çözünürlük sınırı.) Gerçek veri yavaş ve azken, hızlı vekil kapı ile yavaş hakemi tek bir sistemde nasıl birlikte çalıştırırsın?
-    - **Açılan kilit:** OEC (Overall Evaluation Criterion) stres testleri ve Çift Katmanlı Yönetişim (Hızlı Kapı + Yavaş Hakem).
-
----
-
-Her adımı çözerken tek kural şu olsun: **Önce kendi karşı-örneğini (2–3 satırlık küçük bir sayı tablosu) kurup mevcut formülü patlat, sonra o deliği kapatan en minimal matematiksel düzeltmeyi yaz.** 12. adıma vardığında nihai çerçeveyi ezberlemiş değil, sıfırdan yeniden icat etmiş olacaksın.
+1. Saldırı tablosu koddur (`docs/m_v3.py`). Her saldırı bir satır, sonucu hesaplanır.
+2. Tasarımcı kendi tasarımına saldırır, ama son söz bağımsız bir modelindir.
+3. Bağımsız saldırgan önce tabloyu yeniden üretir, sonra saldırır.
+4. Düzeltme ve itiraz sayıyla yapılır. "Bence" yetmez.
+5. Bağımsız bir tur yeni açık bulmayana kadar devam edilir. Kalan her açık gerekçesiyle "kabul edilen risk" olarak yazılır.

@@ -97,6 +97,22 @@ func TestTalkToAProgram(t *testing.T) {
 	}
 	assert.Prints(t, status, "[done]: next")
 
+	// Next returns the first report newer than the one given, working
+	// or not. So it shows that a program took a message.
+	if err := busy.Send(ctx, "again"); err != nil {
+		t.Fatal(err)
+	}
+	status, err = busy.Next(ctx, status)
+	if err != nil {
+		t.Fatal(err)
+	}
+	assert.Prints(t, status, "[working]: again")
+	status, err = busy.Wait(ctx, status)
+	if err != nil {
+		t.Fatal(err)
+	}
+	assert.Prints(t, status, "[done]: again")
+
 	// Press sends keys, as a person types them.
 	if err := busy.Press(ctx, "o", "k", "enter"); err != nil {
 		t.Fatal(err)

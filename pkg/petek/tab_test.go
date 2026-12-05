@@ -148,3 +148,63 @@ func TestCheckTabIsSilentWhenItCannotTell(t *testing.T) {
 		t.Errorf("exists failed: %v, want nil", err)
 	}
 }
+
+// A VM that boxd lists but ssh can't reach yet is booting. The lookup
+// waits for it.
+func TestLookWaitsForABootingVM(t *testing.T) {
+	list := func(context.Context) ([]boxd.Info, error) {
+		return []boxd.Info{{Name: "feat-a", Status: "running"}}, nil
+	}
+	calls := 0
+	got, err := rideVM(t.Context(), "feat-a", func(context.Context) (string, error) {
+		calls++
+		if calls < 3 {
+			return "", errors.New("ssh: Could not resolve hostname feat-a.boxd")
+		}
+		return "tabs", nil
+	}, list, time.Millisecond)
+	if err != nil {
+		t.Fatal(err)
+	}
+	assert.EqualText(t, fmt.Sprintf("%s after %d calls", got, calls), "tabs after 3 calls")
+}
+
+// A VM that is gone or stopped has no tab, now. It is no boot.
+func TestLookStopsWhenTheVMIsGoneOrStopped(t *testing.T) {
+	calls := 0
+	try := func(context.Context) (string, error) {
+		calls++
+		return "", errors.New("ssh: Could not resolve hostname feat-a.boxd")
+	}
+
+	_, err := rideVM(t.Context(), "feat-a", try, func(context.Context) ([]boxd.Info, error) {
+		return nil, nil
+	}, time.Millisecond)
+	assert.EqualText(t, fmt.Sprint(err), "no tab: VM feat-a is gone")
+
+	_, err = rideVM(t.Context(), "feat-a", try, func(context.Context) ([]boxd.Info, error) {
+		return []boxd.Info{{Name: "feat-a", Status: "stopped"}}, nil
+	}, time.Millisecond)
+	if !errors.Is(err, ErrNoTab) || !errors.Is(err, ErrStopped) {
+		t.Errorf("stopped VM: %v, want ErrNoTab and ErrStopped", err)
+	}
+	assert.EqualText(t, fmt.Sprint(calls), "2")
+}
+
+// When boxd can't say either, the lookup keeps trying.
+func TestLookKeepsTryingWhenBoxdCannotTell(t *testing.T) {
+	calls := 0
+	got, err := rideVM(t.Context(), "feat-a", func(context.Context) (string, error) {
+		calls++
+		if calls < 2 {
+			return "", errors.New("ssh tunnel failed")
+		}
+		return "tabs", nil
+	}, func(context.Context) ([]boxd.Info, error) {
+		return nil, errors.New("boxd unreachable")
+	}, time.Millisecond)
+	if err != nil {
+		t.Fatal(err)
+	}
+	assert.EqualText(t, got, "tabs")
+}

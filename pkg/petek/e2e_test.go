@@ -377,3 +377,50 @@ func TestListRemovesOrphanHost(t *testing.T) {
 		t.Errorf("List left orphan host petek-orphan.petek in %q", hosts)
 	}
 }
+
+// boxd lists a VM before its DNS is up. FindTab then waits for the VM, and
+// says "no tab" only when it reaches the VM and finds none.
+func TestFindTabWaitsForABootingVM(t *testing.T) {
+	if os.Getenv("PETEK_E2E") == "" {
+		t.Skip("set PETEK_E2E=1 to make a boxd VM; see make e2e")
+	}
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Minute)
+	defer cancel()
+	cfg := petek.Config{Snapshot: "alel-base", TTL: "1h", Dir: "/home/boxd/alel"}
+	if err := petek.Remove(ctx, "petek-e2e-boot"); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if err := petek.Remove(context.Background(), "petek-e2e-boot"); err != nil {
+			t.Errorf("cleanup: %v; remove VM petek-e2e-boot by hand", err)
+		}
+	})
+
+	// The VM is not there yet: no tab, at once.
+	_, err := petek.FindTab(ctx, "petek-e2e-boot", "echo")
+	assert.EqualText(t, fmt.Sprint(err), "no tab: VM petek-e2e-boot is gone")
+
+	upErr := make(chan error, 1)
+	go func() {
+		_, err := petek.Up(ctx, "petek-e2e-boot", cfg)
+		upErr <- err
+	}()
+	// Poll from the start. Some calls land while boxd lists the VM and its
+	// DNS is down. None may fail with an ssh error.
+	for {
+		_, err := petek.FindTab(ctx, "petek-e2e-boot", "echo")
+		if err != nil && !errors.Is(err, petek.ErrNoTab) {
+			t.Fatalf("FindTab while the VM boots: %v, want a tab or ErrNoTab", err)
+		}
+		select {
+		case err := <-upErr:
+			if err != nil {
+				t.Fatal(err)
+			}
+			_, err = petek.FindTab(ctx, "petek-e2e-boot", "echo")
+			assert.EqualText(t, fmt.Sprint(err), `no tab: petek-e2e-boot has no tab "echo"`)
+			return
+		case <-time.After(200 * time.Millisecond):
+		}
+	}
+}

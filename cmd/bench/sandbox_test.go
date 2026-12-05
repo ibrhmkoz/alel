@@ -198,3 +198,62 @@ func TestTimingExcludesTheSandbox(t *testing.T) {
 		t.Errorf("the timed run should read 1s on the fake clock: %s", stderr.String())
 	}
 }
+
+// Each run works in its own copy of the repository. A build that writes
+// next to the sources (a cache in .git, a file in the tree) neither
+// reaches the next run nor changes the corpus.
+func TestEachRunWorksInACopyOfTheRepository(t *testing.T) {
+	corpus, ref, rerun := t.TempDir(), t.TempDir(), t.TempDir()
+	writeFile(t, filepath.Join(corpus, "m", "go.mod"), "module example.com/m\n\ngo 1.21\n")
+	writeFile(t, filepath.Join(corpus, "m", "sub", "keep"), "x\n")
+	if err := os.Symlink("sub/keep", filepath.Join(corpus, "m", "link")); err != nil {
+		t.Fatal(err)
+	}
+	if err := refMatrix(false).Write(filepath.Join(ref, "m")); err != nil {
+		t.Fatal(err)
+	}
+	if err := refMatrix(true).Write(filepath.Join(rerun, "m")); err != nil {
+		t.Fatal(err)
+	}
+	bins := t.TempDir()
+	log := filepath.Join(bins, "cwd.log")
+	script := "#!/bin/sh\necho \"$(pwd) $(ls -A | tr '\\n' ' ')\" >> " + log + "\ntouch leak-in-tree\necho '{\"file\":\"p.go\",\"line\":1,\"verdict\":\"killed\"}'\n"
+	if err := os.WriteFile(filepath.Join(bins, "fake"), []byte(script), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	var stdout, stderr strings.Builder
+	code := cli(t.Context(), []string{"-corpus", corpus, "-ref", ref, "-rerun", rerun, "-repos", "m", "-reps", "2", "-j", "1", "-seeds", "1", filepath.Join(bins, "fake")}, &stdout, &stderr)
+	if code != 0 {
+		t.Fatalf("exit %d: %s%s", code, stdout.String(), stderr.String())
+	}
+	data, err := os.ReadFile(log)
+	if err != nil {
+		t.Fatal(err)
+	}
+	dirs := map[string]bool{}
+	lines := strings.Split(strings.TrimSpace(string(data)), "\n")
+	if len(lines) != 3 {
+		t.Fatalf("want 3 runs, got:\n%s", data)
+	}
+	for i, l := range lines {
+		cwd, listing, _ := strings.Cut(l, " ")
+		if cwd == filepath.Join(corpus, "m") || dirs[cwd] {
+			t.Errorf("run %d works in %s: the corpus, or a directory an earlier run used", i, cwd)
+		}
+		dirs[cwd] = true
+		if strings.Contains(listing, "leak-in-tree") || !strings.Contains(listing, "go.mod") || !strings.Contains(listing, "link") {
+			t.Errorf("run %d sees %q, want a clean copy with go.mod and the symlink", i, listing)
+		}
+	}
+	if _, err := os.Stat(filepath.Join(corpus, "m", "leak-in-tree")); err == nil {
+		t.Error("a run wrote into the corpus")
+	}
+}
+
+func TestARepositoryThatCannotBeCopiedIsAnError(t *testing.T) {
+	b := bench{tools: toolchain{warm: t.TempDir()}}
+	_, _, err := b.mutantOn(t.Context(), bin{"x", "/bin/true"}, filepath.Join(t.TempDir(), "gone"), "./...")
+	if err == nil || !strings.Contains(err.Error(), "copying") {
+		t.Errorf("a missing repository: %v, want an error saying copying", err)
+	}
+}

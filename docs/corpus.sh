@@ -57,6 +57,9 @@ echo "$corpus" | while read -r name url commit; do
 		git -C "$src" fetch -q --depth 1 origin "$commit"
 		git -C "$src" checkout -q --detach "$commit"
 	fi
+	# A clone left dirty by an earlier run starts clean.
+	git -C "$src" reset -q --hard "$commit"
+	git -C "$src" clean -fdxq
 	[ -z "${CLONE_ONLY:-}" ] || continue
 
 	out="$out_root/$name"

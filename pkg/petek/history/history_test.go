@@ -608,7 +608,7 @@ func TestFailedWaitIsNotChecked(t *testing.T) {
 	assert.EqualText(t, check(t, `
 {"process":0,"command":"run","args":["a","claude"],"start_ns":0,"end_ns":10,"output":"claude"}
 {"process":0,"command":"send","args":["a","claude","note 7"],"start_ns":20,"end_ns":30}
-{"process":4,"command":"stop","args":["a"],"start_ns":35,"end_ns":60}
+{"process":4,"command":"drop-host","args":["a"],"start_ns":35,"end_ns":60}
 {"process":0,"command":"wait","args":["a","claude"],"start_ns":40,"end_ns":50,"error":"host a.petek could not be reached"}
 `), "")
 }

@@ -168,14 +168,14 @@ func ride[T any](ctx context.Context, try func(context.Context) (T, error), gone
 			if errors.Is(err, ctx.Err()) {
 				return zero, err
 			}
-			return zero, fmt.Errorf("%w: last error: %v", ctx.Err(), err)
+			return zero, fmt.Errorf("%w: last error: %w", ctx.Err(), err)
 		}
 		if goneErr := gone(ctx); goneErr != nil {
 			return zero, goneErr
 		}
 		select {
 		case <-ctx.Done():
-			return zero, fmt.Errorf("%w: last error: %v", ctx.Err(), err)
+			return zero, fmt.Errorf("%w: last error: %w", ctx.Err(), err)
 		case <-time.After(pause):
 		}
 	}

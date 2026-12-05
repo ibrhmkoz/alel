@@ -828,3 +828,33 @@ func consume(...float64) {}
 		`)
 	}
 }
+
+func TestIgnoreReason(t *testing.T) {
+	src := `package p
+
+func f(n int) int {
+	a := n + 1 //alel:ignore same result either way
+	b := n + 2 //alel:ignore
+	// alel:ignore  alone above
+	c := n + 3
+	/* alel:ignore block */ d := n + 4
+	return a + b + c + d
+}
+`
+	fset := token.NewFileSet()
+	f, err := parser.ParseFile(fset, "p.go", src, parser.ParseComments)
+	if err != nil {
+		t.Fatal(err)
+	}
+	info := &types.Info{Types: map[ast.Expr]types.TypeAndValue{}, Defs: map[*ast.Ident]types.Object{}, Uses: map[*ast.Ident]types.Object{}, Selections: map[*ast.SelectorExpr]*types.Selection{}}
+	if _, err := (&types.Config{Importer: stdImporter}).Check("p", fset, []*ast.File{f}, info); err != nil {
+		t.Fatal(err)
+	}
+	seen := map[int]string{}
+	for _, m := range mutant.Find(fset, f, []byte(src), info) {
+		if m.Arid == "alel:ignore" {
+			seen[m.Pos.Line] = m.Ignore
+		}
+	}
+	assert.EqualText(t, fmt.Sprint(seen), `map[4:same result either way 5: 7:alone above 9:block]`)
+}

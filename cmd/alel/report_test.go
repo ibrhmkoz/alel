@@ -661,3 +661,79 @@ func TestReportNamesOnlyTestsThatPassed(t *testing.T) {
 		1 mutants: 0 killed, 1 survived, 0 not covered, 0 timed out, 0 did not build
 	`)
 }
+
+func TestChooseLogsIgnoredLines(t *testing.T) {
+	ms := []mutant.Mutant{
+		at(3, "a", ""),
+		{Pos: token.Position{Line: 7}, Mutated: "b", Arid: "alel:ignore", Ignore: "same result"},
+		{Pos: token.Position{Line: 7}, Mutated: "c", Arid: "alel:ignore", Ignore: "same result"},
+		arid(10, "h"),
+	}
+	log := &ignoreLog{}
+	choose(options{ignored: log}, "/src/p.go", ms)
+	choose(options{ignored: log}, "/src/a.go", ms)
+	assert.EqualText(t, fmt.Sprint(log.lines()), "[{/src/a.go 7 same result} {/src/p.go 7 same result}]")
+
+	// -arid runs them, so nothing is left out.
+	log = &ignoreLog{}
+	choose(options{arid: true, ignored: log}, "/src/p.go", ms)
+	assert.EqualText(t, fmt.Sprint(log.lines()), "[]")
+
+	// A line outside the diff is not this run's to report.
+	diff := unidiff.Parse([]byte("+++ b/p.go\n@@ -3 +3 @@\n"))
+	log = &ignoreLog{}
+	choose(options{diff: &diff, diffRoot: "/src", ignored: log}, "/src/p.go", ms)
+	assert.EqualText(t, fmt.Sprint(log.lines()), "[]")
+}
+
+func TestRenderIgnored(t *testing.T) {
+	m := &killmatrix.Matrix{
+		Mutants: []killmatrix.Mutant{
+			{ID: 1, Path: "/src/a.go", Line: 1, Col: 4, Operator: mutant.ROR, Original: "b > 0", Mutated: "b >= 0", Compiled: true},
+		},
+		Results: []killmatrix.Result{{MutantID: 1, TestID: 1, Status: killmatrix.Killed}},
+		Ignored: []killmatrix.Ignored{
+			{Path: "/src/a.go", Line: 12},
+			{Path: "/src/b.go", Line: 9, Reason: "fast path: same result"},
+		},
+	}
+	read := func(path string) ([]byte, error) { return nil, nil }
+	took := time.Second
+
+	assert.EqualText(t, render(outputReport, m, "/src", read, took, false), `
+		1 mutants: 1 killed, 0 survived, 0 not covered, 0 timed out, 0 did not build
+		2 ignored (-v lists them)
+		in 1s
+	`)
+	assert.EqualText(t, render(outputReport, m, "/src", read, took, true), `
+		1 mutants: 1 killed, 0 survived, 0 not covered, 0 timed out, 0 did not build
+		a.go 1/1
+		ignored  a.go:12  (no reason given)
+		ignored  b.go:9  fast path: same result
+		2 ignored
+		in 1s
+	`)
+	assert.EqualText(t, render(outputJSON, m, "/src", read, took, true), `
+		{"file":"a.go","line":1,"col":4,"operator":"ROR","original":"b > 0","mutated":"b >= 0","verdict":"killed"}
+	`)
+}
+
+func TestIgnoreLogSorts(t *testing.T) {
+	log := &ignoreLog{}
+	for _, line := range []int{40, 3, 12, 7, 25, 9, 30, 2} {
+		log.add("/src/b.go", line, "")
+	}
+	for _, line := range []int{5, 1} {
+		log.add("/src/a.go", line, "")
+	}
+	var got []string
+	for _, ig := range log.lines() {
+		got = append(got, fmt.Sprintf("%s:%d", ig.Path, ig.Line))
+	}
+	assert.EqualText(t, strings.Join(got, " "), "/src/a.go:1 /src/a.go:5 /src/b.go:2 /src/b.go:3 /src/b.go:7 /src/b.go:9 /src/b.go:12 /src/b.go:25 /src/b.go:30 /src/b.go:40")
+}
+
+func TestIgnoredLinesPathOutsideRoot(t *testing.T) {
+	m := &killmatrix.Matrix{Ignored: []killmatrix.Ignored{{Path: "/src/a.go", Line: 1, Reason: "r"}}}
+	assert.EqualText(t, ignoredLines(m, "relative"), "ignored  /src/a.go:1  r\n")
+}

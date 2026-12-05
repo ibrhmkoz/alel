@@ -14,9 +14,9 @@ letters, digits and dashes. Use the task's slug, e.g. `14-ignore-reporting`.
 
 ```sh
 kovan run NAME claude "TASK"       # VM NAME (made if missing) + Claude on TASK
-kovan wait NAME                    # until the agent stops working, prints its status
+kovan wait NAME                    # until the agent answers the last send, prints its status
 kovan screen NAME                  # what the agent's tab shows now
-kovan send NAME "MESSAGE"          # a follow-up; returns once the agent took it
+kovan send NAME "MESSAGE"          # a follow-up; returns at once, prints nothing
 kovan send NAME - <<'EOF'          # a long or multi-line message, from stdin
 ...
 EOF
@@ -26,11 +26,17 @@ kovan rm NAME                      # VM gone; safe to repeat
 
 - `run` takes `claude` or `agy`. With one agent on a VM, `send`, `wait`
   and `screen` find it alone. With more, name its tab: `kovan wait NAME claude-2`.
+- `send` never waits. You can send to a busy agent: it takes the
+  message now, or after its turn. Use `wait` after `send` to get the
+  answer. If the answer is not to your message, `wait` again. This
+  happens when you send while the agent works: `wait` may end at the end
+  of the turn it was in.
 - `wait` prints a line like `claude [done]` or `agy [blocked]: ...`.
   `blocked` means the agent asks something: read `kovan screen NAME`,
   then answer with `kovan send`.
 - `wait` can take a long time. Run it in the background, one per VM,
-  and do other work meanwhile.
+  and do other work meanwhile. It keeps going through network drops,
+  such as a sleeping laptop. It fails only if the tab or VM is gone.
 - Always `send` through kovan, never `rex send`. Pasting through kovan
   keeps a multi-line message whole; raw newlines would submit it early.
 - Check results on GitHub, not on the screen: `gh pr list --head BRANCH`.

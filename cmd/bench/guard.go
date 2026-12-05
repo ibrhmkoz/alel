@@ -8,17 +8,38 @@ import (
 	"strings"
 )
 
-// judge lists what scores a build: this command, the reference matrices
-// and held-out faults (docs/data*), the labels, the corpus pins, and the
-// scripts that run them. The gate reads all of them from the base commit.
-// A pull request that changes one cannot be judged by its own change.
+// judge lists what scores a build: this command and the repo packages it
+// imports, the reference matrices and held-out faults (docs/data*), the
+// labels, the corpus pins, the scripts and workflow that run them, and the
+// module files. The gate reads them from the base commit. A pull request
+// that changes one cannot be judged by its own change.
+//
+// Packages that cmd/bench reaches only through internal/killmatrix, such as
+// internal/mutant, are what the gate measures, not part of the judge.
 var judge = []string{
 	"cmd/bench/",
+	"internal/killmatrix/",
+	"pkg/adequacy/",
+	"pkg/ndjson/",
 	"docs/data",
 	"docs/labels/",
 	"docs/corpus.sh",
 	"scripts/bench",
 	".github/workflows/bench.yml",
+	".github/actions/toolchain/",
+	"go.mod",
+	"go.sum",
+}
+
+// judgeGlob is a judge entry as a path filter of a GitHub workflow.
+func judgeGlob(entry string) string {
+	switch {
+	case entry == "docs/data":
+		return "docs/data*/**"
+	case strings.HasSuffix(entry, "/"):
+		return entry + "**"
+	}
+	return entry
 }
 
 // judgeChanges returns the files that HEAD changes against base, in dir,

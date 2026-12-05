@@ -54,6 +54,10 @@ func TestGuardFailsWhenTheJudgeChanges(t *testing.T) {
 		"docs/corpus.sh",
 		"scripts/bench",
 		".github/workflows/bench.yml",
+		".github/actions/toolchain/action.yml",
+		"pkg/adequacy/adequacy.go",
+		"go.mod",
+		"go.sum",
 	} {
 		git("checkout", "-q", "-B", "change", "main")
 		writeFile(t, filepath.Join(repo, name), "z\n")

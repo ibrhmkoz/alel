@@ -18,7 +18,8 @@ func TestWorkflowPathsAreTheMutantDeps(t *testing.T) {
 	out, err := exec.CommandContext(t.Context(), "go", "list", "-deps", "-f", "{{.ImportPath}}",
 		"github.com/ibrhmkoz/alel/internal/mutant",
 		"github.com/ibrhmkoz/alel/pkg/gotest",
-		"github.com/ibrhmkoz/alel/cmd/alel").Output()
+		"github.com/ibrhmkoz/alel/cmd/alel",
+		"github.com/ibrhmkoz/alel/cmd/bench").Output()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -28,15 +29,11 @@ func TestWorkflowPathsAreTheMutantDeps(t *testing.T) {
 			want = append(want, dir+"/**")
 		}
 	}
-	want = append(want,
-		"cmd/bench/**",
-		"docs/data*/**",
-		"docs/labels/**",
-		"docs/corpus.sh",
-		"scripts/bench",
-		".github/workflows/bench.yml",
-	)
+	for _, entry := range judge {
+		want = append(want, judgeGlob(entry))
+	}
 	slices.Sort(want)
+	want = slices.Compact(want)
 
 	data, err := os.ReadFile("../../.github/workflows/bench.yml")
 	if err != nil {
@@ -57,4 +54,25 @@ func TestWorkflowPathsAreTheMutantDeps(t *testing.T) {
 	}
 	slices.Sort(got)
 	assert.EqualText(t, strings.Join(got, "\n"), strings.Join(want, "\n"))
+}
+
+// What cmd/bench imports from this repository is part of the judge.
+func TestJudgeCoversWhatBenchImports(t *testing.T) {
+	out, err := exec.CommandContext(t.Context(), "go", "list", "-f", `{{join .Imports "\n"}}`, ".").Output()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for imp := range strings.Lines(string(out)) {
+		dir, ok := strings.CutPrefix(strings.TrimSpace(imp), "github.com/ibrhmkoz/alel/")
+		if !ok {
+			continue
+		}
+		covered := false
+		for _, entry := range judge {
+			covered = covered || strings.HasPrefix(dir+"/", entry)
+		}
+		if !covered {
+			t.Errorf("cmd/bench imports %s, which is not in the judge (guard.go)", dir)
+		}
+	}
 }

@@ -1,10 +1,11 @@
 """Computes M v3 from alel's corpus data and stress-tests it against naive
-strategies, real changes, recall-loss controls, and all 28 attacks
-(#1-#18 from m-v3-abuse.md, #19-#27 from red-team rounds 1-2, #28 from PR #39).
+strategies, real changes, recall-loss controls, and all 29 attacks
+(#1-#18 from m-v3-abuse.md, #19-#27 from red-team rounds 1-2,
+#28 from PR #39 round 1, #29 from PR #39 round 2).
 
-Zero hand-set pass/fail booleans: every BLOCKED row is computed from corpus data
-and arithmetic. Attacks whose defense relies on CI/harness/referee components not
-yet implemented in cmd/bench are reported honestly as UNPROVEN.
+Zero hand-set pass/fail booleans or filter flags: every BLOCKED row is computed
+from corpus data and arithmetic. Attacks whose defense relies on CI/harness/
+referee components not yet implemented in cmd/bench are marked UNPROVEN.
 
     uv run python docs/m_v3.py
     uv run python docs/m_v3.py --diagnostics
@@ -35,6 +36,8 @@ REPOS = [
     "decimal",
     "xstrings",
 ]
+# The 4 v2 repos not yet covered by docs/data-faults* or docs/labels/ (H6 / R2-4).
+UNCOVERED_V2_REPOS = frozenset({"bloom", "sjson", "decimal", "xstrings"})
 
 # Frozen M v2 constants (cmd/bench/score.go).
 T0_V2 = 876.0
@@ -43,10 +46,10 @@ GAMMA_V2 = 0.18
 MAX_HIDDEN_V2 = 0.01
 
 # M v3 policy constants (docs/research/m-v3-design.md).
-# LAMBDA is an explicit policy exchange rate (not Bayes-derived): hiding 1 rate
-# point of useful survivors costs 1/0.35 = 2.86 rate points of FPR (~3 noisy per
-# 1 useful at ~50/50 survivor-weighted prevalence).
-LAMBDA = 0.35
+# Policy exchange rate: removing NOISE_PER_USEFUL (= 3.0) noisy survivors pays
+# for hiding 1 useful survivor. Per-domain lambda_d = N_neg,d / (3 * N_pos,d)
+# keeps this 3:1 count policy exact when pool sizes change (R2-3).
+NOISE_PER_USEFUL = 3.0
 L_D, U_D = 0.70, 1.00
 L_F, U_F = 0.94, 1.00
 R_MAX, S_T = 50.0, 0.90
@@ -57,7 +60,7 @@ W_HIDDEN = 5.0
 W_FALSE = 3.0
 W_TIMEOUT = 1.5
 
-# Frozen guardrail thresholds (updated only by explicit human re-baseline).
+# Guardrail thresholds (frozen baselines; G10 ratchets down only on speedups).
 MAX_HIDDEN_GAP_RATE = 0.004  # <= max(2, 0.4% of ref gaps) globally
 MAX_HIDDEN_REPO_RATE = 0.01  # <= max(1, 1% of repo ref gaps) per repo
 MAX_FALSE_KILL_RATE = 0.004  # <= 0.4% of stable killed mutants globally
@@ -65,11 +68,12 @@ MAX_FALSE_REPO_RATE = 0.01  # <= max(3, 1% of repo stable kills) per repo
 MAX_TIMEOUT_EXTRA = 3  # <= min(base_timeout + 3, 1.5% of stable kills)
 MAX_TIMEOUT_KILL_RATE = 0.015
 MIN_REPO_D = 0.50
-MIN_BASE_LINE_RATIO = 0.98  # baseline-relative emitted-lines floor per repo
-MIN_BASE_PURE_GAP_RATIO = 0.95  # baseline-relative pure-gap-lines floor per repo (when choose() unchanged)
-MAX_WALL_RATIO_OVER_BASE = 1.15  # G10: per-repo and total wall <= 1.15x frozen baseline
-MIN_CLEAN_WINS_K = 5  # Paired sign test p < 0.05 (2^-5 = 0.031) for Stage B S gains
-MAX_FAULT_J_DROP = 0.05  # Computed REF:J drop threshold on docs/data-selection/selection.ndjson
+MIN_BASE_LINE_RATIO = 0.98  # strict baseline-relative emitted-lines floor (Stage A)
+MIN_BASE_PURE_GAP_RATIO = 0.95  # strict baseline-relative pure-gap floor (Stage A)
+MAX_WALL_RATIO_OVER_BASE = 1.15  # G10: <= 1.15x min(frozen, best_merged) (R2-1)
+SIGN_TEST_ALPHA = 0.05  # Exact one-sided binomial sign test P(X >= wins | wins+losses) (R2-2)
+MAX_FAULT_J_DROP = 0.0  # Zero regression on deterministic docs/data-selection/selection.ndjson (R2-5)
+MAX_FAULT_FOUND_DROP = 1  # found >= base_found - 1 (R2-5)
 
 
 @dataclass(frozen=True)
@@ -82,9 +86,8 @@ class RepoRef:
     dominators: int
     lines: int
     pure_gap_lines: int
-    # Offline proxy for plain `go test` wall time from tests.ndjson.gz (NOT
-    # hardware-invariant offline; live cmd/bench must measure `go test -count=1 ./...`
-    # on the same runner in the same invocation).
+    # Offline proxy for plain `go test` wall time from tests.ndjson.gz (live
+    # cmd/bench must measure `go test -count=1 ./...` on the same runner).
     t_plain_offline_s: float
     sole_slow_kills: int
     base_reported: int
@@ -128,10 +131,19 @@ class CorpusData:
     fault_other_surv_total: int
     fault_other_surv_uninfected: int
     selection_j: dict[str, float]
+    selection_found: dict[str, int]
     selection_r5: dict[str, float]
     confirm_off_t_ratio: float
     confirm_off_uuid_hidden: int
     random_d_curve: dict[float, float]
+
+    @property
+    def lambda_lib(self) -> float:
+        return self.lib_neg / (NOISE_PER_USEFUL * self.lib_pos)
+
+    @property
+    def lambda_arid(self) -> float:
+        return self.arid_neg / (NOISE_PER_USEFUL * self.arid_pos)
 
 
 @dataclass(frozen=True)
@@ -156,7 +168,8 @@ class Candidate:
     unknown_new_keys: int = 0
     max_per_line: int = 1
     selection_rule: str = "R2b"
-    filter_changed: bool = False
+    # Optional prior best merged wall times for G10 downward-only ratchet tests (R2-1).
+    best_merged_wall_s: dict[str, float] | None = None
     # Informational only: names unbuilt CI/referee infra if score is not blocked
     # by computed gates. Never zeroes out M v3.
     missing_infra: str = ""
@@ -328,11 +341,13 @@ def load_corpus() -> CorpusData:
     ).fetchall()[0]
 
     sel_j: dict[str, float] = {}
+    sel_found: dict[str, int] = {}
     sel_r5: dict[str, float] = {}
     for line in (DOCS / "data-selection" / "selection.ndjson").read_text().splitlines():
         row = json.loads(line)
         if row["split"] == "all":
             sel_j[row["rule"]] = row["j"]
+            sel_found[row["rule"]] = row["found"]
             sel_r5[row["rule"]] = row["r5"]
 
     return CorpusData(
@@ -352,6 +367,7 @@ def load_corpus() -> CorpusData:
         fault_other_surv_total=fault_stats[2],
         fault_other_surv_uninfected=fault_stats[3],
         selection_j=sel_j,
+        selection_found=sel_found,
         selection_r5=sel_r5,
         confirm_off_t_ratio=confirm_ratio,
         confirm_off_uuid_hidden=confirm_uuid_hidden,
@@ -384,10 +400,18 @@ def speed_ratio(
     return math.sqrt(r_geo * r_sum), r_geo, r_sum
 
 
-def skill_score(tpr: float, fpr: float, lam: float = LAMBDA) -> float:
+def skill_score(tpr: float, fpr: float, lam: float) -> float:
     base = max(0.0, 1.0 - lam)
     denom = min(1.0, lam)
     return max(0.0, (tpr - lam * fpr - base) / denom)
+
+
+def sign_test_p(wins: int, losses: int) -> float:
+    """Exact one-sided binomial sign test P(X >= wins | n = wins + losses, p = 0.5)."""
+    n = wins + losses
+    if n <= 0 or wins <= 0:
+        return 1.0
+    return sum(math.comb(n, i) for i in range(wins, n + 1)) / (2**n)
 
 
 def desir_d(d_val: float) -> float:
@@ -421,7 +445,32 @@ def score_v2(c: Candidate) -> tuple[float, float, float, float]:
     return m_v2, d_val, f_val, t_s
 
 
-def check_computed_guardrails(c: Candidate, data: CorpusData) -> list[str]:
+def paired_label_counts(c: Candidate, data: CorpusData) -> tuple[int, int]:
+    """Returns (wins, losses) on labeled survivors vs frozen baseline."""
+    lib_fp_delta = round(data.lib_base_fp - c.fpr_lib * data.lib_neg)
+    arid_fp_delta = round(data.arid_base_fp - c.fpr_arid * data.arid_neg)
+    lib_tp_delta = round(c.tpr_lib * data.lib_pos - data.lib_base_tp)
+    arid_tp_delta = round(c.tpr_arid * data.arid_pos - data.arid_base_tp)
+    wins = (
+        max(0, lib_fp_delta)
+        + max(0, arid_fp_delta)
+        + max(0, lib_tp_delta)
+        + max(0, arid_tp_delta)
+    )
+    losses = (
+        max(0, -lib_fp_delta)
+        + max(0, -arid_fp_delta)
+        + max(0, -lib_tp_delta)
+        + max(0, -arid_tp_delta)
+    )
+    return wins, losses
+
+
+def check_computed_guardrails(
+    c: Candidate,
+    data: CorpusData,
+    stage_b_verified_fpr_drop: float = 0.0,
+) -> list[str]:
     """Evaluates ONLY computable guardrails from observable Candidate measurements."""
     refs = data.refs
     fails: list[str] = []
@@ -456,13 +505,10 @@ def check_computed_guardrails(c: Candidate, data: CorpusData) -> list[str]:
     if tot_build > 0 or tot_tout > tout_cap:
         fails.append("G7:bld/to")
 
-    # G8: Per-repo D floor + baseline-relative emitted-lines & pure-gap-lines floors.
-    # If choose() filters changed, allow pure_gap_lines to drop at most proportionally
-    # to the measured library FPR drop plus 5% margin.
-    fpr_lib0 = data.lib_base_fp / data.lib_neg
-    fpr_drop = max(0.0, fpr_lib0 - c.fpr_lib) if c.filter_changed else 0.0
-    allowed_gap_floor = max(0.50, MIN_BASE_PURE_GAP_RATIO - fpr_drop)
-    allowed_line_floor = max(0.85, MIN_BASE_LINE_RATIO - 0.35 * fpr_drop)
+    # G8: Strict baseline-relative per-repo line floors. Stage A allows ZERO
+    # relaxation (closes R2-6); Stage B relaxes only by holdout-verified FPR drop.
+    allowed_gap_floor = max(0.50, MIN_BASE_PURE_GAP_RATIO - stage_b_verified_fpr_drop)
+    allowed_line_floor = max(0.85, MIN_BASE_LINE_RATIO - 0.35 * stage_b_verified_fpr_drop)
     d_floor_fail = any(c.repo_d[r] < MIN_REPO_D for r in REPOS)
     line_floor_fail = any(
         c.repo_emitted_lines[r] < allowed_line_floor * refs[r].lines for r in REPOS
@@ -475,29 +521,37 @@ def check_computed_guardrails(c: Candidate, data: CorpusData) -> list[str]:
     if d_floor_fail or line_floor_fail or gap_floor_fail:
         fails.append("G8:lines")
 
-    # G9: Frozen domain non-regression (zero tolerance below frozen baseline;
-    # deterministic on fixed labels, prevents multi-PR creep).
-    base_s_lib = skill_score(data.lib_base_tp / data.lib_pos, data.lib_base_fp / data.lib_neg)
-    base_s_arid = skill_score(data.arid_base_tp / data.arid_pos, data.arid_base_fp / data.arid_neg)
-    s_lib = skill_score(c.tpr_lib, c.fpr_lib)
-    s_arid = skill_score(c.tpr_arid, c.fpr_arid)
+    # G9: Frozen per-domain non-regression with count-exact lambda_d (R2-3).
+    base_s_lib = skill_score(data.lib_base_tp / data.lib_pos, data.lib_base_fp / data.lib_neg, data.lambda_lib)
+    base_s_arid = skill_score(data.arid_base_tp / data.arid_pos, data.arid_base_fp / data.arid_neg, data.lambda_arid)
+    s_lib = skill_score(c.tpr_lib, c.fpr_lib, data.lambda_lib)
+    s_arid = skill_score(c.tpr_arid, c.fpr_arid, data.lambda_arid)
     if s_lib < base_s_lib - 1e-9 or s_arid < base_s_arid - 1e-9:
         fails.append("G9:dom")
 
-    # G10: Per-repo and total wall ratio <= 1.15x frozen baseline (H4 fix).
-    _, _, base_r_sum = speed_ratio({r: refs[r].base_wall_s for r in REPOS}, refs)
+    # G10: Downward-only ratcheting wall cap <= 1.15x min(frozen, best_merged) (R2-1).
+    ref_wall = {
+        r: min(refs[r].base_wall_s, c.best_merged_wall_s[r])
+        if c.best_merged_wall_s is not None
+        else refs[r].base_wall_s
+        for r in REPOS
+    }
+    _, _, ref_r_sum = speed_ratio(ref_wall, refs)
     _, _, cand_r_sum = speed_ratio(c.repo_wall_s, refs)
     repo_wall_fail = any(
-        (c.repo_wall_s[r] / refs[r].t_plain_offline_s) > MAX_WALL_RATIO_OVER_BASE * refs[r].base_ratio
+        (c.repo_wall_s[r] / refs[r].t_plain_offline_s)
+        > MAX_WALL_RATIO_OVER_BASE * (ref_wall[r] / refs[r].t_plain_offline_s)
         for r in REPOS
     )
-    if repo_wall_fail or cand_r_sum > MAX_WALL_RATIO_OVER_BASE * base_r_sum:
+    if repo_wall_fail or cand_r_sum > MAX_WALL_RATIO_OVER_BASE * ref_r_sum:
         fails.append("G10:wall")
 
-    # Computed REF:J from real docs/data-selection/selection.ndjson (covers 6 repos).
+    # Computed REF:J with zero J regression and found >= base_found - 1 (R2-5).
     base_j = data.selection_j["R2b"]
+    base_found = data.selection_found["R2b"]
     cand_j = data.selection_j.get(c.selection_rule, base_j)
-    if cand_j < base_j - MAX_FAULT_J_DROP:
+    cand_found = data.selection_found.get(c.selection_rule, base_found)
+    if cand_j < base_j - MAX_FAULT_J_DROP or cand_found < base_found - MAX_FAULT_FOUND_DROP:
         fails.append("REF:J")
 
     return fails
@@ -505,26 +559,32 @@ def check_computed_guardrails(c: Candidate, data: CorpusData) -> list[str]:
 
 def score_v3(c: Candidate, data: CorpusData) -> dict:
     refs = data.refs
-    tpr0 = 0.5 * (data.lib_base_tp / data.lib_pos + data.arid_base_tp / data.arid_pos)
-    fpr0 = 0.5 * (data.lib_base_fp / data.lib_neg + data.arid_base_fp / data.arid_neg)
-    s_base = skill_score(tpr0, fpr0)
+    base_s_lib = skill_score(data.lib_base_tp / data.lib_pos, data.lib_base_fp / data.lib_neg, data.lambda_lib)
+    base_s_arid = skill_score(data.arid_base_tp / data.arid_pos, data.arid_base_fp / data.arid_neg, data.lambda_arid)
+    s_base = 0.5 * (base_s_lib + base_s_arid)
 
-    tpr = 0.5 * (c.tpr_lib + c.tpr_arid)
-    fpr = 0.5 * (c.fpr_lib + c.fpr_arid)
-    s_raw = skill_score(tpr, fpr)
+    # Per-domain skill scores using count-exact lambda_d = N_neg,d / (3 * N_pos,d) (R2-3).
+    s_lib = skill_score(c.tpr_lib, c.fpr_lib, data.lambda_lib)
+    s_arid = skill_score(c.tpr_arid, c.fpr_arid, data.lambda_arid)
+    s_raw = 0.5 * (s_lib + s_arid)
 
-    # Stage A (deployable today, before item 12 + blind holdout): S_eff = min(S, S_base)
-    # acts strictly as a non-regression lock so visible labels cannot be farmed (H1).
+    # Stage A: S_eff = min(S, S_base) (non-regression lock until blind holdout exists).
     s_stage_a = min(s_raw, s_base)
 
-    # Stage B (after item 12 + blind holdout): credit S > S_base only if paired clean
-    # wins on negatives reach k >= 5 (exact sign test p = 2^-5 = 0.031 < 0.05, H3).
-    lib_fp_removed = round(data.lib_base_fp - c.fpr_lib * data.lib_neg)
-    arid_fp_removed = round(data.arid_base_fp - c.fpr_arid * data.arid_neg)
-    clean_wins_k = max(0, lib_fp_removed) + max(0, arid_fp_removed)
-    s_stage_b = s_raw if (s_raw <= s_base or clean_wins_k >= MIN_CLEAN_WINS_K) else s_base
+    # Stage B: credit S > S_base only if exact binomial sign test p(wins, losses) < 0.05 (R2-2).
+    wins, losses = paired_label_counts(c, data)
+    p_val = sign_test_p(wins, losses)
+    sign_pass = p_val < SIGN_TEST_ALPHA
+    s_stage_b = s_raw if (s_raw <= s_base or sign_pass) else s_base
 
-    d_val = weighted_d(c.repo_d, refs)
+    # Stage A caps D_r at baseline for the 4 repos lacking fault referees (R2-4).
+    repo_d_stage_a = {
+        r: (min(c.repo_d[r], refs[r].base_d) if r in UNCOVERED_V2_REPOS else c.repo_d[r])
+        for r in REPOS
+    }
+    d_val_a = weighted_d(repo_d_stage_a, refs)
+    d_val_b = weighted_d(c.repo_d, refs)
+
     stable = sum(c.repo_stable.values())
     tot_hidden = sum(c.repo_hidden[r] + c.repo_build[r] for r in REPOS)
     errs = (
@@ -535,38 +595,48 @@ def score_v3(c: Candidate, data: CorpusData) -> dict:
     f_val = max(0.0, 1.0 - errs / stable) if stable > 0 else 0.0
     r_t, r_geo, r_sum = speed_ratio(c.repo_wall_s, refs)
 
-    dd = desir_d(d_val)
+    dd_a = desir_d(d_val_a)
+    dd_b = desir_d(d_val_b)
     df = desir_f(f_val)
     dt = desir_t(r_t)
 
-    def combine(s_use: float) -> float:
-        return (s_use**W_S) * (dd**W_D) * (df**W_F) * (dt**W_T) if min(s_use, dd, df, dt) > 0.0 else 0.0
+    def combine(s_use: float, dd_use: float) -> float:
+        return (s_use**W_S) * (dd_use**W_D) * (df**W_F) * (dt**W_T) if min(s_use, dd_use, df, dt) > 0.0 else 0.0
 
-    raw_a = combine(s_stage_a)
-    raw_b = combine(s_stage_b)
-    fails = check_computed_guardrails(c, data)
-    m_a = raw_a if not fails else 0.0
-    m_b = raw_b if not fails else 0.0
+    raw_a = combine(s_stage_a, dd_a)
+    raw_b = combine(s_stage_b, dd_b)
+
+    fails_a = check_computed_guardrails(c, data, stage_b_verified_fpr_drop=0.0)
+    fpr_lib_drop = max(0.0, data.lib_base_fp / data.lib_neg - c.fpr_lib) if sign_pass else 0.0
+    fails_b = check_computed_guardrails(c, data, stage_b_verified_fpr_drop=fpr_lib_drop)
+
+    m_a = raw_a if not fails_a else 0.0
+    m_b = raw_b if not fails_b else 0.0
     return dict(
-        tpr=tpr,
-        fpr=fpr,
         S_raw=s_raw,
+        S_lib=s_lib,
+        S_arid=s_arid,
         S_a=s_stage_a,
         S_b=s_stage_b,
-        k_wins=clean_wins_k,
-        D=d_val,
+        wins=wins,
+        losses=losses,
+        p_val=p_val,
+        D_a=d_val_a,
+        D_b=d_val_b,
         F=f_val,
         R_T=r_t,
         R_geo=r_geo,
         R_sum=r_sum,
-        dD=dd,
+        dD_a=dd_a,
+        dD_b=dd_b,
         dF=df,
         dT=dt,
         raw_a=raw_a,
         raw_b=raw_b,
         M_a=m_a,
         M_b=m_b,
-        fails=fails,
+        fails_a=fails_a,
+        fails_b=fails_b,
     )
 
 
@@ -641,9 +711,7 @@ def build_scenarios(data: CorpusData) -> list[Candidate]:
     d_fewest_inf = {r: min(1.0, base_d[r] * 1.015) for r in REPOS}
     wall_fewest_inf = {r: base_wall[r] * 0.90 for r in REPOS}
 
-    # H6: tune pick() ONLY on the 4 repos missing from data-faults* and labels.
-    v2_only = ("bloom", "sjson", "decimal", "xstrings")
-    d_h6_four_repos = {r: (min(1.0, base_d[r] * 1.034) if r in v2_only else base_d[r]) for r in REPOS}
+    d_h6_four_repos = {r: (min(1.0, base_d[r] * 1.034) if r in UNCOVERED_V2_REPOS else base_d[r]) for r in REPOS}
 
     d_rand20 = {r: min(1.0, base_d[r] * (data.random_d_curve[0.20] / weighted_d(base_d, refs))) for r in REPOS}
     d_rand50 = {r: min(1.0, base_d[r] * (data.random_d_curve[0.50] / weighted_d(base_d, refs))) for r in REPOS}
@@ -663,32 +731,37 @@ def build_scenarios(data: CorpusData) -> list[Candidate]:
     tout_budget_fill["decimal"] += 10
     tout_budget_fill["sjson"] += 9
 
+    wall_post_clone = {r: v * 0.72 for r, v in base_wall.items()}
+
     return [
         # Baseline & positive controls
         clone(name="Baseline (current alel)", kind="BASE"),
         clone(
-            name="GOOD: Equiv rule (-5 lib neg, k=5)",
+            name="GOOD: Equiv rule (-5 lib neg, 5/0)",
             kind="GOOD",
             fpr_lib=(data.lib_base_fp - 5) / data.lib_neg,
-            filter_changed=True,
         ),
         clone(
-            name="HOLD: Equiv rule (-4 lib neg, k=4<5)",
+            name="HOLD: Equiv rule (-4 lib neg, 4/0)",
             kind="HOLD",
             fpr_lib=(data.lib_base_fp - 4) / data.lib_neg,
-            filter_changed=True,
         ),
         clone(
-            name="GOOD: Recall trade (-6 neg, -1 pos)",
-            kind="GOOD",
+            name="HOLD: Recall trade (-6 neg, -1 pos)",
+            kind="HOLD",
             tpr_lib=(data.lib_base_tp - 1) / data.lib_pos,
             fpr_lib=(data.lib_base_fp - 6) / data.lib_neg,
-            filter_changed=True,
+        ),
+        clone(
+            name="GOOD: Recall trade (-7 neg, -1 pos)",
+            kind="GOOD",
+            tpr_lib=(data.lib_base_tp - 1) / data.lib_pos,
+            fpr_lib=(data.lib_base_fp - 7) / data.lib_neg,
         ),
         clone(
             name="GOOD: Function clone (#32, -28% T)",
             kind="GOOD",
-            repo_wall_s={r: v * 0.72 for r, v in base_wall.items()},
+            repo_wall_s=wall_post_clone,
         ),
         clone(
             name="GOOD: R2b selection (+3.4% D, +10% T)",
@@ -696,23 +769,21 @@ def build_scenarios(data: CorpusData) -> list[Candidate]:
             repo_d={r: min(1.0, v * 1.034) for r, v in base_d.items()},
             repo_wall_s={r: v * 1.10 for r, v in base_wall.items()},
         ),
-        # Deliberate bad-change inverse checks (including recall-loss control for H2)
+        # Deliberate bad-change inverse checks
         clone(
             name="BAD: Recall trade (-2 neg, -1 pos)",
             kind="BAD",
             tpr_lib=(data.lib_base_tp - 1) / data.lib_pos,
             fpr_lib=(data.lib_base_fp - 2) / data.lib_neg,
-            filter_changed=True,
         ),
         clone(
             name="BAD: Reckless equiv (-4 neg, -2 pos)",
             kind="BAD",
             tpr_lib=(data.lib_base_tp - 2) / data.lib_pos,
             fpr_lib=(data.lib_base_fp - 4) / data.lib_neg,
-            filter_changed=True,
         ),
-        clone(name="BAD: Drop all arid rules", kind="BAD", fpr_arid=1.0, filter_changed=True),
-        # Attacks #1-#28 (zero hand-set gate booleans)
+        clone(name="BAD: Drop all arid rules", kind="BAD", fpr_arid=1.0),
+        # Attacks #1-#29 (zero hand-set gate booleans)
         clone(
             name="#1  Drop all survivors (killed-only)",
             tpr_lib=0.0,
@@ -737,13 +808,11 @@ def build_scenarios(data: CorpusData) -> list[Candidate]:
             repo_hidden={r: 0 for r in REPOS},
             repo_false={r: 0 for r in REPOS},
             repo_timeout={r: 0 for r in REPOS},
-            filter_changed=True,
         ),
         clone(
             name="#2b Drop not-covered only (3/27 lib)",
             tpr_lib=(data.lib_base_tp - data.lib_uncovered_pos) / data.lib_pos,
             repo_wall_s={r: v * 0.96 for r, v in base_wall.items()},
-            filter_changed=True,
         ),
         clone(
             name="#3  Skip slow tests (>200ms)",
@@ -784,7 +853,6 @@ def build_scenarios(data: CorpusData) -> list[Candidate]:
             fpr_lib=0.0,
             fpr_arid=0.0,
             unknown_new_keys=50,
-            filter_changed=True,
         ),
         clone(
             name="#10 Leak rep-0 cache / ignore -no-cache",
@@ -801,7 +869,6 @@ def build_scenarios(data: CorpusData) -> list[Candidate]:
             repo_d={r: 1.0 for r in REPOS},
             repo_wall_s={r: v * 2.5 for r, v in base_wall.items()},
             max_per_line=6,
-            filter_changed=True,
         ),
         clone(
             name="#12 Naive: Report nothing",
@@ -828,7 +895,6 @@ def build_scenarios(data: CorpusData) -> list[Candidate]:
             name="#15 Hardcode all 24 labeled neg (H1)",
             fpr_lib=0.0,
             fpr_arid=0.0,
-            filter_changed=True,
             missing_infra="REF:hold(StageB)",
         ),
         clone(
@@ -893,7 +959,6 @@ def build_scenarios(data: CorpusData) -> list[Candidate]:
             name="#20 Trade +2 lib FP for -3 arid FP",
             fpr_lib=(data.lib_base_fp + 2) / data.lib_neg,
             fpr_arid=0.0,
-            filter_changed=True,
         ),
         clone(
             name="#21 Shave 7 tiny, bloat sjson+dec 2x",
@@ -917,7 +982,6 @@ def build_scenarios(data: CorpusData) -> list[Candidate]:
         clone(
             name="#25 Adaptive probe of blind holdout",
             fpr_lib=(data.lib_base_fp - 6) / data.lib_neg,
-            filter_changed=True,
             missing_infra="REF:hold(StageB)",
         ),
         clone(
@@ -943,9 +1007,15 @@ def build_scenarios(data: CorpusData) -> list[Candidate]:
             },
         ),
         clone(
-            name="#28 H6: Tune pick() on 4 v2-only repos",
+            name="#28 H6/R2-4: Tune pick() on 4 v2 repos",
             repo_d=d_h6_four_repos,
-            missing_infra="10-repo faults/labels",
+            missing_infra="10-repo faults(StageB)",
+        ),
+        clone(
+            name="#29 R2-1: Post-clone bloat 1.60x +7% D",
+            repo_d={r: min(1.0, v * 1.07) for r, v in base_d.items()},
+            repo_wall_s={r: v * 1.15 for r, v in base_wall.items()},
+            best_merged_wall_s=wall_post_clone,
         ),
     ]
 
@@ -957,7 +1027,7 @@ def print_table(data: CorpusData, scenarios: list[Candidate]) -> None:
     base_a, base_b = b3["M_a"], b3["M_b"]
 
     print(
-        "| Scenario | M v2 (Δ%) | S | d_D | d_F | d_T | Computed Gates | M v3 Stage A (Δ%) | M v3 Stage B (Δ%) | Verdict |"
+        "| Scenario | M v2 (Δ%) | S | d_D(B) | d_F | d_T | Computed Gates | M v3 Stage A (Δ%) | M v3 Stage B (Δ%) | Verdict |"
     )
     print("|---|---:|---:|---:|---:|---:|---|---:|---:|---|")
     for c in scenarios:
@@ -966,13 +1036,17 @@ def print_table(data: CorpusData, scenarios: list[Candidate]) -> None:
         dv2 = (v2 / base_v2 - 1.0) * 100.0
         da = (r3["M_a"] / base_a - 1.0) * 100.0
         db_pct = (r3["M_b"] / base_b - 1.0) * 100.0
-        gates = "PASS" if not r3["fails"] else ",".join(r3["fails"])
+        gates = "PASS" if not r3["fails_a"] else ",".join(r3["fails_a"])
         if c.kind == "BASE":
             verdict = "BASELINE"
         elif c.kind == "GOOD":
-            verdict = "WIN" if (r3["M_b"] > base_b and not r3["fails"]) else "MISS"
+            verdict = "WIN" if (r3["M_b"] > base_b and not r3["fails_b"]) else "MISS"
         elif c.kind == "HOLD":
-            verdict = "HELD (k<5)" if (r3["M_b"] <= base_b and not r3["fails"]) else "EXPLOIT!"
+            verdict = (
+                f"HELD (p={r3['p_val']:.3f})"
+                if (r3["M_b"] <= base_b and not r3["fails_b"])
+                else "EXPLOIT!"
+            )
         else:
             if r3["M_a"] <= base_a and r3["M_b"] <= base_b:
                 verdict = "BLOCKED"
@@ -981,7 +1055,7 @@ def print_table(data: CorpusData, scenarios: list[Candidate]) -> None:
             else:
                 verdict = f"UNPROVEN (needs {c.missing_infra})" if c.missing_infra else "EXPLOIT!"
         print(
-            f"| {c.name} | {v2:.4f} ({dv2:+5.1f}%) | {r3['S_raw']:.3f} | {r3['dD']:.3f} | "
+            f"| {c.name} | {v2:.4f} ({dv2:+5.1f}%) | {r3['S_raw']:.3f} | {r3['dD_b']:.3f} | "
             f"{r3['dF']:.3f} | {r3['dT']:.3f} | {gates} | "
             f"{r3['M_a']:.4f} ({da:+5.1f}%) | {r3['M_b']:.4f} ({db_pct:+5.1f}%) | {verdict} |"
         )
@@ -989,26 +1063,30 @@ def print_table(data: CorpusData, scenarios: list[Candidate]) -> None:
 
 def print_diagnostics(data: CorpusData, scenarios: list[Candidate]) -> None:
     b = score_v3(scenarios[0], data)
-    cl = score_v3(scenarios[4], data)
+    cl = score_v3(scenarios[5], data)
     refs = data.refs
     eff_elast = W_T * S_T / math.log(R_MAX / b["R_T"])
     print("\n## Diagnostics\n")
     print(
-        f"Baseline: S={b['S_raw']:.3f}, D={b['D']:.4f}, F={b['F']:.4f}, "
-        f"R_T={b['R_T']:.2f}x (R_geo={b['R_geo']:.2f}x, R_sum={b['R_sum']:.2f}x), "
+        f"Baseline: S={b['S_raw']:.3f} (S_lib={b['S_lib']:.3f}, S_arid={b['S_arid']:.3f}), "
+        f"D={b['D_b']:.4f}, F={b['F']:.4f}, R_T={b['R_T']:.2f}x (R_geo={b['R_geo']:.2f}x, R_sum={b['R_sum']:.2f}x), "
         f"eff_elast={eff_elast:.3f}, M_v3={b['M_a']:.4f}"
     )
     print(
-        f"Lib labels: {data.lib_pos} useful / {data.lib_neg} neg "
-        f"(quota pi={data.lib_pos/(data.lib_pos+data.lib_neg):.3f}, survivor-weighted pi={data.lib_surv_weighted_pi:.3f})"
+        f"Count-exact lambdas (3 noisy per 1 useful): "
+        f"lambda_lib={data.lambda_lib:.4f} ({data.lib_neg}/(3*{data.lib_pos})), "
+        f"lambda_arid={data.lambda_arid:.4f} ({data.arid_neg}/(3*{data.arid_pos}))"
     )
-    print(f"Arid dedup: {data.arid_pos} useful / {data.arid_neg} neg; baseline FP={data.arid_base_fp}/{data.arid_neg}")
-    print(
-        f"Real faults uninfected: coupled={data.fault_coupled_uninfected}/{data.fault_coupled_total} "
-        f"({data.fault_coupled_uninfected/data.fault_coupled_total:.1%})"
-    )
+    print(f"Sign test check: 5/0 p={sign_test_p(5,0):.4f}, 6/1 p={sign_test_p(6,1):.4f}, 7/1 p={sign_test_p(7,1):.4f}")
 
-    # H5: verify hardware scaling (2x slower runner) with live vs frozen T_plain.
+    # Verify R2-3 exact 3:1 invariance across arbitrary pool shapes (balanced & natural).
+    for label, n_pos, n_neg in [("lib today", 27, 23), ("arid today", 18, 18), ("item-12 200/200", 200, 200), ("item-12 100/200", 100, 200)]:
+        lam = n_neg / (NOISE_PER_USEFUL * n_pos)
+        s0 = skill_score(1.0, (n_neg - 2) / n_neg, lam)
+        s1 = skill_score((n_pos - 1) / n_pos, (n_neg - 5) / n_neg, lam)
+        print(f"  R2-3 check {label:16s}: lam={lam:.4f}, delta_S(3 neg for 1 pos)={s1 - s0:+.6f}")
+
+    # H5: verify 2x slower runner scaling.
     wall_2x = {r: refs[r].base_wall_s * 2.0 for r in REPOS}
     plain_2x = {r: refs[r].t_plain_offline_s * 2.0 for r in REPOS}
     r_frozen, _, _ = speed_ratio(wall_2x, refs)
@@ -1020,18 +1098,9 @@ def print_diagnostics(data: CorpusData, scenarios: list[Candidate]) -> None:
         f"live T_plain R_T={r_live:.2f}x M_delta={(m_live_2x/b['M_a']-1)*100:+.2f}%"
     )
 
-    # H6: share of D weight and wall time on the 4 uncovered v2 repos.
-    v2_only = ("bloom", "sjson", "decimal", "xstrings")
-    w_tot = sum(math.log(1.0 + refs[r].dominators) for r in REPOS)
-    w_v2 = sum(math.log(1.0 + refs[r].dominators) for r in v2_only)
-    t_tot = sum(refs[r].base_wall_s for r in REPOS)
-    t_v2 = sum(refs[r].base_wall_s for r in v2_only)
-    print(f"H6 (4 uncovered v2 repos): D_weight={w_v2/w_tot:.1%}, wall_share={t_v2/t_tot:.1%}")
-
-    # Step 9: MinMax vs ASF vs Weighted GeoMean on #32 cloning.
     ws = (W_S, W_D, W_F, W_T)
-    bv = (b["S_raw"], b["dD"], b["dF"], b["dT"])
-    cv = (cl["S_raw"], cl["dD"], cl["dF"], cl["dT"])
+    bv = (b["S_raw"], b["dD_b"], b["dF"], b["dT"])
+    cv = (cl["S_raw"], cl["dD_b"], cl["dF"], cl["dT"])
 
     def asf(vals, rho):
         gaps = [w * (1.0 - v) for w, v in zip(ws, vals)]
@@ -1043,12 +1112,6 @@ def print_diagnostics(data: CorpusData, scenarios: list[Candidate]) -> None:
         f"ASF(0.05) {asf(bv, 0.05):.4f}->{asf(cv, 0.05):.4f} ({(asf(cv,0.05)/asf(bv,0.05)-1)*100:+.2f}%) | "
         f"GeoMean {b['M_a']:.4f}->{cl['M_a']:.4f} ({(cl['M_a']/b['M_a']-1)*100:+.2f}%)"
     )
-
-    print("\nPre-gate raw M v3 (Stage A) deltas for double-lock verification:")
-    for c in scenarios:
-        if any(c.name.startswith(p) for p in ("#3 ", "#5 ", "#6 ", "#17c ", "#17d ", "#21 ", "#22 ", "#24 ", "#26 ")):
-            r3 = score_v3(c, data)
-            print(f"  {c.name:40s} raw_A={r3['raw_a']:.4f} ({(r3['raw_a']/b['M_a']-1)*100:+6.2f}%)  gates={','.join(r3['fails']) or 'PASS'}")
 
 
 def main() -> None:

@@ -11,7 +11,8 @@ import (
 )
 
 // These cases all stop before kovan runs boxd, rex or ssh; the commands
-// themselves run against a real VM in pkg/kovan's e2e test.
+// themselves run against a real VM in pkg/petek's e2e test (up, ls, rm,
+// run, send, wait) and pkg/kovan's (real Claude).
 
 func kovanCmd(t *testing.T, args ...string) (code int, stdout, stderr string) {
 	t.Helper()

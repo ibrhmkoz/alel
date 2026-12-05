@@ -3,7 +3,8 @@
 # that scores them. The mutant paths are the repo packages that
 # internal/mutant, pkg/gotest and cmd/alel import (go list -deps);
 # cmd/bench's workflow_test.go keeps them in step. The judge (cmd/bench,
-# docs/data*, docs/labels, docs/corpus.sh, scripts/bench, this file) is
+# docs/data*, docs/labels, docs/corpus.sh, scripts/bench, this file, the
+# toolchain action, go.mod, go.sum and the packages bench imports) is
 # read from the base commit, and a change to it fails the gate: a human
 # must merge it (cmd/bench/guard.go).
 name: bench
@@ -11,14 +12,18 @@ name: bench
 on:
   pull_request:
     paths:
+      - '.github/actions/toolchain/**'
       - '.github/workflows/bench.yml'
       - 'cmd/alel/**'
       - 'cmd/bench/**'
       - 'docs/corpus.sh'
       - 'docs/data*/**'
       - 'docs/labels/**'
+      - 'go.mod'
+      - 'go.sum'
       - 'internal/killmatrix/**'
       - 'internal/mutant/**'
+      - 'pkg/adequacy/**'
       - 'pkg/fingerprint/**'
       - 'pkg/gotest/**'
       - 'pkg/ndjson/**'

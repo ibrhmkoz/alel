@@ -74,7 +74,7 @@ func (tc toolchain) newSandbox() (sandbox, error) {
 	home, gocache := filepath.Join(root, "home"), filepath.Join(root, "gocache")
 	for _, dir := range []string{home, filepath.Join(home, ".cache"), filepath.Join(home, "tmp")} {
 		if err := os.MkdirAll(dir, 0o700); err != nil {
-			return sandbox{}, err
+			return sandbox{}, err //alel:ignore fails only where the temp dir just made is unwritable
 		}
 	}
 	if err := os.CopyFS(gocache, os.DirFS(tc.warm)); err != nil {

@@ -80,3 +80,42 @@ func TestGuardFailsWhenTheJudgeChanges(t *testing.T) {
 		t.Errorf("an unknown base: exit %d: %s%s", code, stdout.String(), stderr.String())
 	}
 }
+
+func TestJudgeChangesNamesTheFilesWhereverBenchRuns(t *testing.T) {
+	repo := t.TempDir()
+	for _, args := range [][]string{{"init", "-q", "-b", "main"}, {"add", "-A"}} {
+		if args[0] == "add" {
+			writeFile(t, filepath.Join(repo, "cmd/alel/main.go"), "x\n")
+			writeFile(t, filepath.Join(repo, "cmd/bench/main.go"), "x\n")
+		}
+		cmd := exec.CommandContext(t.Context(), "git", args...)
+		cmd.Dir = repo
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("git %v: %v: %s", args, err, out)
+		}
+	}
+	commit := exec.CommandContext(t.Context(), "git", "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "-m", "one")
+	commit.Dir = repo
+	if out, err := commit.CombinedOutput(); err != nil {
+		t.Fatalf("%v: %s", err, out)
+	}
+	writeFile(t, filepath.Join(repo, "cmd/bench/main.go"), "y\n")
+	writeFile(t, filepath.Join(repo, "cmd/alel/main.go"), "y\n")
+	commit = exec.CommandContext(t.Context(), "git", "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "-am", "two")
+	commit.Dir = repo
+	if out, err := commit.CombinedOutput(); err != nil {
+		t.Fatalf("%v: %s", err, out)
+	}
+
+	changed, err := judgeChanges(t.Context(), repo, "HEAD~1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := strings.Join(changed, "|"); got != "cmd/bench/main.go" {
+		t.Errorf("changed = %q, want only cmd/bench/main.go", got)
+	}
+	_, err = judgeChanges(t.Context(), repo, "no-such-ref")
+	if err == nil || !strings.Contains(err.Error(), "bad revision") {
+		t.Errorf("an unknown base: %v, want git's own words", err)
+	}
+}

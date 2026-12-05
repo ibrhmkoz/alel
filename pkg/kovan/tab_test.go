@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/ibrhmkoz/alel/pkg/assert"
+	"github.com/ibrhmkoz/alel/pkg/petek"
 	"github.com/ibrhmkoz/alel/pkg/rex"
 )
 
@@ -20,7 +21,7 @@ func TestOnlyAgentSkipsTheShell(t *testing.T) {
 func TestOnlyAgentWithNoAgent(t *testing.T) {
 	_, err := onlyAgent("feat-a", []rex.BlockInfo{{Label: "shell"}})
 	assert.EqualText(t, fmt.Sprint(err), "no tab: feat-a has no agent: kovan run feat-a AGENT")
-	if !errors.Is(err, ErrNoTab) {
+	if !errors.Is(err, petek.ErrNoTab) {
 		t.Errorf("%v is not ErrNoTab", err)
 	}
 }
@@ -29,7 +30,25 @@ func TestOnlyAgentWithNoAgent(t *testing.T) {
 func TestOnlyAgentWithTwoAgents(t *testing.T) {
 	_, err := onlyAgent("feat-a", []rex.BlockInfo{{Label: "shell"}, {Label: "claude"}, {Label: "agy"}})
 	assert.EqualText(t, fmt.Sprint(err), "feat-a has agents claude, agy: name one")
-	if errors.Is(err, ErrNoTab) {
+	if errors.Is(err, petek.ErrNoTab) {
 		t.Errorf("%v is ErrNoTab", err)
 	}
+}
+
+func TestFindTabOfABadNameFailsBeforeAnythingRuns(t *testing.T) {
+	_, err := FindTab(t.Context(), "Feat", "")
+	assert.EqualText(t, fmt.Sprint(err), `bad VM name "Feat": lowercase letters, digits and inner dashes, at most 63`)
+	_, err = FindTab(t.Context(), "Feat", "claude")
+	assert.EqualText(t, fmt.Sprint(err), `bad VM name "Feat": lowercase letters, digits and inner dashes, at most 63`)
+}
+
+func TestHintSaysHowToStartAStoppedVM(t *testing.T) {
+	stopped := fmt.Errorf("%w: feat-a is %w", petek.ErrNoTab, petek.ErrStopped)
+	got := hint("feat-a", stopped)
+	assert.EqualText(t, fmt.Sprint(got), "no tab: feat-a is stopped: kovan up feat-a")
+	if !errors.Is(got, petek.ErrNoTab) {
+		t.Errorf("%v is not ErrNoTab", got)
+	}
+	gone := fmt.Errorf("%w: VM feat-a is gone", petek.ErrNoTab)
+	assert.EqualText(t, fmt.Sprint(hint("feat-a", gone)), "no tab: VM feat-a is gone")
 }

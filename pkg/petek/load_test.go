@@ -252,7 +252,8 @@ func TestLoad(t *testing.T) {
 			}
 		}
 		// Random labels mostly miss. So each round also talks to a tab
-		// it just made, and the answer check has something to check.
+		// it just made, and the answer check has something to check: run,
+		// wait, send, wait.
 		vm := name(r)
 		out, err := record.Do(ctx, 4, load.Call{Command: "run", Args: []string{vm, "echo"}, Run: timed(func(ctx context.Context) (any, error) {
 			v, err := petek.Up(ctx, vm, cfg)
@@ -267,6 +268,16 @@ func TestLoad(t *testing.T) {
 		})})
 		if err == nil {
 			label, text := out.(string), fmt.Sprintf("note %d: it's $HOME", r.IntN(1_000_000))
+			// Start returns at the fake's first report, working. A message
+			// sent now queues behind it, and the wait may see that turn's
+			// answer. So wait for the tab first.
+			_, _ = record.Do(ctx, 4, load.Call{Command: "wait", Args: []string{vm, label}, Run: timed(func(ctx context.Context) (any, error) {
+				tab, err := petek.FindTab(ctx, vm, label)
+				if err != nil {
+					return nil, err
+				}
+				return tab.Wait(ctx)
+			})})
 			_, _ = record.Do(ctx, 4, load.Call{Command: "send", Args: []string{vm, label, text}, Run: timed(func(ctx context.Context) (any, error) {
 				tab, err := petek.FindTab(ctx, vm, label)
 				if err != nil {

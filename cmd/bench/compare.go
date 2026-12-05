@@ -2,7 +2,10 @@ package main
 
 import (
 	"fmt"
+	"maps"
 	"math"
+	"slices"
+	"strings"
 )
 
 // comparison sets one build's M against a base build's, with the noise
@@ -29,7 +32,19 @@ func (c comparison) near() bool {
 }
 
 func (c comparison) moreUnknown() bool {
-	return c.build.Unknown > c.base.Unknown
+	return c.build.Unknown > c.base.Unknown || len(c.moreUnknownIn()) > 0
+}
+
+// moreUnknownIn names the repositories where the build has more unknown
+// mutants than the base, as "repo 0 -> 2".
+func (c comparison) moreUnknownIn() []string {
+	var more []string
+	for _, repo := range slices.Sorted(maps.Keys(c.build.UnknownIn)) {
+		if c.build.UnknownIn[repo] > c.base.UnknownIn[repo] {
+			more = append(more, fmt.Sprintf("%s %d -> %d", repo, c.base.UnknownIn[repo], c.build.UnknownIn[repo]))
+		}
+	}
+	return more
 }
 
 func (c comparison) better() bool {
@@ -50,6 +65,9 @@ func (c comparison) String() string {
 	switch {
 	case c.moreUnknown():
 		verdict = "more unknown mutants than base"
+		if more := c.moreUnknownIn(); len(more) > 0 {
+			verdict += " (" + strings.Join(more, ", ") + ")"
+		}
 	case c.Worse():
 		verdict = "worse beyond noise"
 	case c.better():

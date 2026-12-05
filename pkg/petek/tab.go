@@ -29,7 +29,10 @@ type Tab struct {
 	machine *boxd.Machine
 }
 
-// FindTab returns the tab labeled label on VM name.
+// FindTab returns the tab labeled label on VM name. A VM that boxd lists
+// but ssh can't reach yet, as while it boots, is waited for until ctx
+// ends. Then the tab is found, or it is ErrNoTab. A VM that is gone or
+// stopped is ErrNoTab at once.
 func FindTab(ctx context.Context, name, label string) (*Tab, error) {
 	return FindTabFunc(ctx, name, func(tabs []rex.BlockInfo) (string, error) {
 		return label, nil
@@ -38,7 +41,8 @@ func FindTab(ctx context.Context, name, label string) (*Tab, error) {
 
 // FindTabFunc returns the tab that choose picks from the tabs of VM name,
 // in one lookup. choose returns the tab's label, or an error to give up.
-// A label no tab has is ErrNoTab.
+// A label no tab has is ErrNoTab. It waits for a booting VM, as FindTab
+// does.
 func FindTabFunc(ctx context.Context, name string, choose func(tabs []rex.BlockInfo) (label string, err error)) (*Tab, error) {
 	sessions, tabs, err := look(ctx, name)
 	if err != nil {
@@ -74,33 +78,73 @@ func vmError(machines []boxd.Info, name string) error {
 	return nil
 }
 
-// look finds the sessions of VM name and their tabs.
+// lookResult is what one try of look reads from the VM.
+type lookResult struct {
+	sessions []*rex.Session
+	tabs     []rex.BlockInfo
+}
+
+// look finds the sessions of VM name and their tabs. A VM that boxd lists
+// may not be reachable yet, as while it boots. Then look waits for it, as
+// Tab.Wait does: see ride. It stops at once with ErrNoTab if the VM is
+// gone or stopped.
 func look(ctx context.Context, name string) ([]*rex.Session, []rex.BlockInfo, error) {
 	if err := checkName(name); err != nil {
 		return nil, nil, err
 	}
-	machines, err := boxd.List(ctx, boxd.Filter{Labels: ownLabels()})
+	found, err := rideVM(ctx, name, func(ctx context.Context) (lookResult, error) {
+		return lookOnce(ctx, name)
+	}, listOwn, retryPause)
 	if err != nil {
-		return nil, nil, fmt.Errorf("list VMs: %w", err)
+		return nil, nil, err
+	}
+	return found.sessions, found.tabs, nil
+}
+
+func listOwn(ctx context.Context) ([]boxd.Info, error) {
+	return boxd.List(ctx, boxd.Filter{Labels: ownLabels()})
+}
+
+// rideVM is ride for a call on VM name that has no tab to check yet. The
+// VM is gone if boxd says so, as in vmGone.
+func rideVM[T any](ctx context.Context, name string, try func(context.Context) (T, error), list func(context.Context) ([]boxd.Info, error), pause time.Duration) (T, error) {
+	return ride(ctx, try, func(ctx context.Context) error { return vmGone(ctx, name, list) }, pause)
+}
+
+// vmGone returns ErrNoTab if boxd says VM name is gone or stopped. It
+// returns nil if the VM is there, or if boxd can't say now.
+func vmGone(ctx context.Context, name string, list func(context.Context) ([]boxd.Info, error)) error {
+	machines, err := list(ctx)
+	if err != nil {
+		return nil
+	}
+	return vmError(machines, name)
+}
+
+// lookOnce is one try of look.
+func lookOnce(ctx context.Context, name string) (lookResult, error) {
+	machines, err := listOwn(ctx)
+	if err != nil {
+		return lookResult{}, fmt.Errorf("list VMs: %w", err)
 	}
 	if err := vmError(machines, name); err != nil {
-		return nil, nil, err
+		return lookResult{}, err
 	}
 	// Someone may have deleted the host. List would put it back, so this
 	// does too.
 	host := rexHost(name)
 	if err := rex.EnsureHost(ctx, host, endpoint(name)); err != nil {
-		return nil, nil, fmt.Errorf("add Rex host %s: %w", host, err)
+		return lookResult{}, fmt.Errorf("add Rex host %s: %w", host, err)
 	}
 	sessions, err := rex.Remote(host).Sessions(ctx, rex.SessionFilter{Label: name})
 	if err != nil {
-		return nil, nil, fmt.Errorf("list sessions on %s: %w", host, err)
+		return lookResult{}, fmt.Errorf("list sessions on %s: %w", host, err)
 	}
 	tabs, err := tabs(ctx, name)
 	if err != nil {
-		return nil, nil, err
+		return lookResult{}, err
 	}
-	return sessions, tabs, nil
+	return lookResult{sessions, tabs}, nil
 }
 
 // Send gives the program message, as if pasted and sent with Enter. It
@@ -183,9 +227,7 @@ func ride[T any](ctx context.Context, try func(context.Context) (T, error), gone
 
 // gone is checkTab on the real boxd and Rex.
 func (t *Tab) gone(ctx context.Context) error {
-	return checkTab(ctx, t.name, t.block.Label(), func(ctx context.Context) ([]boxd.Info, error) {
-		return boxd.List(ctx, boxd.Filter{Labels: ownLabels()})
-	}, func(ctx context.Context) error {
+	return checkTab(ctx, t.name, t.block.Label(), listOwn, func(ctx context.Context) error {
 		return rex.EnsureHost(ctx, rexHost(t.name), endpoint(t.name))
 	}, t.block.Exists)
 }

@@ -43,6 +43,14 @@ reading the error text. A tab closed and made again with the same label
 is another block, so the old one is gone. The same check puts back the
 Rex host if someone deleted it, as `FindTab` does.
 
+`FindTab` and `FindTabFunc` use the same rule. boxd lists a VM before
+its DNS is up, and ssh fails with "could not resolve hostname". The
+lookup takes that as "can't reach the VM now" and retries until ctx
+ends. It returns `ErrNoTab` at once if boxd says the VM is gone or
+stopped. It also does when it reaches the VM and the tab is not there.
+So a `wait` or `send` on a booting VM waits for it, then finds the tab
+or says "no tab".
+
 `rex.Block.Next` had one user, `Send`. It is gone.
 
 ## Consequences

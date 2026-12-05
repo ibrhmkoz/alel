@@ -427,6 +427,24 @@ func (b *Block) Press(ctx context.Context, keys ...string) error {
 	return nil
 }
 
+// Exists reports whether this block is still open, by its id: another
+// block with the same label does not count. A block whose session is
+// gone is closed too. It fails if Rex can't be asked.
+func (b *Block) Exists(ctx context.Context) (bool, error) {
+	sessions, err := b.session.server.Sessions(ctx, SessionFilter{Label: b.session.label})
+	if err != nil {
+		return false, err
+	}
+	if !slices.ContainsFunc(sessions, func(s *Session) bool { return s.id == b.session.id }) {
+		return false, nil
+	}
+	blocks, err := b.session.blocks(ctx)
+	if err != nil {
+		return false, err
+	}
+	return slices.ContainsFunc(blocks, func(o *Block) bool { return o.id == b.id }), nil
+}
+
 // Close ends the block and its program. Closing it twice is fine.
 func (b *Block) Close(ctx context.Context) error {
 	blocks, err := b.session.blocks(ctx)

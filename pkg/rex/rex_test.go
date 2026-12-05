@@ -184,6 +184,52 @@ func TestTalkToAProgram(t *testing.T) {
 	}
 }
 
+// Exists tells a closed tab, and a killed session, from a tab that is
+// there. A new tab with the same label is a different tab.
+func TestExists(t *testing.T) {
+	if os.Getenv("REX_E2E") == "" {
+		t.Skip("set REX_E2E=1; see make e2e")
+	}
+	ctx := t.Context()
+	s, err := rex.Local().NewSession(ctx, "rex-test-exists", t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = s.Kill(context.Background()) })
+	sleeper := []string{"sh", "-c", `printf '\033]7501;state=done:app=sleeper\033\\'; sleep 600`}
+
+	old, err := s.Start(ctx, "tab", t.TempDir(), sleeper...)
+	if err != nil {
+		t.Fatal(err)
+	}
+	exists, err := old.Exists(ctx)
+	if err != nil || !exists {
+		t.Errorf("Exists of an open tab = %v, %v, want true", exists, err)
+	}
+	if err := old.Close(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Start(ctx, "tab", t.TempDir(), sleeper...); err != nil {
+		t.Fatal(err)
+	}
+	exists, err = old.Exists(ctx)
+	if err != nil || exists {
+		t.Errorf("Exists of a closed tab whose label is taken again = %v, %v, want false", exists, err)
+	}
+
+	fresh, err := s.Block(ctx, "tab")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Kill(ctx); err != nil {
+		t.Fatal(err)
+	}
+	exists, err = fresh.Exists(ctx)
+	if err != nil || exists {
+		t.Errorf("Exists in a killed session = %v, %v, want false", exists, err)
+	}
+}
+
 func TestSilentProgram(t *testing.T) {
 	if os.Getenv("REX_E2E") == "" {
 		t.Skip("set REX_E2E=1; see make e2e")

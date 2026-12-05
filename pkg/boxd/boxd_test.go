@@ -64,6 +64,19 @@ func TestMachine(t *testing.T) {
 	}
 	assert.EqualText(t, out, "a\n$HOME\n")
 
+	// Read returns what Write put, through Open's machine too. A file
+	// that is not there reads as empty.
+	out, err = boxd.Open("boxd-e2e").Read(ctx, ".boxd-e2e/it's here.txt")
+	if err != nil {
+		t.Fatal(err)
+	}
+	assert.EqualText(t, out, "a\n$HOME\n")
+	out, err = m.Read(ctx, ".boxd-e2e/missing")
+	if err != nil {
+		t.Fatal(err)
+	}
+	assert.EqualText(t, out, "")
+
 	// A second Lock of a path waits until the first unlocks.
 	unlock, err := m.Lock(ctx, ".boxd-e2e/lock")
 	if err != nil {

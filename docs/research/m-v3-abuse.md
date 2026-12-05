@@ -1,4 +1,6 @@
-# Adversarial Review: M v2 and Item 11's M v3
+# Adversarial review: M v2 and item 11's M v3
+
+Written by agy (Gemini) on 2026-12-05. Its numbers are not all checked. Checked: `Unknown` is counted but not used by `combine` (`cmd/bench/score.go:178`), and rep 0 is untimed (`cmd/bench/main.go:158`).
 
 Goal: list every way an autonomous agent loop can raise `M v2` or item 11's `M v3` without making `alel` better at finding real test gaps, check whether item 11 blocks each one, and audit item 11's own math and label sets.
 

@@ -16,7 +16,11 @@ func compare(base, build metric, noise float64) comparison {
 // Worse reports a drop beyond the band. Only this fails a gate; a rise
 // is for a reviewer to weigh against what the change set out to do.
 func (c comparison) Worse() bool {
-	return c.build.M < c.base.M*(1-c.noise)
+	return c.moreUnknown() || c.build.M < c.base.M*(1-c.noise)
+}
+
+func (c comparison) moreUnknown() bool {
+	return c.build.Unknown > c.base.Unknown
 }
 
 func (c comparison) better() bool {
@@ -35,11 +39,13 @@ func (c comparison) delta() float64 {
 func (c comparison) String() string {
 	verdict := "within noise"
 	switch {
+	case c.moreUnknown():
+		verdict = "more unknown mutants than base"
 	case c.Worse():
 		verdict = "worse beyond noise"
 	case c.better():
 		verdict = "better beyond noise"
 	}
-	return fmt.Sprintf("%-4s M %.4f\n%-4s M %.4f\ndelta %+.2f%%, noise ±%.2f%%: %s",
-		"base", c.base.M, "new", c.build.M, 100*c.delta(), 100*c.noise, verdict)
+	return fmt.Sprintf("%-4s M %.4f  unknown %d\n%-4s M %.4f  unknown %d\ndelta %+.2f%%, noise ±%.2f%%: %s",
+		"base", c.base.M, c.base.Unknown, "new", c.build.M, c.build.Unknown, 100*c.delta(), 100*c.noise, verdict)
 }

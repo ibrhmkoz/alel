@@ -209,6 +209,9 @@ type metric struct {
 	// Unknown sums the repositories' Unknown: mutants the reference
 	// lacks leave D and F, so a build could hide a gap by renaming it.
 	Unknown int `json:"unknown"`
+	// UnknownIn is Unknown by repository: a build must not trade the
+	// unknown mutants it has in one for new ones in another.
+	UnknownIn map[string]int `json:"unknown_in"`
 }
 
 // combine is M = D·F·S(T): D the geometric mean of the repositories' D, so
@@ -217,14 +220,16 @@ type metric struct {
 // that hides more than 1% of the gaps scores 0, however fast it is.
 func combine(bin string, scores []score, seconds float64) metric {
 	logD, errs, stable, hidden, unknown := 0.0, 0.0, 0, 0, 0
+	unknownIn := map[string]int{}
 	for _, s := range scores {
 		logD += math.Log(s.D)
 		errs += s.errors()
 		stable += s.Stable
 		hidden += s.Hidden
 		unknown += s.Unknown
+		unknownIn[s.Repo] = s.Unknown
 	}
-	m := metric{Bin: bin, T: seconds, Unknown: unknown}
+	m := metric{Bin: bin, T: seconds, Unknown: unknown, UnknownIn: unknownIn}
 	if len(scores) > 0 {
 		m.D = math.Exp(logD / float64(len(scores)))
 	}

@@ -219,6 +219,7 @@ func (b bench) measure(ctx context.Context, bins []bin, refs map[string]*referen
 	var metrics []metric
 	walls := map[[2]string][]float64{}
 	worst := map[[2]string]score{}
+	mostUnknown := map[[2]string]int{}
 	// Rep 0 warms the build cache and is not timed. Builds take turns, in
 	// reverse order every other rep, so none always runs on the caches the
 	// one before it warmed.
@@ -241,9 +242,11 @@ func (b bench) measure(ctx context.Context, bins []bin, refs map[string]*referen
 				k := [2]string{bn.name, repo}
 				walls[k] = append(walls[k], wall)
 				// A rep's verdicts can differ under load; the worst rep counts.
-				if s := refs[repo].grade(repo, vs, b.seeds); rep == 1 || s.worse(worst[k]) {
+				s := refs[repo].grade(repo, vs, b.seeds)
+				if rep == 1 || s.worse(worst[k]) {
 					worst[k] = s
 				}
+				mostUnknown[k] = max(mostUnknown[k], s.Unknown)
 				b.emit(timing{bn.name, repo, rep, wall})
 				_, _ = fmt.Fprintf(b.stderr, "rep %d %-12s %-6s %6.2fs\n", rep, repo, bn.name, wall)
 			}
@@ -256,6 +259,7 @@ func (b bench) measure(ctx context.Context, bins []bin, refs map[string]*referen
 		for _, repo := range b.repos {
 			k := [2]string{bn.name, repo}
 			s := worst[k]
+			s.Unknown = mostUnknown[k]
 			s.Bin = bn.name
 			med := median(walls[k])
 			total += med

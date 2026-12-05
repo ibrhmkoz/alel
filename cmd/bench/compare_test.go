@@ -254,3 +254,48 @@ func TestCLIRerunDecides(t *testing.T) {
 		t.Errorf("a build that fails during the rerun: exit %d, want 1: %s%s", code, stdout.String(), stderr.String())
 	}
 }
+
+// Unknown mutants are counted per repository. A build that gives up the
+// ones it had in one repository must not buy room for new ones in another.
+func TestComparisonCountsUnknownMutantsPerRepository(t *testing.T) {
+	base := metric{Bin: "base", M: 1.0, Unknown: 2, UnknownIn: map[string]int{"glob": 2, "sjson": 0}}
+	moved := metric{Bin: "new", M: 1.0, Unknown: 2, UnknownIn: map[string]int{"glob": 0, "sjson": 2}}
+	assert.Prints(t, compare(base, moved, 0.01), `
+		base M 1.0000  unknown 2
+		new  M 1.0000  unknown 2
+		delta +0.00%, noise ±1.00%: more unknown mutants than base (sjson 0 -> 2)
+	`)
+	fewer := metric{Bin: "new", M: 1.0, Unknown: 1, UnknownIn: map[string]int{"glob": 1, "sjson": 0}}
+	if compare(base, fewer, 0.01).Worse() {
+		t.Error("fewer unknown mutants in every repository must not fail")
+	}
+}
+
+// A rep can report unknown mutants that the next does not, under load. The
+// most of any rep counts, whichever rep scores worst.
+func TestCLICountsTheMostUnknownMutantsOfAnyRep(t *testing.T) {
+	corpus, ref, rerun := t.TempDir(), t.TempDir(), t.TempDir()
+	writeFile(t, filepath.Join(corpus, "m", "go.mod"), "module example.com/m\n\ngo 1.21\n")
+	if err := refMatrix(false).Write(filepath.Join(ref, "m")); err != nil {
+		t.Fatal(err)
+	}
+	if err := refMatrix(true).Write(filepath.Join(rerun, "m")); err != nil {
+		t.Fatal(err)
+	}
+	writeFile(t, filepath.Join(corpus, "m", "good.json"), line(reported(1, "p.go", "killed")))
+	writeFile(t, filepath.Join(corpus, "m", "extra.json"), line(reported(1, "p.go", "killed"))+line(reported(9, "zz.go", "killed")))
+	dir := t.TempDir()
+	count := filepath.Join(dir, "count")
+	// Call 1 is the untimed rep, call 2 rep 1, call 3 rep 2: only rep 1 has an unknown mutant.
+	script := "#!/bin/sh\nn=$(cat " + count + " 2>/dev/null || echo 0)\necho $((n+1)) > " + count + "\n" +
+		"if [ $n -eq 1 ]; then cat " + corpus + "/m/extra.json; else cat " + corpus + "/m/good.json; fi\n"
+	if err := os.WriteFile(filepath.Join(dir, "flicker"), []byte(script), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	var stdout, stderr strings.Builder
+	code := cli(t.Context(), []string{"-corpus", corpus, "-ref", ref, "-rerun", rerun, "-repos", "m", "-reps", "2", "-confirm-reps", "0", "-j", "1", "-seeds", "1", "-noise", "0.5",
+		"base=" + fakeMutant(t, "good"), "new=" + filepath.Join(dir, "flicker")}, &stdout, &stderr)
+	if code != 3 || !strings.Contains(stdout.String(), "more unknown mutants than base") {
+		t.Errorf("unknown in one rep: exit %d, want 3: %s%s", code, stdout.String(), stderr.String())
+	}
+}

@@ -1,0 +1,102 @@
+# ADR-0011's bench gate: M of the base and of the branch, side by side.
+# It runs only for a change to what makes or runs mutants. The paths are
+# the repo packages that internal/mutant, pkg/gotest and cmd/alel import
+# (go list -deps); cmd/bench's workflow_test.go keeps them in step.
+name: bench
+
+on:
+  pull_request:
+    paths:
+      - 'cmd/alel/**'
+      - 'internal/killmatrix/**'
+      - 'internal/mutant/**'
+      - 'pkg/fingerprint/**'
+      - 'pkg/gotest/**'
+      - 'pkg/ndjson/**'
+      - 'pkg/unidiff/**'
+  # An A/A run: the branch against itself, `runs` times. Its deltas are
+  # the noise of this runner; ROADMAP's band comes from them.
+  workflow_dispatch:
+    inputs:
+      runs:
+        description: A/A runs (the branch against itself)
+        default: '3'
+
+concurrency:
+  group: bench-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+  pull-requests: write
+
+jobs:
+  bench:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: ./.github/actions/toolchain
+        with:
+          tools: go
+      - uses: actions/cache@v4
+        with:
+          path: ~/.cache/alel-corpus
+          key: corpus-${{ hashFiles('docs/corpus.sh') }}
+
+      - name: A/A
+        if: github.event_name == 'workflow_dispatch'
+        run: |
+          for run in $(seq "${{ inputs.runs }}"); do
+            make bench BASE=HEAD BENCH_OUT=.bench/aa-$run.ndjson | tee .bench/aa-$run.out || true
+            { echo "### A/A run $run"; echo '```'; cat .bench/aa-$run.out; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+          done
+
+      - name: Bench
+        id: bench
+        if: github.event_name == 'pull_request'
+        env:
+          BASE_REF: ${{ github.base_ref }}
+        run: |
+          status=0
+          make bench BASE="$(git merge-base HEAD "origin/$BASE_REF")" > bench.out 2> >(tee bench.err >&2) || status=$?
+          echo "status=$status" >> "$GITHUB_OUTPUT"
+
+      # One comment, found by its marker and updated on each push.
+      - name: Comment
+        if: github.event_name == 'pull_request'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          STATUS: ${{ steps.bench.outputs.status }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          {
+            echo '<!-- bench-gate -->'
+            echo '### Bench gate'
+            echo
+            case "$STATUS" in
+              0) echo 'M is not lower beyond the noise.' ;;
+              3) echo '**M is lower beyond the noise.**' ;;
+              *) echo "**The bench failed** (exit $STATUS)." ;;
+            esac
+            echo
+            echo '```'
+            tail -n 8 bench.out
+            echo '```'
+            echo
+            echo "[Run]($RUN_URL)"
+          } > comment.md
+          pr=${{ github.event.pull_request.number }}
+          id=$(gh api "repos/${{ github.repository }}/issues/$pr/comments" --paginate \
+            --jq '[.[] | select(.body | startswith("<!-- bench-gate -->"))][0].id // empty')
+          if [ -n "$id" ]; then
+            gh api -X PATCH "repos/${{ github.repository }}/issues/comments/$id" -F body=@comment.md
+          else
+            gh api -X POST "repos/${{ github.repository }}/issues/$pr/comments" -F body=@comment.md
+          fi
+
+      - name: Gate
+        if: github.event_name == 'pull_request'
+        run: exit ${{ steps.bench.outputs.status }}

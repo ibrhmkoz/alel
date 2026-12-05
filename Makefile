@@ -52,11 +52,12 @@ mutate:
 
 # pkg/rex against this machine's Rex (a session for a few seconds), and
 # pkg/boxd, pkg/petek and pkg/kovan against real VMs from the alel-base
-# snapshot: about three minutes, both of a no-payment org's two machine
-# slots, a few cents of credit and a short Claude Code turn (pkg/kovan);
+# snapshot. The packages run one at a time (-p 1): each makes a VM, and
+# a no-payment org has two machine slots. About five minutes, a few
+# cents of credit and a short Claude Code turn (pkg/kovan); VMs are
 # removed at the end.
 e2e:
-	REX_E2E=1 BOXD_E2E=1 PETEK_E2E=1 KOVAN_E2E=1 go test -count=1 -race ./pkg/rex ./pkg/boxd ./pkg/petek ./pkg/kovan
+	REX_E2E=1 BOXD_E2E=1 PETEK_E2E=1 KOVAN_E2E=1 go test -count=1 -race -p 1 ./pkg/rex ./pkg/boxd ./pkg/petek ./pkg/kovan
 
 # petek's commands from several workers at once, with faults, against
 # real VMs load-a and load-b; the history is checked after. About ten

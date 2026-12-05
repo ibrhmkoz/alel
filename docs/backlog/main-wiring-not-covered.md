@@ -1,6 +1,7 @@
 ---
 title: "Don't report main's process wiring as not covered"
-status: open
+status: in-progress
+assignee: main-wiring
 labels: [noise]
 ---
 

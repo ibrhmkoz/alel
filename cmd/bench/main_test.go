@@ -61,7 +61,8 @@ func TestCLI(t *testing.T) {
 		return code, stdout.String() + stderr.String()
 	}
 	goodBin := fakeMutant(t, "good")
-	if code, out := cli("-o", rows, "good="+goodBin, "hiding="+fakeMutant(t, "hiding")); code != 0 {
+	// hiding scores below good, so the two-build comparison exits 3.
+	if code, out := cli("-o", rows, "good="+goodBin, "hiding="+fakeMutant(t, "hiding")); code != 3 {
 		t.Fatalf("exit %d: %s", code, out)
 	}
 	data, err := os.ReadFile(rows)

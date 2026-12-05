@@ -11,6 +11,10 @@
 // so that load drifts on all of them alike; T takes each repository's
 // median rep.
 //
+// With two builds, the first is the base: bench then prints the second's
+// change in M against the noise band and exits 3 if it is worse beyond it.
+// make bench does this for a branch against its merge-base.
+//
 // Clone the corpus first with docs/corpus.sh; it reads CORPUS_CACHE.
 package main
 
@@ -41,6 +45,10 @@ import (
 // repos is the corpus of M v2. M v1 (to 2026-11-24) ran the first six.
 var repos = []string{"glob", "go-humanize", "go-version", "semver", "shlex", "uuid", "bloom", "sjson", "decimal", "xstrings"}
 
+// defaultNoise is the band within which two runs of one build differ; see
+// ROADMAP, "The metric".
+const defaultNoise = 0.015
+
 func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
 	code := cli(ctx, os.Args[1:], os.Stdout, os.Stderr)
@@ -49,7 +57,8 @@ func main() {
 }
 
 // cli runs bench with args and returns its exit code: 2 for bad usage, 1
-// when a build fails or a table cannot be read or written.
+// when a build fails or a table cannot be read or written, 3 when two
+// builds are given and the second is worse beyond the noise.
 func cli(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 	fs := flag.NewFlagSet("bench", flag.ContinueOnError)
 	fs.SetOutput(stderr)
@@ -62,10 +71,14 @@ func cli(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 	seeds := fs.Int("seeds", 10, "simulations per repository for D")
 	out := fs.String("o", "", "if set, a file to append one JSON row per run and per build to")
 	only := fs.String("repos", strings.Join(repos, ","), "repositories to run")
+	noise := fs.Float64("noise", defaultNoise, "with two builds, the relative drop in M of the second below the first that still counts as noise")
 	trees := fs.String("faults", "", "if set, real-fault trees (docs/faulttrees.sh output) to report R_5 on, a diagnostic M does not use")
 	faultDetail := fs.String("fault-detail", "docs/data-faults/detail.ndjson.gz", "the coupled mutants of each fault (cmd/faults -detail)")
 	if fs.Parse(args) != nil {
 		return 2
+	}
+	if *noise < 0 {
+		*noise = 0
 	}
 	if *reps < 1 || *seeds < 1 {
 		_, _ = fmt.Fprintln(stderr, "bench: -reps and -seeds must be at least 1")
@@ -76,7 +89,7 @@ func cli(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 		_, _ = fmt.Fprintln(stderr, "bench:", err)
 		return 2
 	}
-	b := bench{corpus: *corpus, ref: *ref, rerun: *rerun, reps: *reps, jobs: *jobs, seeds: *seeds, repos: strings.Split(*only, ","), stdout: stdout, stderr: stderr}
+	b := bench{corpus: *corpus, ref: *ref, rerun: *rerun, reps: *reps, jobs: *jobs, seeds: *seeds, noise: *noise, repos: strings.Split(*only, ","), stdout: stdout, stderr: stderr}
 	if *trees != "" {
 		if b.faults, err = readFaults(*trees, *faultDetail); err != nil {
 			_, _ = fmt.Fprintln(stderr, "bench:", err)
@@ -92,7 +105,9 @@ func cli(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 		defer func() { _ = f.Close() }() //alel:ignore a leaked descriptor changes no result
 		b.rows = json.NewEncoder(f)
 	}
-	if err := b.run(ctx, bins); err != nil {
+	if err := b.run(ctx, bins); errors.Is(err, errWorse) {
+		return 3
+	} else if err != nil {
 		_, _ = fmt.Fprintln(stderr, "bench:", err)
 		return 1
 	}
@@ -120,6 +135,7 @@ func parseBins(args []string) ([]bin, error) {
 type bench struct {
 	corpus, ref, rerun string
 	reps, jobs, seeds  int
+	noise              float64
 	repos              []string
 	faults             []fault
 	rows               *json.Encoder
@@ -153,6 +169,7 @@ func (b bench) run(ctx context.Context, bins []bin) error {
 		}
 		refs[repo] = newReference(module, m, again)
 	}
+	var metrics []metric
 	walls := map[[2]string][]float64{}
 	worst := map[[2]string]score{}
 	// Rep 0 warms the build cache and is not timed. Builds take turns, in
@@ -208,10 +225,22 @@ func (b bench) run(ctx context.Context, bins []bin) error {
 			m.R = r
 		}
 		b.emit(m)
+		metrics = append(metrics, m)
 		_, _ = fmt.Fprintf(b.stdout, "%-6s M = %.4f  (D %.4f, R %.4f, F %.4f, T %.2fs)\n", bn.name, m.M, m.D, m.R, m.F, m.T)
+	}
+	if len(metrics) == 2 {
+		c := compare(metrics[0], metrics[1], b.noise)
+		_, _ = fmt.Fprintf(b.stdout, "\n%v\n", c)
+		if c.Worse() {
+			return errWorse
+		}
 	}
 	return nil
 }
+
+// errWorse is the one error that is a result, not a failure: the second
+// build scores below the first beyond the noise.
+var errWorse = errors.New("the second build scores worse than the first beyond the noise")
 
 func (b bench) emit(row any) {
 	if b.rows != nil {

@@ -1,0 +1,45 @@
+package main
+
+import "fmt"
+
+// comparison sets one build's M against a base build's, with the noise
+// band inside which two runs of the same build can differ.
+type comparison struct {
+	base, build metric
+	noise       float64 // relative: 0.015 is ±1.5% of the base's M
+}
+
+func compare(base, build metric, noise float64) comparison {
+	return comparison{base, build, noise}
+}
+
+// Worse reports a drop beyond the band. Only this fails a gate; a rise
+// is for a reviewer to weigh against what the change set out to do.
+func (c comparison) Worse() bool {
+	return c.build.M < c.base.M*(1-c.noise)
+}
+
+func (c comparison) better() bool {
+	return c.build.M > c.base.M*(1+c.noise)
+}
+
+// delta is relative to the base. A base that scores 0 has nothing to
+// fall below, so the delta is 0.
+func (c comparison) delta() float64 {
+	if c.base.M <= 0 {
+		return 0
+	}
+	return c.build.M/c.base.M - 1
+}
+
+func (c comparison) String() string {
+	verdict := "within noise"
+	switch {
+	case c.Worse():
+		verdict = "worse beyond noise"
+	case c.better():
+		verdict = "better beyond noise"
+	}
+	return fmt.Sprintf("%-4s M %.4f\n%-4s M %.4f\ndelta %+.2f%%, noise ±%.2f%%: %s",
+		"base", c.base.M, "new", c.build.M, 100*c.delta(), 100*c.noise, verdict)
+}

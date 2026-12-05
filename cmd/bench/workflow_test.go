@@ -11,8 +11,9 @@ import (
 )
 
 // The bench workflow runs for a pull request that touches what makes or
-// runs mutants. Its path filter is the repo packages that internal/mutant,
-// pkg/gotest and cmd/alel import, so a new import there must show up in it.
+// runs mutants, or the judge that scores them (guard.go). Its path filter
+// is the repo packages that internal/mutant, pkg/gotest and cmd/alel
+// import, so a new import there must show up in it, plus the judge.
 func TestWorkflowPathsAreTheMutantDeps(t *testing.T) {
 	out, err := exec.CommandContext(t.Context(), "go", "list", "-deps", "-f", "{{.ImportPath}}",
 		"github.com/ibrhmkoz/alel/internal/mutant",
@@ -27,6 +28,14 @@ func TestWorkflowPathsAreTheMutantDeps(t *testing.T) {
 			want = append(want, dir+"/**")
 		}
 	}
+	want = append(want,
+		"cmd/bench/**",
+		"docs/data*/**",
+		"docs/labels/**",
+		"docs/corpus.sh",
+		"scripts/bench",
+		".github/workflows/bench.yml",
+	)
 	slices.Sort(want)
 
 	data, err := os.ReadFile("../../.github/workflows/bench.yml")

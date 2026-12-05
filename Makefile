@@ -41,6 +41,10 @@ test:
 # every PR merged since, and the step ran minutes instead of a second.
 BASE ?= $(shell git merge-base HEAD origin/main 2>/dev/null || echo main)
 FLAGS ?=
+JUDGE ?= $(BASE)
+BENCH_OUT ?=
+BENCH_FLAGS ?=
+NOISE ?=
 # pkg/rex, pkg/boxd, pkg/petek and pkg/kovan are tested against the real
 # Rex and boxd (make e2e), which a run per mutant can't afford: boxd
 # makes a VM. pkg/petek/history is not: it reads only a history. cmd/kovan is out
@@ -50,22 +54,13 @@ MUTATE_PKGS = $(shell go list ./... | grep -v -e /pkg/rex$$ -e /pkg/boxd$$ -e /p
 mutate:
 	go run ./cmd/alel $(FLAGS) -strict -diff $(BASE) $(MUTATE_PKGS)
 
-# M (ROADMAP, "The metric") of BASE and of HEAD, built from their trees
-# and run in turns on the corpus: about ten minutes. Clones the corpus
-# into CORPUS_CACHE if it is missing. Prints both, the delta and the
-# noise band, and exits 3 when HEAD is worse beyond NOISE. BENCH_OUT
-# keeps the rows as ndjson. BENCH_FLAGS passes more to cmd/bench.
-# The two builds sit in .bench/; the base tree is a git worktree there,
-# removed when the run ends.
-BENCH_OUT ?= .bench/rows.ndjson
-BENCH_FLAGS ?=
+# M (ROADMAP, "The metric") of BASE and of HEAD, run in turns on the
+# corpus: about ten minutes. Clones the corpus into CORPUS_CACHE if it is
+# missing. Prints both, the delta and the noise band, and exits 3 when HEAD
+# is worse beyond NOISE, 4 when it changes the judge (see scripts/bench).
+# BENCH_OUT keeps the rows as ndjson; BENCH_FLAGS goes to cmd/bench.
 bench:
-	@CLONE_ONLY=1 docs/corpus.sh glob go-humanize go-version semver shlex uuid bloom sjson decimal xstrings
-	@mkdir -p .bench && git worktree prune && git worktree add -q --force --detach .bench/tree $(BASE)
-	@status=0; \
-	(cd .bench/tree && go build -o ../base ./cmd/alel) && go build -o .bench/new ./cmd/alel && \
-	{ : > $(BENCH_OUT); go run ./cmd/bench -o $(BENCH_OUT) $(if $(NOISE),-noise $(NOISE)) $(BENCH_FLAGS) base=.bench/base new=.bench/new || status=$$?; }; \
-	git worktree remove --force .bench/tree; exit $$status
+	@BASE=$(BASE) JUDGE=$(JUDGE) NOISE=$(NOISE) BENCH_OUT=$(BENCH_OUT) BENCH_FLAGS='$(BENCH_FLAGS)' scripts/bench
 
 # pkg/rex against this machine's Rex (a session for a few seconds), and
 # pkg/boxd, pkg/petek and pkg/kovan against real VMs from the alel-base

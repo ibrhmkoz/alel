@@ -58,7 +58,8 @@ func main() {
 
 // cli runs bench with args and returns its exit code: 2 for bad usage, 1
 // when a build fails or a table cannot be read or written, 3 when two
-// builds are given and the second is worse beyond the noise.
+// builds are given and the second is worse beyond the noise, 4 when -guard
+// finds the judge changed.
 func cli(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 	fs := flag.NewFlagSet("bench", flag.ContinueOnError)
 	fs.SetOutput(stderr)
@@ -73,10 +74,23 @@ func cli(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 	out := fs.String("o", "", "if set, a file to append one JSON row per run and per build to")
 	only := fs.String("repos", strings.Join(repos, ","), "repositories to run")
 	noise := fs.Float64("noise", defaultNoise, "with two builds, the relative drop in M of the second below the first that still counts as noise")
+	guard := fs.String("guard", "", "instead of running: exit 4 if HEAD changes the judge (cmd/bench, docs/data*, docs/labels, docs/corpus.sh) against this base")
 	trees := fs.String("faults", "", "if set, real-fault trees (docs/faulttrees.sh output) to report R_5 on, a diagnostic M does not use")
 	faultDetail := fs.String("fault-detail", "docs/data-faults/detail.ndjson.gz", "the coupled mutants of each fault (cmd/faults -detail)")
 	if fs.Parse(args) != nil {
 		return 2
+	}
+	if *guard != "" {
+		changed, err := judgeChanges(ctx, ".", *guard)
+		if err != nil {
+			_, _ = fmt.Fprintln(stderr, "bench:", err)
+			return 1
+		}
+		if len(changed) > 0 {
+			_, _ = fmt.Fprint(stdout, guardMessage(changed))
+			return 4
+		}
+		return 0
 	}
 	if *noise < 0 {
 		*noise = 0

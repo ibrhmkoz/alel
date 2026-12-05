@@ -8,6 +8,7 @@
 #   SCHEMATA=1 OUT=docs/data-schemata docs/corpus.sh
 #   SCHEMATA=1 SELECT=1 OUT=docs/data-select docs/corpus.sh
 #   SCHEMATA=1 SELECT=1 FAILFAST=1 CONFIRM=1 OUT=docs/data-verdicts docs/corpus.sh
+#   CLONE_ONLY=1 docs/corpus.sh        only clone and pin; no matrix (make bench)
 #
 # The first ten were picked for fast, hermetic tests (no network, database
 # or Docker) and pure logic: parsers, formatters, encoders. Each takes 1-5
@@ -33,13 +34,15 @@ cron        https://github.com/robfig/cron            bc59245fe10efaed9d51b56900
 yamux       https://github.com/hashicorp/yamux        98ba9c9ac60f4c45b2331377b50305798b41f611
 '
 
-root=$(cd "$(dirname "$0")/../.." && pwd)
+root=$(cd "$(dirname "$0")/.." && pwd)
 cache=${CORPUS_CACHE:-${XDG_CACHE_HOME:-$HOME/.cache}/alel-corpus}
 jobs=${JOBS:-8}
-out_root=$(cd "$root" && mkdir -p "${OUT:-docs/data}" && cd "${OUT:-docs/data}" && pwd)
 mkdir -p "$cache"
-bin="$cache/killmatrix"
-(cd "$root" && go build -o "$bin" ./cmd/killmatrix)
+if [ -z "${CLONE_ONLY:-}" ]; then
+	out_root=$(cd "$root" && mkdir -p "${OUT:-docs/data}" && cd "${OUT:-docs/data}" && pwd)
+	bin="$cache/killmatrix"
+	(cd "$root" && go build -o "$bin" ./cmd/killmatrix)
+fi
 
 echo "$corpus" | while read -r name url commit; do
 	[ -n "$name" ] || continue
@@ -49,8 +52,12 @@ echo "$corpus" | while read -r name url commit; do
 		git init -q "$src"
 		git -C "$src" remote add origin "$url"
 	fi
-	git -C "$src" fetch -q --depth 1 origin "$commit"
-	git -C "$src" checkout -q --detach "$commit"
+	# A clone already at the pin needs no network.
+	if [ "$(git -C "$src" rev-parse -q HEAD 2>/dev/null)" != "$commit" ]; then
+		git -C "$src" fetch -q --depth 1 origin "$commit"
+		git -C "$src" checkout -q --detach "$commit"
+	fi
+	[ -z "${CLONE_ONLY:-}" ] || continue
 
 	out="$out_root/$name"
 	rm -rf "$out"

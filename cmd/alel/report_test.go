@@ -665,8 +665,8 @@ func TestReportNamesOnlyTestsThatPassed(t *testing.T) {
 func TestChooseLogsIgnoredLines(t *testing.T) {
 	ms := []mutant.Mutant{
 		at(3, "a", ""),
-		{Pos: token.Position{Line: 7}, Mutated: "b", Arid: "alel:ignore", Ignore: "same result"},
-		{Pos: token.Position{Line: 7}, Mutated: "c", Arid: "alel:ignore", Ignore: "same result"},
+		{Pos: token.Position{Line: 7}, Mutated: "b", Arid: "alel:ignore", IgnoreReason: "same result"},
+		{Pos: token.Position{Line: 7}, Mutated: "c", Arid: "alel:ignore", IgnoreReason: "same result"},
 		arid(10, "h"),
 	}
 	log := &ignoreLog{}
@@ -720,17 +720,13 @@ func TestRenderIgnored(t *testing.T) {
 
 func TestIgnoreLogSorts(t *testing.T) {
 	log := &ignoreLog{}
-	for _, line := range []int{40, 3, 12, 7, 25, 9, 30, 2} {
-		log.add("/src/b.go", line, "")
-	}
-	for _, line := range []int{5, 1} {
-		log.add("/src/a.go", line, "")
-	}
-	var got []string
-	for _, ig := range log.lines() {
-		got = append(got, fmt.Sprintf("%s:%d", ig.Path, ig.Line))
-	}
-	assert.EqualText(t, strings.Join(got, " "), "/src/a.go:1 /src/a.go:5 /src/b.go:2 /src/b.go:3 /src/b.go:7 /src/b.go:9 /src/b.go:12 /src/b.go:25 /src/b.go:30 /src/b.go:40")
+	log.add("/src/b.go", 40, "")
+	log.add("/src/b.go", 3, "")
+	log.add("/src/b.go", 12, "")
+	log.add("/src/a.go", 5, "")
+	log.add("/src/b.go", 9, "")
+	log.add("/src/a.go", 1, "")
+	assert.EqualText(t, fmt.Sprint(log.lines()), "[{/src/a.go 1 } {/src/a.go 5 } {/src/b.go 3 } {/src/b.go 9 } {/src/b.go 12 } {/src/b.go 40 }]")
 }
 
 func TestIgnoredLinesPathOutsideRoot(t *testing.T) {

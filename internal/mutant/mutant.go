@@ -52,9 +52,9 @@ type Mutant struct {
 	// or an if that does only such things (Google's arid nodes). Find keeps
 	// such mutants so the rule can be measured.
 	Arid string
-	// Ignore is the reason written after alel:ignore, when Arid is
+	// IgnoreReason is the reason written after alel:ignore, when Arid is
 	// alel:ignore; empty when the comment gives none.
-	Ignore string
+	IgnoreReason string
 	// Repaired is set when the change removes the only use of a local
 	// variable or an import, which Go rejects, and the mutant keeps it used
 	// with _ = x.
@@ -156,21 +156,26 @@ func (f *finder) markArid(file *ast.File) {
 			if !strings.Contains(c.Text, "alel:ignore") {
 				continue
 			}
-			pos := f.fset.Position(c.Pos())
+			pos, end := f.fset.Position(c.Pos()), f.fset.Position(c.End())
 			line := pos.Line
-			// A comment alone on its line marks the next line.
-			if start := pos.Offset - pos.Column + 1; strings.TrimSpace(string(f.src[start:pos.Offset])) == "" {
-				line++
+			// A comment alone on its lines marks the line after it. A block
+			// comment with code after it on the same line marks that line.
+			before := string(f.src[pos.Offset-pos.Column+1 : pos.Offset])
+			after, _, _ := strings.Cut(string(f.src[end.Offset:]), "\n")
+			if strings.TrimSpace(before) == "" && strings.TrimSpace(after) == "" {
+				line = end.Line + 1
 			}
+			// The reason is printed on one line. So a block comment's line
+			// breaks become spaces.
 			text := c.Text[strings.Index(c.Text, "alel:ignore")+len("alel:ignore"):]
-			ignored[line] = strings.TrimSpace(strings.TrimSuffix(text, "*/"))
+			ignored[line] = strings.Join(strings.Fields(strings.TrimSuffix(text, "*/")), " ")
 		}
 	}
 	for i := range f.found {
 		m := &f.found[i]
 		if reason, ok := ignored[m.Pos.Line]; ok {
 			m.Arid = "alel:ignore"
-			m.Ignore = reason
+			m.IgnoreReason = reason
 			continue
 		}
 		best := -1

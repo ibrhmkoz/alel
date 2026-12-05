@@ -838,7 +838,10 @@ func f(n int) int {
 	// alel:ignore  alone above
 	c := n + 3
 	/* alel:ignore block */ d := n + 4
-	return a + b + c + d
+	/* alel:ignore two
+	   lines */
+	e := n + 5
+	return a + b + c + d + e
 }
 `
 	fset := token.NewFileSet()
@@ -853,8 +856,8 @@ func f(n int) int {
 	seen := map[int]string{}
 	for _, m := range mutant.Find(fset, f, []byte(src), info) {
 		if m.Arid == "alel:ignore" {
-			seen[m.Pos.Line] = m.Ignore
+			seen[m.Pos.Line] = m.IgnoreReason
 		}
 	}
-	assert.EqualText(t, fmt.Sprint(seen), `map[4:same result either way 5: 7:alone above 9:block]`)
+	assert.EqualText(t, fmt.Sprint(seen), `map[4:same result either way 5: 7:alone above 8:block 11:two lines]`)
 }

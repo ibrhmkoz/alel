@@ -93,3 +93,17 @@ func TestEmptyFleet(t *testing.T) {
 		no VMs
 	`)
 }
+
+// A bad name fails before any lookup, so choose is never asked.
+func TestFindTabFuncChecksTheNameBeforeChoosing(t *testing.T) {
+	asked := false
+	_, err := petek.FindTabFunc(t.Context(), "Feat", func([]rex.BlockInfo) (string, error) {
+		asked = true
+		return "claude", nil
+	})
+
+	assert.EqualText(t, fmt.Sprint(err), `bad VM name "Feat": lowercase letters, digits and inner dashes, at most 63`)
+	if asked {
+		t.Error("choose was asked about a VM with a bad name")
+	}
+}

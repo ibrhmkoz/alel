@@ -21,31 +21,31 @@ Kural: her adımda sezgisel hamleyi savun, sonra 2-3 satırlık bir sayı tablos
 | 11 | w₁ = 0,6, w₂ = 0,4 makul görünüyor. | Ağırlık "X'i şu kadar artırmak için Y'den ne kadar feda ederim?" pazarlığından nasıl çıkar? Birim maliyet ve prevalans biliniyorsa λ nasıl türetilir? | İkili pazarlık, Bayes karar sınırı |
 | 12 | Formül temiz, optimizasyona başlayalım. | Hangi 5 saldırı: 3 aptal strateji, bilerek kötü ters kontrol, holdout, örneklem hata payı / çözünürlük? Hızlı vekil kapı ile yavaş hakem birlikte nasıl çalışır? | OEC stres testleri, hızlı kapı + yavaş hakem |
 
-## Kısım 2: Adversarial süreç
+## Kısım 2: Saldır, kapat, tekrar saldır
 
-Bağışık metrik bir kerede yazılmaz. Saldır, kapat, tekrar saldır. M v3'te (2026-12-05) yaşadığımız tuzaklar, karşılaştığımız sırayla:
+Saldırılara dayanıklı bir metrik tek seferde yazılmaz. Biri saldırır, açığı kapatırsın, sonra yine saldırır. M v3'te (2026-12-05) bu tuzaklara düştük. Gördüğümüz sırayla:
 
 | # | Tuzak | Nerede gördük | Savunma |
 |---|---|---|---|
-| 1 | **Sonuca göre seçim.** Metrik sadece raporlananı puanlıyor. Kötü olanları raporlamamak skoru artırır. | Bütün survivor'ları atmak M v2'yi +%23 artırdı. D ve F etkilenmedi, T düştü. | Skoru, aracın seçemediği sabit bir kümede ölç: etiketli survivor'larda recall. |
-| 2 | **Birim uyuşmazlığı.** Kazanç tarafı iç bükey, ceza doğrusal. Rastgele seyreltme kazanır. | D(p) iç bükey, FPR(p) = p. Satırların yarısını atmak S'yi +%28 artırdı. | İki tarafı aynı birimde ve aynı kümede ölç: TPR ve FPR aynı etiketli survivor'larda. |
-| 3 | **Sayılan ama kullanılmayan alan.** Ölçülüp skora girmeyen her şey saklanma yeridir. | `Unknown` sayılıyor, `combine` kullanmıyor. Mutantın adını değiştirmek onu D'den ve F'den gizler. | Sayılan her alan ya skorda ya bir barajda olsun. Artarsa kapı kalsın. |
-| 4 | **Hakemi aday değiştirir.** Ölçüm aracı ya da veri PR'ın içindeyse PR kendi notunu yazar. | Sabitler, corpus, etiketler PR'da değişebiliyordu. Zamanlanmayan rep 0 cache ısıtıyordu. | Hakem base commit'ten okunur. Hakeme dokunan PR'ı sadece insan merge eder. Her rep boş cache ile çalışır. |
-| 5 | **Ham toplam az sayıda birimin elindedir.** | T'nin %63'ü iki repodan. shlex'in 2 dominator'ı geometrik ortalamanın %10'u. | Birim başına normalize et, geometrik ortalama al. Çok küçük birimlere ağırlık sınırı koy. |
-| 6 | **Düz tavan ve dik yamaç.** Tavanda yavaşlamak bedava. Yamaçta hız kaliteyi satın alır. | d_T tavanında şişirme, ortasında Confirm'i kapatmak kârlı. | Hiç düzleşmeyen, esnekliği düşük, kesin azalan bir eğri kullan. |
-| 7 | **Görünür ve az etiket.** Optimizasyoncu etiketleri okuyup ezberler. Tek etiketin etkisi gerçek bir kazanca eşittir. | Etiketleri koda gömmek +%31. Tek etiket +%1,6, gerçek kazanç +%1,8. | Holdout repo dışında, sadece CI'da. Etiket havuzu küçükken S puan vermesin, sadece kapı olsun. |
-| 8 | **Kazananın laneti.** Döngüde gürültünün üstünde şanslı çıkan her nötr değişiklik birikir. | 3 rep, F tek satırda ±0,002 oynuyor. | Banda yakın sonuçta daha çok rep ile yeniden ölç. Baseline donuk olsun, her merge'de kaymasın. |
-| 9 | **Tasarımcının kendine saldırısı yetmez.** | agy 3 turda 27 açık "kapalı" dedi. 9'u elle yazılmış `False` bayrağıyla kapalıydı. Farklı bir model ilk turda 6 açık buldu. | Saldırıyı farklı bir model yapsın. "Kapalı" hesaplanmış olmalı. Var olmayan bir hakeme dayanan satır "kanıtlanmadı" sayılır. |
-| 10 | **Türetilmiş görünen sabit.** Döngüsel ya da yanlış veriden türetilmiş katsayı. | π = 0,54 örnekleme kotasından geliyordu, gerçek prevalans 0,14. Bununla M baseline'da 0'a çöküyor. TPR = 1 iken veri λ'yı hiç test edemiyor. | Sabiti politika olarak yaz. Onu gerçekten zorlayan bir kontrol ekle, mesela kasıtlı recall kaybı. |
-| 11 | **Donmuş ortam sayısı "değişmez" diye sunulur.** | Düz `go test` süresi yazarın makinesinden. 2 kat yavaş runner'da M −%4,5. | Referansı aynı runner'da, aynı rep içinde ölç. |
-| 12 | **Yol tetiklemeli kapı atlatılır.** | Ağır hakem sadece belli yollara dokunan PR'larda çalışıyor. Kodu başka pakete taşımak yetiyor. | Tetiği etkiye bağla: S ya da D yükselirse hakem çalışır. Yol listesi elle değil, `go list -deps` ile çıksın. |
-| 13 | **Hakemin kör olduğu birimler.** | Fault verisi 10 repodan 6'sında. Kalan 4'ü D'nin %43'ü, sürenin %74'ü. | Hakemin görmediği birimlerde birim başına gerileme tabanı koy. |
-| 14 | **Kendi kuralıyla çelişen tablo.** | İşaret testi k ≥ 5 istiyor. k = 4 olan satır WIN yazıyor. | Kuralları script'te kodla ve her satıra uygula. Tablo elle yazılmasın. |
+| 1 | **Kötüyü saklamak.** Metrik sadece raporlananı puanlar. Kötü sonucu raporlamamak puanı artırır. | Survivor'ları hiç raporlamamak M v2'yi %23 artırdı. | Puanı sabit bir kümede ver. Araç bu kümeyi seçemesin. |
+| 2 | **İki taraf farklı hızda büyür.** Kazanç baştan hızlı artıp yavaşlar. Ceza düz artar. Yarısını atmak kârlı olur. | Satırların yarısını atmak puanı %28 artırdı. | Kazancı da cezayı da aynı kümede, aynı birimle say. |
+| 3 | **Sayılan ama puana girmeyen alan.** Böyle bir alan saklanma yeridir. | `Unknown` sayılıyor ama puana girmiyor. Mutantın adını değiştiren onu gizler. | Sayılan her alan ya puana ya bir barajın içine girsin. Artarsa kapı kalsın. |
+| 4 | **Hakemi aday değiştirir.** Ölçen kod ya da veri PR'daysa, PR kendi notunu yazar. | Sabitler ve etiketler PR'da değişebiliyordu. Sayılmayan ilk tur cache'i ısıtıyordu. | Hakemi base commit'ten al. Hakeme dokunan PR'ı insan merge etsin. Her tur boş cache ile başlasın. |
+| 5 | **Toplamı birkaç büyük parça belirler.** | Sürenin %63'ü iki repodan geliyor. | Her parçayı kendi içinde oranla. Sonra geometrik ortalama al. |
+| 6 | **Düz tavan, dik yokuş.** Tavanda yavaşlamak bedava. Yokuşta hız, kaliteyi satın alır. | Hız eğrisi tavanda düz, ortada dik. | Eğri hiç düzleşmesin. Her yavaşlama biraz puan götürsün, ama hiçbir yerde çok değil. |
+| 7 | **Etiketler az ve görünür.** Ajan etiketleri okur, ezberler. Tek etiket gerçek bir kazanç kadar puan oynatır. | Etiketleri koda yazmak %31 kazandırdı. Tek etiket %1,6, gerçek kazanç %1,8. | Gizli etiketleri repo dışında tut. Sadece CI görsün. Etiket azken bu kısım puan vermesin, sadece kapı olsun. |
+| 8 | **Şansla kazanmak.** Döngüde gürültüden şanslı çıkan değişiklikler birikir. | 3 tekrar az. F tek satırda ±0,002 oynuyor. | Sonuç sınıra yakınsa daha çok tekrarla yeniden ölç. Karşılaştırılan değer her merge'de kaymasın. |
+| 9 | **Tasarımcı kendi açığını görmez.** | agy 27 açığın hepsi kapalı dedi. 9'u elle yazılmış `False` ile kapalıydı. Başka bir model ilk turda 6 açık buldu. | Saldırıyı başka bir model yapsın. "Kapalı" hesapla gösterilsin. Olmayan bir hakeme dayanan satır "kanıtlanmadı" sayılsın. |
+| 10 | **Türetilmiş gibi duran sayı.** | λ, örnek seçme kotasından hesaplanmıştı. Gerçek hata oranı farklı. Onunla M sıfıra düşüyor. | Sayıyı bir karar olarak yaz. Onu gerçekten sınayan bir test ekle. |
+| 11 | **Tek makinenin sayısı her yerde geçerli sanılır.** | `go test` süresi yazarın makinesinden alınmış. İki kat yavaş makinede M %4,5 düşüyor. | Karşılaştırılan süreyi aynı makinede, aynı turda ölç. |
+| 12 | **Dosya yoluna bakan kapı atlatılır.** | Ağır kontrol sadece belli klasörlerde çalışıyor. Kodu başka yere taşımak yetiyor. | Kapı değişikliğin etkisine baksın: puan artarsa ağır kontrol çalışsın. |
+| 13 | **Hakemin görmediği yerler.** | Gerçek hata verisi 10 repodan 6'sında var. Kalan 4'ü sürenin %74'ü. | Hakemin görmediği her yerde "eskisinden kötü olamaz" kuralı koy. |
+| 14 | **Tablo kendi kuralını çiğner.** | Kural en az 5 örnek istiyor. 4 örnekli satır "kazandı" yazıyor. | Kuralı koda yaz, her satıra uygula. Tabloyu elle yazma. |
 
 Süreç:
 
-1. Saldırı tablosu koddur (`docs/m_v3.py`). Her saldırı bir satır, sonucu hesaplanır.
-2. Tasarımcı kendi tasarımına saldırır, ama son söz bağımsız bir modelindir.
-3. Bağımsız saldırgan önce tabloyu yeniden üretir, sonra saldırır.
-4. Düzeltme ve itiraz sayıyla yapılır. "Bence" yetmez.
-5. Bağımsız bir tur yeni açık bulmayana kadar devam edilir. Kalan her açık gerekçesiyle "kabul edilen risk" olarak yazılır.
+1. Saldırı listesi kod olsun (`docs/m_v3.py`). Her saldırı bir satır, sonucu hesaplansın.
+2. Tasarımcı kendi tasarımına saldırsın. Son sözü başka bir model söylesin.
+3. Saldıran önce tabloyu kendisi üretsin. Sonra saldırsın.
+4. Düzeltme de itiraz da sayıyla yapılsın.
+5. Başka bir modelin turu yeni açık bulmayana kadar devam et. Kalan her açığı nedeniyle "kabul edilen risk" diye yaz.

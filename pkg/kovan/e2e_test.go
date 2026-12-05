@@ -3,6 +3,7 @@ package kovan_test
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"os/exec"
 	"slices"
@@ -121,6 +122,37 @@ func TestOnARealVM(t *testing.T) {
 		t.Errorf("screen lacks the message:\n%s", screen)
 	}
 
+	// FindTab finds a tab by the VM's name alone, as kovan send, wait
+	// and screen do. With no label it finds the VM's only agent.
+	found, err := kovan.FindTab(ctx, "kovan-e2e", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Send returns once the agent took the message. So the Wait after
+	// it sees the answer, not the report before.
+	sent, err := found.Send(ctx, "then open a PR")
+	if err != nil {
+		t.Fatal(err)
+	}
+	assert.EqualText(t, sent.Status.Msg, "then open a PR")
+	answer, err := found.Wait(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	assert.Prints(t, answer, "echo [done]: then open a PR")
+	screen, err = found.Screen(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(screen, "then open a PR") {
+		t.Errorf("screen lacks the message:\n%s", screen)
+	}
+	_, err = kovan.FindTab(ctx, "kovan-e2e", "nothing")
+	if !errors.Is(err, kovan.ErrNoTab) {
+		t.Errorf("FindTab of a missing label: %v, want ErrNoTab", err)
+	}
+	assert.EqualText(t, err.Error(), `no tab: kovan-e2e has no tab "nothing"`)
+
 	// A second tab with the same label gets a number.
 	again, err := vm.Start(ctx, "echo", append(echo, "again")...)
 	if err != nil {
@@ -135,6 +167,18 @@ func TestOnARealVM(t *testing.T) {
 	}
 	assert.Prints(t, info2, "echo-2 [done]: again")
 	assert.EqualText(t, again.Label(), "echo-2")
+	// With two agents, FindTab needs the label.
+	_, err = kovan.FindTab(ctx, "kovan-e2e", "")
+	assert.EqualText(t, fmt.Sprint(err), "kovan-e2e has agents echo, echo-2: name one")
+	found, err = kovan.FindTab(ctx, "kovan-e2e", "echo-2")
+	if err != nil {
+		t.Fatal(err)
+	}
+	answer, err = found.Wait(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	assert.Prints(t, answer, "echo-2 [done]: again")
 
 	var a, b *rex.Block
 	g, gctx := errgroup.WithContext(ctx)
@@ -205,13 +249,25 @@ func TestOnARealVM(t *testing.T) {
 	if !strings.Contains(screen, "● PONG") {
 		t.Errorf("no PONG after the first turn:\n%s", screen)
 	}
-	if err := claude.Send(ctx, "Two lines follow; reply with only their words joined by a dash.\nPING\nPANG"); err != nil {
+	// kovan send and wait, as the orchestrating agent runs them: each a
+	// new process that knows no earlier status.
+	found, err = kovan.FindTab(ctx, "kovan-e2e", "claude")
+	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := claude.Wait(ctx, status); err != nil {
+	if _, err := found.Send(ctx, "Two lines follow; reply with only their words joined by a dash.\nPING\nPANG"); err != nil {
 		t.Fatal(err)
 	}
-	screen, err = claude.Screen(ctx)
+	found, err = kovan.FindTab(ctx, "kovan-e2e", "claude")
+	if err != nil {
+		t.Fatal(err)
+	}
+	answer, err = found.Wait(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	assert.Prints(t, answer, "claude [done]")
+	screen, err = found.Screen(ctx)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -235,6 +291,9 @@ func TestOnARealVM(t *testing.T) {
 	if out, err := exec.CommandContext(ctx, "boxd", "machine", "stop", "kovan-e2e").CombinedOutput(); err != nil {
 		t.Fatalf("boxd machine stop: %v: %s", err, out)
 	}
+	// ssh would not wake a stopped VM. So FindTab says so.
+	_, err = kovan.FindTab(ctx, "kovan-e2e", "claude")
+	assert.EqualText(t, fmt.Sprint(err), "no tab: kovan-e2e is stopped: kovan up kovan-e2e")
 	vm, err = kovan.Up(ctx, "kovan-e2e", cfg)
 	if err != nil {
 		t.Fatal(err)
@@ -247,6 +306,9 @@ func TestOnARealVM(t *testing.T) {
 		kovan-e2e  running
 		  shell [-]
 	`)
+	// A restarted VM has only its shell: no agent to find.
+	_, err = kovan.FindTab(ctx, "kovan-e2e", "")
+	assert.EqualText(t, fmt.Sprint(err), "no tab: kovan-e2e has no agent: kovan run kovan-e2e AGENT")
 
 	// Up fast-forwards a clean main that fell behind origin, and leaves
 	// a dirty one where it is.
@@ -288,6 +350,8 @@ func TestOnARealVM(t *testing.T) {
 	if strings.Contains(f.String(), "kovan-e2e") {
 		t.Errorf("kovan-e2e still listed:\n%s", f)
 	}
+	_, err = kovan.FindTab(ctx, "kovan-e2e", "claude")
+	assert.EqualText(t, fmt.Sprint(err), "no tab: VM kovan-e2e is gone")
 }
 
 // No VM is made: a Rex host alone stands in for one whose VM boxd

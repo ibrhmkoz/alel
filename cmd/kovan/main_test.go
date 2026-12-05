@@ -15,16 +15,23 @@ import (
 
 func kovanCmd(t *testing.T, args ...string) (code int, stdout, stderr string) {
 	t.Helper()
+	return kovanCmdIn(t, "", args...)
+}
+
+func kovanCmdIn(t *testing.T, stdin string, args ...string) (code int, stdout, stderr string) {
+	t.Helper()
 	var out, errOut strings.Builder
 	cfg := kovan.Config{Snapshot: "alel-base", TTL: "7d", Dir: "/home/boxd/alel"}
-	code = run(t.Context(), args, cfg, &out, &errOut)
+	code = run(t.Context(), args, cfg, strings.NewReader(stdin), &out, &errOut)
 	return code, out.String(), errOut.String()
 }
 
 func TestBadUsageShowsHelp(t *testing.T) {
 	for _, args := range [][]string{
 		{}, {"up"}, {"up", "a", "b"}, {"run", "a"}, {"run", "a", "claude", "task", "x"},
-		{"ls", "x"}, {"rm"}, {"rm", "a", "b"}, {"deploy"}, {"deploy", "x"}, {"deploy", "x", "y"}, {"-nope"},
+		{"ls", "x"}, {"rm"}, {"rm", "a", "b"},
+		{"send"}, {"send", "a"}, {"send", "a", "claude", "hi", "x"}, {"wait"}, {"wait", "a", "claude", "x"},
+		{"screen"}, {"screen", "a", "claude", "x"}, {"deploy"}, {"deploy", "x"}, {"deploy", "x", "y"}, {"-nope"},
 	} {
 		code, out, errOut := kovanCmd(t, args...)
 
@@ -37,7 +44,8 @@ func TestBadUsageShowsHelp(t *testing.T) {
 func TestUsageListsCommandsAndFlags(t *testing.T) {
 	_, _, errOut := kovanCmd(t)
 
-	for _, want := range []string{"kovan up NAME", "kovan run NAME AGENT [TASK]", "kovan ls", "kovan rm NAME", "-snapshot string", `(default "alel-base")`, "-ttl string", "-dir string"} {
+	for _, want := range []string{"kovan up NAME", "kovan run NAME AGENT [TASK]", "kovan ls", "kovan rm NAME",
+		"kovan send NAME [TAB] MESSAGE", "kovan wait NAME [TAB]", "kovan screen NAME [TAB]", "-snapshot string", `(default "alel-base")`, "-ttl string", "-dir string"} {
 		if !strings.Contains(errOut, want) {
 			t.Errorf("usage lacks %q:\n%s", want, errOut)
 		}
@@ -60,6 +68,45 @@ func TestBadNameFailsBeforeAnyCommandRuns(t *testing.T) {
 		t.Errorf("exit %d", code)
 	}
 	assert.EqualText(t, errOut, `kovan: bad VM name "-rf": lowercase letters, digits and inner dashes, at most 63`+"\n")
+}
+
+// A message of only newlines would press Enter on nothing, and the
+// agent would never answer. So send refuses it before it looks for the VM.
+func TestSendNeedsAMessage(t *testing.T) {
+	for _, args := range [][]string{{"send", "feat-a", ""}, {"send", "feat-a", "claude", "\n"}, {"send", "feat-a", "-"}} {
+		code, out, errOut := kovanCmdIn(t, "\n\n", args...)
+
+		if code != 1 || out != "" {
+			t.Errorf("%q: exit %d, stdout %q", args, code, out)
+		}
+		assert.EqualText(t, errOut, "kovan: nothing to send\n")
+	}
+}
+
+func TestTextFromStdin(t *testing.T) {
+	got, err := text("-", strings.NewReader("fix item 4\nthen open a PR\n\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	assert.EqualText(t, got, "fix item 4\nthen open a PR")
+	// Any other argument is the text itself, even one that reads like a
+	// file or a flag.
+	got, err = text("-x\n", strings.NewReader("unread"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	assert.EqualText(t, got, "-x")
+}
+
+func TestTabCommandsCheckTheNameFirst(t *testing.T) {
+	for _, args := range [][]string{{"send", "Feat", "hi"}, {"wait", "Feat"}, {"screen", "Feat", "claude"}} {
+		code, _, errOut := kovanCmd(t, args...)
+
+		if code != 1 {
+			t.Errorf("%q: exit %d", args, code)
+		}
+		assert.EqualText(t, errOut, `kovan: bad VM name "Feat": lowercase letters, digits and inner dashes, at most 63`+"\n")
+	}
 }
 
 func TestFlagsReachKovan(t *testing.T) {

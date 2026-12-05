@@ -10,7 +10,7 @@
 // only the tests that reach a mutant's function, and stops at a mutant's
 // first kill. Equivalent mutants it can recognize never run, nor, without
 // -arid, mutants in code no one writes a test for: logging, metrics,
-// capacity hints, and lines marked //alel:ignore.
+// capacity hints, the body of func main, and lines marked //alel:ignore.
 package main
 
 import (
@@ -36,13 +36,13 @@ import (
 
 func main() {
 	var o options
-	flag.BoolVar(&o.all, "all", false, "run every mutant on a line, not the one default mode picks")                          //alel:ignore flag wiring; the help text is not tested
-	flag.BoolVar(&o.arid, "arid", false, "also run mutants in logging, metrics, capacity hints and lines marked alel:ignore") //alel:ignore flag wiring
+	flag.BoolVar(&o.all, "all", false, "run every mutant on a line, not the one default mode picks")
+	flag.BoolVar(&o.arid, "arid", false, "also run mutants in logging, metrics, capacity hints, the body of func main and lines marked alel:ignore")
 	base := flag.String("diff", "", "only mutate lines changed since this git revision, working tree included")
 	jobs := flag.Int("j", runtime.NumCPU(), "mutants to run at once")
 	strict := flag.Bool("strict", false, "exit 1 when a mutant survives or is not covered (timeouts pass)")
 	// CLI flag wiring in main() is not exercised by package unit tests.
-	flag.BoolVar(&o.noCache, "no-cache", false, "ignore and do not update the verdict cache") //alel:ignore
+	flag.BoolVar(&o.noCache, "no-cache", false, "ignore and do not update the verdict cache")
 	verbose := flag.Bool("v", false, "log progress to stderr and print each file's killed/total mutants")
 	asJSON := flag.Bool("json", false, "print one JSON object per mutant, every verdict included, instead of the report")
 	asGitHub := flag.Bool("github", false, "also print a GitHub Actions warning for each mutant the report lists")
@@ -50,41 +50,41 @@ func main() {
 	force := flag.Bool("force", false, "with -apply, accept a file with uncommitted changes")
 	explainAt := flag.String("explain", "", "list the tests that reach file:line and how each fares against every mutant on it")
 	showVersion := flag.Bool("version", false, "print the version and exit")
-	flag.Usage = func() { usage(flag.CommandLine.Output(), flag.CommandLine) } //alel:ignore flag wiring; usage is tested
+	flag.Usage = func() { usage(flag.CommandLine.Output(), flag.CommandLine) }
 	flag.Parse()
-	if *showVersion { //alel:ignore flag wiring; versionOf is tested
+	if *showVersion {
 		info, ok := debug.ReadBuildInfo()
-		fmt.Println(versionOf(version, info, ok)) //alel:ignore flag wiring
-		return                                    //alel:ignore flag wiring
+		fmt.Println(versionOf(version, info, ok))
+		return
 	}
-	if *applyTo != "" { //alel:ignore flag wiring; applyCommand is tested
-		cwd, err := os.Getwd()                                                //alel:ignore
-		ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt) //alel:ignore
-		if err != nil {                                                       //alel:ignore
-			fmt.Fprintln(os.Stderr, "alel:", err) //alel:ignore
-			os.Exit(2)                            //alel:ignore
+	if *applyTo != "" {
+		cwd, err := os.Getwd()
+		ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
+		if err != nil {
+			fmt.Fprintln(os.Stderr, "alel:", err)
+			os.Exit(2)
 		}
-		code := applyCommand(ctx, cwd, *applyTo, *force, os.Stdout, os.Stderr) //alel:ignore
-		stop()                                                                 //alel:ignore
-		os.Exit(code)                                                          //alel:ignore
+		code := applyCommand(ctx, cwd, *applyTo, *force, os.Stdout, os.Stderr)
+		stop()
+		os.Exit(code)
 	}
 	patterns := flag.Args()
 	if len(patterns) == 0 {
 		patterns = []string{"./..."}
 	}
 	out, err := outputOf(*asJSON, *asGitHub)
-	if err != nil { //alel:ignore flag wiring; outputOf is tested
-		fmt.Fprintln(os.Stderr, "alel:", err) //alel:ignore flag wiring
-		os.Exit(2)                            //alel:ignore flag wiring
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "alel:", err)
+		os.Exit(2)
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
 	defer stop()
-	if *explainAt != "" { //alel:ignore flag wiring; explain is tested
-		if err := runExplain(ctx, o, *jobs, *verbose, *explainAt, flag.Args()); err != nil { //alel:ignore flag wiring
-			fmt.Fprintln(os.Stderr, "alel:", err) //alel:ignore flag wiring
-			os.Exit(2)                            //alel:ignore flag wiring
+	if *explainAt != "" {
+		if err := runExplain(ctx, o, *jobs, *verbose, *explainAt, flag.Args()); err != nil {
+			fmt.Fprintln(os.Stderr, "alel:", err)
+			os.Exit(2)
 		}
-		return //alel:ignore flag wiring
+		return
 	}
 	ok, err := run(ctx, o, *base, *jobs, *verbose, out, patterns)
 	if err != nil {
@@ -114,7 +114,7 @@ Operators:
 
 Not mutated: _test.go files, generated files (// Code generated ... DO NOT EDIT.),
 equivalent mutants alel recognizes, and, without -arid, logging, metrics,
-tracing, capacity hints and lines marked //alel:ignore.
+tracing, capacity hints, the body of func main and lines marked //alel:ignore.
 
 Ignoring a line: write //alel:ignore <reason> at the end of the mutant's line,
 or alone on the line right above it. It covers that one line. The reason is

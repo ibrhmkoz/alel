@@ -192,6 +192,34 @@ selection, `-j 1` and extreme runs), verdicts of three services
 
 ## Measured and dropped
 
+### Arid: the body of `func main`
+
+Done (backlog `main-wiring-not-covered`): in package main, the mutants of
+`func main`'s body are arid ("process wiring"), skipped without `-arid`.
+A test cannot call `main`, so every statement there came up `not covered`
+and needed an `//alel:ignore`.
+
+- **No fault sits in a `main` body.** None of the 10 libraries of M has a
+  `main` package (`docs/data/*/mutants.ndjson.gz`: no mutant in a
+  `main.go`, `cmd/` or `examples` package, none with `os.Exit`). The 3
+  service libraries are not in `data/`; their fault rows have no `main`
+  package either. In the 5 held-out repositories
+  (`docs/data-faults-heldout/`, 68 rows) no row is for a `main` package;
+  `func main` exists only in cast's `generator` and blang/semver's
+  `examples`, and no fix row covers them. So R_5, D and F cannot move:
+  the rule changes no mutant the corpus runs. `cmd/bench` was not rerun.
+- **Blanket against narrow**, on this repository's 6 commands (130
+  mutants in `main` bodies): a narrow rule (no branch, at most 6
+  statements) takes in 2 mains (`bench`, `kovan`: 3 mutants) and leaves
+  the 4 whose `main` parses flags (`alel`, `faults`, `killmatrix`,
+  `simulate`: 127 mutants), where authors had written 31 `//alel:ignore`
+  lines, mostly "flag wiring". The blanket rule takes them all.
+- Picked blanket. The narrow rule keeps the nudge to move logic out of a
+  big `main`, but that is a style check, not a test gap: `main` cannot be
+  tested where it stands. A `main` that hides logic loses its mutants;
+  `-arid` brings them back. 35 ignores removed.
+
+
 Kept so they are not retried without new evidence.
 
 - **An arid rule for the arguments of an error message** (§13 found one

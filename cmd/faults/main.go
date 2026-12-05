@@ -49,18 +49,18 @@ func main() {
 	detailPath := flag.String("detail", "", "if set, a file to append one JSON row per mutant of each measured fault to, with its old tests' reach and infection")
 	flag.Parse()
 	for c := range strings.SplitSeq(*commits, ",") {
-		if c != "" { //alel:ignore flag wiring
-			only = append(only, c) //alel:ignore flag wiring
+		if c != "" {
+			only = append(only, c)
 		}
 	}
-	if *detailPath != "" { //alel:ignore flag wiring
+	if *detailPath != "" {
 		f, err := os.OpenFile(*detailPath, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o644)
-		if err != nil { //alel:ignore flag wiring
+		if err != nil {
 			fmt.Fprintln(os.Stderr, "faults:", err)
-			os.Exit(1) //alel:ignore flag wiring
+			os.Exit(1)
 		}
-		defer func() { _ = f.Close() }() //alel:ignore flag wiring
-		details = json.NewEncoder(f)     //alel:ignore flag wiring
+		defer func() { _ = f.Close() }()
+		details = json.NewEncoder(f)
 	}
 	if flag.NArg() != 1 {
 		fmt.Fprintln(os.Stderr, "usage: faults -name NAME -o FILE REPO")

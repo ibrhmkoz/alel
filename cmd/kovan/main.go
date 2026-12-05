@@ -35,8 +35,8 @@ import (
 func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
 	defer stop()
-	repo, _ := exec.Command("git", "rev-parse", "--show-toplevel").Output() //alel:ignore outside a repo, flags name the snapshot and dir
-	home, _ := os.UserHomeDir()                                             //alel:ignore no home only means no files to copy
+	repo, _ := exec.Command("git", "rev-parse", "--show-toplevel").Output()
+	home, _ := os.UserHomeDir()
 	cfg := defaults(strings.TrimSpace(string(repo)), home, os.ReadFile)
 	os.Exit(run(ctx, os.Args[1:], cfg, os.Stdin, os.Stdout, os.Stderr))
 }

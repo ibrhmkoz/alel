@@ -44,8 +44,8 @@ var repos = []string{"glob", "go-humanize", "go-version", "semver", "shlex", "uu
 func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
 	code := cli(ctx, os.Args[1:], os.Stdout, os.Stderr)
-	stop()        //alel:ignore releasing the signal handler changes no result
-	os.Exit(code) //alel:ignore the exit code is cli's, which the tests check
+	stop()
+	os.Exit(code)
 }
 
 // cli runs bench with args and returns its exit code: 2 for bad usage, 1

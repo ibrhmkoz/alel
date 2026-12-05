@@ -32,7 +32,7 @@ func TestUsage(t *testing.T) {
 
 		Not mutated: _test.go files, generated files (// Code generated ... DO NOT EDIT.),
 		equivalent mutants alel recognizes, and, without -arid, logging, metrics,
-		tracing, capacity hints and lines marked //alel:ignore.
+		tracing, capacity hints, the body of func main and lines marked //alel:ignore.
 
 		Ignoring a line: write //alel:ignore <reason> at the end of the mutant's line,
 		or alone on the line right above it. It covers that one line. The reason is

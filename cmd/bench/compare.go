@@ -1,6 +1,9 @@
 package main
 
-import "fmt"
+import (
+	"fmt"
+	"math"
+)
 
 // comparison sets one build's M against a base build's, with the noise
 // band inside which two runs of the same build can differ.
@@ -17,6 +20,12 @@ func compare(base, build metric, noise float64) comparison {
 // is for a reviewer to weigh against what the change set out to do.
 func (c comparison) Worse() bool {
 	return c.moreUnknown() || c.build.M < c.base.M*(1-c.noise)
+}
+
+// near reports a change within twice the band, where one lucky run could
+// pass or fail it. A rise in unknown mutants is no matter of luck.
+func (c comparison) near() bool {
+	return !c.moreUnknown() && math.Abs(c.delta()) <= 2*c.noise
 }
 
 func (c comparison) moreUnknown() bool {

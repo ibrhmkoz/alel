@@ -1,6 +1,7 @@
 ---
 title: "Group subtests in survivors' reaching-test list"
-status: open
+status: in-progress
+assignee: group-subtests
 labels: [report]
 ---
 

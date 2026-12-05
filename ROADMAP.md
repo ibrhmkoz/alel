@@ -190,7 +190,7 @@ selection, `-j 1` and extreme runs), verdicts of three services
   `docs/corpus.sh` to get them back, and `git fetch --unshallow` before
   `cmd/faults`, which needs history.
 
-## Measured and dropped
+## Done
 
 ### Arid: the body of `func main`
 
@@ -219,6 +219,8 @@ and needed an `//alel:ignore`.
   tested where it stands. A `main` that hides logic loses its mutants;
   `-arid` brings them back. 35 ignores removed.
 
+
+## Measured and dropped
 
 Kept so they are not retried without new evidence.
 

@@ -104,7 +104,7 @@ jobs:
             case "$STATUS" in
               0) echo 'M is not lower beyond the noise.' ;;
               3) echo '**M is lower beyond the noise, or more mutants are unknown to the reference.**' ;;
-              4) echo '**This pull request changes the judge** (see the workflow's header for the list). A change to what scores a build cannot be scored by itself: a human must merge it.' ;;
+              4) echo '**This pull request changes the judge** (see the header of bench.yml for the list). A change to what scores a build cannot be scored by itself: a human must merge it.' ;;
               *) echo "**The bench failed** (exit $STATUS)." ;;
             esac
             echo

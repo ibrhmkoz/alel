@@ -174,7 +174,7 @@ func report(m *killmatrix.Matrix, root string, read func(path string) ([]byte, e
 		case killmatrix.VerdictNotCovered:
 			b.WriteString("  (no test runs this function)")
 		case killmatrix.VerdictSurvived:
-			fmt.Fprintf(&b, "  (%d %s with it%s)", n, tests, reachingNames(passedBy[mu.ID], n))
+			fmt.Fprintf(&b, "  (%d %s with it%s)", n, tests, reachingNames(passedBy[mu.ID]))
 		case killmatrix.VerdictTimeout:
 			b.WriteString("  (no test failed in time; -strict passes it)")
 		}
@@ -401,16 +401,39 @@ func lineChange(lines []string, mu killmatrix.Mutant) (before, after string) {
 	}
 }
 
-// reachingNames is ": TestA, TestB, +1 more" for the tests that passed
-// against a survivor, n in all, or nothing when none is known by name.
-func reachingNames(names []string, n int) string {
-	if len(names) == 0 {
+// reachingNames is ": TestA (3 cases), TestB, +1 more" for the tests that
+// passed against a survivor, or nothing when none is known by name.
+// Subtests count under their top-level test, so one table does not fill
+// every slot. A test without subtests shows no count.
+func reachingNames(names []string) string {
+	var order []string
+	cases := map[string]int{}
+	plain := map[string]bool{}
+	for _, name := range names {
+		top, _, isSub := strings.Cut(name, "/")
+		if _, seen := cases[top]; !seen {
+			order = append(order, top)
+		}
+		cases[top]++
+		plain[top] = !isSub && cases[top] == 1
+	}
+	if len(order) == 0 {
 		return ""
 	}
 	const shown = 3
-	s := ": " + strings.Join(names[:min(len(names), shown)], ", ")
-	if n > shown {
-		s += fmt.Sprintf(", +%d more", n-shown)
+	var parts []string
+	for _, top := range order[:min(len(order), shown)] {
+		switch {
+		case plain[top]:
+			parts = append(parts, top)
+		case cases[top] == 1:
+			parts = append(parts, top+" (1 case)")
+		default:
+			parts = append(parts, fmt.Sprintf("%s (%d cases)", top, cases[top]))
+		}
 	}
-	return s
+	if len(order) > shown {
+		parts = append(parts, fmt.Sprintf("+%d more", len(order)-shown))
+	}
+	return ": " + strings.Join(parts, ", ")
 }

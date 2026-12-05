@@ -712,6 +712,13 @@ func TestSendWakesAPausedVM(t *testing.T) {
 {"process":4,"command":"wait","args":["a","claude"],"start_ns":60,"end_ns":70,"output":{"label":"claude","status":{"state":"done","msg":"start"}}}
 {"process":4,"command":"ls","start_ns":80,"end_ns":90,"output":{"vms":[{"name":"a","status":"running","tabs":[{"label":"shell"},{"label":"claude"}]}]}}
 `), "")
+	// A wait on a running VM leaves it and its tabs as they are.
+	assert.EqualText(t, check(t, `
+{"process":4,"command":"run","args":["a","claude"],"start_ns":0,"end_ns":10,"output":"claude"}
+{"process":4,"command":"ls","start_ns":20,"end_ns":30,"output":{"vms":[{"name":"a","status":"running","tabs":[{"label":"shell"},{"label":"claude"}]}]}}
+{"process":4,"command":"wait","args":["a","claude"],"start_ns":40,"end_ns":50,"output":{"label":"claude","status":{"state":"done","msg":"start"}}}
+{"process":4,"command":"ls","start_ns":60,"end_ns":70,"output":{"vms":[{"name":"a","status":"running","tabs":[{"label":"shell"},{"label":"claude"}]}]}}
+`), "")
 	// A quiet wait on a tab ls did not show worked by mistake.
 	assert.EqualText(t, check(t, `
 {"process":4,"command":"ls","start_ns":0,"end_ns":10,"output":{"vms":[{"name":"a","status":"running","tabs":[{"label":"shell"}]}]}}

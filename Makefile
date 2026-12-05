@@ -56,8 +56,9 @@ mutate:
 
 # M (ROADMAP, "The metric") of BASE and of HEAD, run in turns on the
 # corpus: about ten minutes. Clones the corpus into CORPUS_CACHE if it is
-# missing. Prints both, the delta and the noise band, and exits 3 when HEAD
-# is worse beyond NOISE, 4 when it changes the judge (see scripts/bench).
+# missing. Prints both, the delta and the noise band. scripts/bench exits 3
+# when HEAD is worse beyond NOISE and 4 when it changes the judge; make
+# reports any failure as 2, so CI runs the script.
 # BENCH_OUT keeps the rows as ndjson; BENCH_FLAGS goes to cmd/bench.
 bench:
 	@BASE=$(BASE) JUDGE=$(JUDGE) NOISE=$(NOISE) BENCH_OUT=$(BENCH_OUT) BENCH_FLAGS='$(BENCH_FLAGS)' scripts/bench

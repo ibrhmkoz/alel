@@ -8,7 +8,9 @@
 # judge itself, without that check.
 set -eu
 
-root=$(cd "$(dirname "$0")/.." && pwd)
+# Run from the repository; the workflow runs the base commit's copy of this
+# file, so the root is not found from its own path.
+root=$(git rev-parse --show-toplevel)
 cd "$root"
 base=${BASE:?BASE is the commit to compare with}
 judge=${JUDGE:-$base}

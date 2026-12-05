@@ -138,6 +138,7 @@ type bench struct {
 	reps, jobs, seeds  int
 	noise              float64
 	confirmReps        int
+	tools              toolchain
 	repos              []string
 	faults             []fault
 	rows               *json.Encoder
@@ -152,6 +153,12 @@ type timing struct {
 }
 
 func (b bench) run(ctx context.Context, bins []bin) error {
+	tools, done, err := findToolchain(ctx, b.corpus, b.repos)
+	if err != nil {
+		return err
+	}
+	defer done()
+	b.tools = tools
 	refs := map[string]*reference{}
 	for _, repo := range b.repos {
 		m, err := killmatrix.Read(filepath.Join(b.ref, repo))
@@ -297,6 +304,12 @@ func (b bench) mutant(ctx context.Context, bn bin, dir string) ([]verdict, error
 func (b bench) mutantOn(ctx context.Context, bn bin, dir, pattern string) ([]verdict, error) {
 	cmd := exec.CommandContext(ctx, bn.path, "-no-cache", "-json", "-j", fmt.Sprint(b.jobs), pattern)
 	cmd.Dir = dir
+	box, err := b.tools.newSandbox()
+	if err != nil {
+		return nil, err
+	}
+	defer box.remove()
+	cmd.Env = box.env
 	var stderr bytes.Buffer
 	cmd.Stderr = &stderr
 	out, err := cmd.Output()

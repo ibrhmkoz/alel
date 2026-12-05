@@ -574,43 +574,51 @@ func TestLsDoesNotWakeAPausedVM(t *testing.T) {
 }
 
 // send and wait talk to a program. In the load it is a fake that reports
-// done with the last line it read. So wait after send shows the text.
-func TestSendThenWaitShowsTheAnswer(t *testing.T) {
+// done with the last line it read. Send returns at once and prints
+// nothing. A wait after it shows the text.
+func TestWaitAfterSendShowsTheAnswer(t *testing.T) {
 	assert.EqualText(t, check(t, `
 {"process":0,"command":"run","args":["a","claude"],"start_ns":0,"end_ns":10,"output":"claude"}
-{"process":0,"command":"send","args":["a","claude","note 7"],"start_ns":20,"end_ns":30,"output":{"label":"claude","status":{"state":"working","msg":"note 7"}}}
+{"process":0,"command":"send","args":["a","claude","note 7"],"start_ns":20,"end_ns":30}
 {"process":0,"command":"wait","args":["a","claude"],"start_ns":40,"end_ns":50,"output":{"label":"claude","status":{"state":"done","msg":"note 7"}}}
 {"process":1,"command":"ls","start_ns":60,"end_ns":70,"output":{"vms":[{"name":"a","status":"running","tabs":[{"label":"shell"},{"label":"claude"}]}]}}
 `), "")
-	// An old answer, a wait that returns mid-turn, and a send that
-	// reports another message are each wrong.
+	// An old answer and a wait that returns mid-turn are each wrong.
 	assert.EqualText(t, check(t, `
 {"process":0,"command":"run","args":["a","claude"],"start_ns":0,"end_ns":10,"output":"claude"}
-{"process":0,"command":"send","args":["a","claude","note 7"],"start_ns":20,"end_ns":30,"output":{"label":"claude","status":{"state":"done","msg":"start"}}}
+{"process":0,"command":"send","args":["a","claude","note 7"],"start_ns":20,"end_ns":30}
 {"process":0,"command":"wait","args":["a","claude"],"start_ns":40,"end_ns":50,"output":{"label":"claude","status":{"state":"done","msg":"start"}}}
-{"process":0,"command":"send","args":["a","claude","note 8"],"start_ns":60,"end_ns":70,"output":{"label":"claude","status":{"state":"working","msg":"note 8"}}}
+{"process":0,"command":"send","args":["a","claude","note 8"],"start_ns":60,"end_ns":70}
 {"process":0,"command":"wait","args":["a","claude"],"start_ns":80,"end_ns":90,"output":{"label":"claude","status":{"state":"working","msg":"note 8"}}}
 `), `
-send a claude at 20ns reported "start", want "note 7"
 wait a claude at 40ns saw "start", want "note 7", the answer to send at 20ns
 wait a claude at 80ns returned while working
 `[1:])
 	// A wait answers the last send before it.
 	assert.EqualText(t, check(t, `
 {"process":0,"command":"run","args":["a","claude"],"start_ns":0,"end_ns":10,"output":"claude"}
-{"process":0,"command":"send","args":["a","claude","note 7"],"start_ns":20,"end_ns":30,"output":{"label":"claude","status":{"state":"working","msg":"note 7"}}}
-{"process":0,"command":"send","args":["a","claude","note 8"],"start_ns":40,"end_ns":50,"output":{"label":"claude","status":{"state":"working","msg":"note 8"}}}
+{"process":0,"command":"send","args":["a","claude","note 7"],"start_ns":20,"end_ns":30}
+{"process":0,"command":"send","args":["a","claude","note 8"],"start_ns":40,"end_ns":50}
 {"process":0,"command":"wait","args":["a","claude"],"start_ns":60,"end_ns":70,"output":{"label":"claude","status":{"state":"done","msg":"note 7"}}}
 `), `wait a claude at 60ns saw "note 7", want "note 8", the answer to send at 40ns`)
 }
 
-// Two sends on one tab at once may see each other's reports. So neither
-// is checked, nor a wait after both.
+// A send says nothing about its report, so a lone send is not checked.
+// Even an odd output does not count as a problem.
+func TestSendReportsNothing(t *testing.T) {
+	assert.EqualText(t, check(t, `
+{"process":0,"command":"run","args":["a","claude"],"start_ns":0,"end_ns":10,"output":"claude"}
+{"process":0,"command":"send","args":["a","claude","note 7"],"start_ns":20,"end_ns":30,"output":{"label":"claude","status":{"state":"done","msg":"start"}}}
+`), "")
+}
+
+// Two sends on one tab at once may take each other's answer. So a wait
+// after both is not checked.
 func TestSendsAtOnceAreNotChecked(t *testing.T) {
 	assert.EqualText(t, check(t, `
 {"process":0,"command":"run","args":["a","claude"],"start_ns":0,"end_ns":10,"output":"claude"}
-{"process":0,"command":"send","args":["a","claude","note 7"],"start_ns":20,"end_ns":40,"output":{"label":"claude","status":{"state":"working","msg":"note 8"}}}
-{"process":1,"command":"send","args":["a","claude","note 8"],"start_ns":25,"end_ns":35,"output":{"label":"claude","status":{"state":"working","msg":"note 8"}}}
+{"process":0,"command":"send","args":["a","claude","note 7"],"start_ns":20,"end_ns":40}
+{"process":1,"command":"send","args":["a","claude","note 8"],"start_ns":25,"end_ns":35}
 {"process":0,"command":"wait","args":["a","claude"],"start_ns":50,"end_ns":60,"output":{"label":"claude","status":{"state":"done","msg":"note 7"}}}
 `), "")
 }
@@ -655,18 +663,18 @@ a: not linearizable
 }
 
 // A load whose sends all ran beside each other checked no answer. The
-// load test fails on that.
+// load test fails on that. Only waits count.
 func TestAnswersCount(t *testing.T) {
 	records, err := ndjson.Decode[load.Record](strings.NewReader(`
 {"process":0,"command":"run","args":["a","claude"],"start_ns":0,"end_ns":10,"output":"claude"}
-{"process":0,"command":"send","args":["a","claude","note 7"],"start_ns":20,"end_ns":30,"output":{"label":"claude","status":{"state":"working","msg":"note 7"}}}
+{"process":0,"command":"send","args":["a","claude","note 7"],"start_ns":20,"end_ns":30}
 {"process":0,"command":"wait","args":["a","claude"],"start_ns":40,"end_ns":50,"output":{"label":"claude","status":{"state":"done","msg":"note 7"}}}
-{"process":0,"command":"send","args":["a","claude","note 8"],"start_ns":60,"end_ns":80,"output":{"label":"claude","status":{"state":"working","msg":"note 9"}}}
-{"process":1,"command":"send","args":["a","claude","note 9"],"start_ns":65,"end_ns":75,"output":{"label":"claude","status":{"state":"working","msg":"note 9"}}}
+{"process":0,"command":"send","args":["a","claude","note 8"],"start_ns":60,"end_ns":80}
+{"process":1,"command":"send","args":["a","claude","note 9"],"start_ns":65,"end_ns":75}
 {"process":0,"command":"wait","args":["a","claude"],"start_ns":90,"end_ns":95,"output":{"label":"claude","status":{"state":"done","msg":"note 8"}}}
 `))
 	if err != nil {
 		t.Fatal(err)
 	}
-	assert.Prints(t, history.Covers(records), "0 concurrent pairs, 0 faults beside a call, 0 quiet calls, 0 cut, 2 answers")
+	assert.Prints(t, history.Covers(records), "0 concurrent pairs, 0 faults beside a call, 0 quiet calls, 0 cut, 1 answers")
 }

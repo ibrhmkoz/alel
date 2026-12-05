@@ -6,7 +6,7 @@
 //	run NAME PROGRAM          the new tab's label
 //	ls                      petek.Fleet
 //	rm NAME                 -
-//	send NAME TAB TEXT      rex.BlockInfo, the report that shows the program took TEXT
+//	send NAME TAB TEXT      -
 //	wait NAME TAB           rex.BlockInfo, the program's report once it stopped working
 //	stop NAME               - (fault: boxd stops the VM)
 //	drop-host NAME          - (fault: someone deletes the Rex host)
@@ -96,8 +96,7 @@ type Coverage struct {
 	QuietCalls int
 	// Cut counts calls cut short, as when petek is killed.
 	Cut int
-	// Answers counts sends and waits whose report answersFollowSends
-	// checks.
+	// Answers counts waits whose report answersFollowSends checks.
 	Answers int
 }
 
@@ -465,18 +464,19 @@ func quietChains(records []load.Record) [][]load.Record {
 	return chains
 }
 
-// answer is a send or wait whose report answersFollowSends checks: a
-// send with no other send to its tab beside it, or a wait whose tab
-// heard only Send since it.
+// answer is a wait whose report answersFollowSends checks: its tab
+// heard only one send beside the last send before it, and nothing that
+// drops tabs.
 type answer struct {
-	index int // of call in the history
+	index int // of the wait in the history
 	call  load.Record
-	send  load.Record // for a wait, the send it answers
+	send  load.Record // the send it answers
 }
 
 // answers returns what answersFollowSends checks. Another send to the
-// tab beside a send may take its report. Something that drops tabs may
-// put a new program under the label. Either way the report is not known.
+// tab beside the last one may take its answer. Something that drops tabs
+// may put a new program under the label. Either way the report is not
+// known.
 func answers(records []load.Record) []answer {
 	same := func(a, b load.Record) bool { return talks(b) && b.Args[0] == a.Args[0] && b.Args[1] == a.Args[1] }
 	alone := func(i int, end int64) bool {
@@ -491,13 +491,7 @@ func answers(records []load.Record) []answer {
 	}
 	var found []answer
 	for i, r := range records {
-		if !talks(r) || r.Error != "" {
-			continue
-		}
-		if r.Command == "send" {
-			if alone(i, r.End) {
-				found = append(found, answer{index: i, call: r})
-			}
+		if r.Command != "wait" || r.Error != "" {
 			continue
 		}
 		last := -1
@@ -514,9 +508,9 @@ func answers(records []load.Record) []answer {
 }
 
 // answersFollowSends: in the load the program is a fake that reports done
-// with the last line it read. So a send reports its own text: Send
-// returns once the program took it. A wait after it sees the same text,
-// not an older answer. And wait never returns while the program works.
+// with the last line it read. A wait after a send, with nothing else
+// sent beside it, sees that text, not an older answer. And wait never
+// returns while the program works.
 func answersFollowSends(records []load.Record, _ []string) []string {
 	checked := map[int]answer{}
 	for _, a := range answers(records) {
@@ -524,15 +518,13 @@ func answersFollowSends(records []load.Record, _ []string) []string {
 	}
 	var problems []string
 	for i, r := range records {
-		if r.Command == "wait" && report(r).State == "working" {
+		if r.Command != "wait" {
+			continue
+		}
+		if report(r).State == "working" {
 			problems = append(problems, fmt.Sprintf("wait %s %s at %v returned while working", r.Args[0], r.Args[1], at(r.Start)))
 		}
-		a, ok := checked[i]
-		switch {
-		case !ok:
-		case r.Command == "send" && report(r).Msg != lastLine(r.Args[2]):
-			problems = append(problems, fmt.Sprintf("send %s %s at %v reported %q, want %q", r.Args[0], r.Args[1], at(r.Start), report(r).Msg, lastLine(r.Args[2])))
-		case r.Command == "wait" && report(r).Msg != lastLine(a.send.Args[2]):
+		if a, ok := checked[i]; ok && report(r).Msg != lastLine(a.send.Args[2]) {
 			problems = append(problems, fmt.Sprintf("wait %s %s at %v saw %q, want %q, the answer to send at %v", r.Args[0], r.Args[1], at(r.Start), report(r).Msg, lastLine(a.send.Args[2]), at(a.send.Start)))
 		}
 	}

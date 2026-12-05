@@ -1,19 +1,29 @@
 # ADR-0011's bench gate: M of the base and of the branch, side by side.
-# It runs only for a change to what makes or runs mutants. The paths are
-# the repo packages that internal/mutant, pkg/gotest and cmd/alel import
-# (go list -deps); cmd/bench's workflow_test.go keeps them in step.
+# It runs only for a change to what makes or runs mutants, or to the judge
+# that scores them. The mutant paths are the repo packages that
+# internal/mutant, pkg/gotest and cmd/alel import (go list -deps);
+# cmd/bench's workflow_test.go keeps them in step. The judge (cmd/bench,
+# docs/data*, docs/labels, docs/corpus.sh, scripts/bench, this file) is
+# read from the base commit, and a change to it fails the gate: a human
+# must merge it (cmd/bench/guard.go).
 name: bench
 
 on:
   pull_request:
     paths:
+      - '.github/workflows/bench.yml'
       - 'cmd/alel/**'
+      - 'cmd/bench/**'
+      - 'docs/corpus.sh'
+      - 'docs/data*/**'
+      - 'docs/labels/**'
       - 'internal/killmatrix/**'
       - 'internal/mutant/**'
       - 'pkg/fingerprint/**'
       - 'pkg/gotest/**'
       - 'pkg/ndjson/**'
       - 'pkg/unidiff/**'
+      - 'scripts/bench'
   # An A/A run: the branch against itself, `runs` times. Its deltas are
   # the noise of this runner; ROADMAP's band comes from them.
   workflow_dispatch:
@@ -78,7 +88,8 @@ jobs:
             echo
             case "$STATUS" in
               0) echo 'M is not lower beyond the noise.' ;;
-              3) echo '**M is lower beyond the noise.**' ;;
+              3) echo '**M is lower beyond the noise, or more mutants are unknown to the reference.**' ;;
+              4) echo '**This pull request changes the judge** (cmd/bench, docs/data*, docs/labels, docs/corpus.sh, scripts/bench or this workflow). A change to what scores a build cannot be scored by itself: a human must merge it.' ;;
               *) echo "**The bench failed** (exit $STATUS)." ;;
             esac
             echo

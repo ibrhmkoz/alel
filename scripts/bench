@@ -1,0 +1,39 @@
+#!/bin/sh
+# M of BASE and of HEAD on the corpus (ROADMAP, "The metric"); see make bench.
+#
+# The judge is built and read from the base commit, never from the branch:
+# cmd/bench, docs/data*, docs/labels and docs/corpus.sh all come from the
+# JUDGE tree, which is BASE. A branch that changes any of them fails at
+# once (bench -guard): a human must merge it. JUDGE=HEAD works on the
+# judge itself, without that check.
+set -eu
+
+root=$(cd "$(dirname "$0")/.." && pwd)
+cd "$root"
+base=${BASE:?BASE is the commit to compare with}
+judge=${JUDGE:-$base}
+work=$root/.bench
+out=${BENCH_OUT:-$work/rows.ndjson}
+mkdir -p "$work"
+
+git worktree prune
+base_tree=$work/base-tree
+judge_tree=$work/judge-tree
+git worktree add -q --force --detach "$base_tree" "$base"
+git worktree add -q --force --detach "$judge_tree" "$judge"
+trap 'git worktree remove --force "$base_tree"; git worktree remove --force "$judge_tree"' EXIT
+
+(cd "$judge_tree" && go build -o "$work/bench" ./cmd/bench)
+if [ "$judge" = "$base" ]; then
+	"$work/bench" -guard "$base"
+fi
+(cd "$base_tree" && go build -o "$work/base" ./cmd/alel)
+go build -o "$work/new" ./cmd/alel
+
+CLONE_ONLY=1 "$judge_tree/docs/corpus.sh" glob go-humanize go-version semver shlex uuid bloom sjson decimal xstrings
+
+: > "$out"
+status=0
+# bench reads docs/data and the rest relative to its directory.
+(cd "$judge_tree" && "$work/bench" -o "$out" ${NOISE:+-noise "$NOISE"} ${BENCH_FLAGS:-} base="$work/base" new="$work/new") || status=$?
+exit $status

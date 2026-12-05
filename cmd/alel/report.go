@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/ibrhmkoz/alel/internal/killmatrix"
@@ -24,9 +25,38 @@ type options struct {
 	diff     *unidiff.Diff
 	diffRoot string
 	noCache  bool
+	// ignored, if set, collects the lines alel:ignore kept out.
+	ignored *ignoreLog
+}
+
+// ignoreLog collects ignored lines from concurrent choose calls.
+type ignoreLog struct {
+	mu    sync.Mutex
+	found map[string]killmatrix.Ignored
+}
+
+func (l *ignoreLog) add(path string, line int, reason string) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if l.found == nil {
+		l.found = map[string]killmatrix.Ignored{}
+	}
+	l.found[fmt.Sprintf("%s:%d", path, line)] = killmatrix.Ignored{Path: path, Line: line, Reason: reason}
+}
+
+// lines returns the ignored lines by path and line.
+func (l *ignoreLog) lines() []killmatrix.Ignored {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	out := slices.Collect(maps.Values(l.found))
+	slices.SortFunc(out, func(a, b killmatrix.Ignored) int {
+		return cmp.Or(cmp.Compare(a.Path, b.Path), a.Line-b.Line)
+	})
+	return out
 }
 
 func choose(o options, path string, ms []mutant.Mutant) []int {
+	origPath := path
 	if o.diff != nil {
 		r, err := filepath.Rel(o.diffRoot, path)
 		if err != nil { //alel:ignore diffRoot and path are both absolute paths in the repo
@@ -36,6 +66,10 @@ func choose(o options, path string, ms []mutant.Mutant) []int {
 	}
 	var keep []int
 	for i, m := range ms {
+		inDiff := o.diff == nil || o.diff.Has(path, m.Pos.Line)
+		if m.Arid == "alel:ignore" && !o.arid && inDiff && o.ignored != nil {
+			o.ignored.add(origPath, m.Pos.Line, m.Ignore)
+		}
 		if m.Equivalent != "" || m.Arid != "" && !o.arid || o.diff != nil && !o.diff.Has(path, m.Pos.Line) {
 			continue
 		}
@@ -183,6 +217,20 @@ func skippedLine(m *killmatrix.Matrix) string {
 	return fmt.Sprintf("skipped: %d generated files", len(m.Skipped))
 }
 
+// ignoredLines prints each ignored line with its reason, by path and
+// line.
+func ignoredLines(m *killmatrix.Matrix, root string) string {
+	var b strings.Builder
+	for _, ig := range m.Ignored {
+		rel, err := filepath.Rel(root, ig.Path)
+		if err != nil {
+			rel = ig.Path
+		}
+		fmt.Fprintf(&b, "ignored  %s:%d  %s\n", rel, ig.Line, cmp.Or(ig.Reason, "(no reason given)"))
+	}
+	return b.String()
+}
+
 // fileLines prints each mutated file's killed and total mutants, by path.
 func fileLines(m *killmatrix.Matrix, root string) string {
 	verdicts := m.Verdicts()
@@ -273,6 +321,14 @@ func render(out output, m *killmatrix.Matrix, root string, read func(path string
 	b.WriteString(report(m, root, read))
 	if verbose {
 		b.WriteString(fileLines(m, root))
+		b.WriteString(ignoredLines(m, root))
+	}
+	switch {
+	case len(m.Ignored) == 0:
+	case verbose:
+		fmt.Fprintf(&b, "%d ignored\n", len(m.Ignored))
+	default:
+		fmt.Fprintf(&b, "%d ignored (-v lists them)\n", len(m.Ignored))
 	}
 	if line := skippedLine(m); line != "" {
 		b.WriteString(line + "\n")

@@ -144,12 +144,14 @@ func run(ctx context.Context, o options, base string, jobs int, verbose bool, ou
 	if verbose {
 		log = os.Stderr
 	}
+	o.ignored = &ignoreLog{} //alel:ignore CLI driver wiring; ignoreLog and render are tested
 	r := runner(o, jobs, log)
 	start := time.Now()
 	m, err := r.Run(ctx, cwd, patterns...)
 	if err != nil {
 		return false, err
 	}
+	m.Ignored = o.ignored.lines()         //alel:ignore CLI driver wiring; as above
 	m.Skipped = diffSkipped(o, m.Skipped) //alel:ignore CLI driver wiring; diffSkipped is tested
 	fmt.Print(render(out, m, cwd, os.ReadFile, time.Since(start), verbose))
 	return strictOK(m.Verdicts()), nil

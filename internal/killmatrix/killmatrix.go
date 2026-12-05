@@ -44,6 +44,15 @@ type Matrix struct {
 	// Candidates is how many mutants were on offer before Pick kept one
 	// per line; 0 when unknown.
 	Candidates int
+	// Ignored lists the lines left out by alel:ignore, with their reasons.
+	Ignored []Ignored
+}
+
+// Ignored is a line a //alel:ignore comment kept out of the run.
+type Ignored struct {
+	Path   string
+	Line   int
+	Reason string
 }
 
 // Mutant is a mutant of one package. Compiled is false when the mutant did

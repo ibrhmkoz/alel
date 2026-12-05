@@ -1,6 +1,6 @@
 ---
 title: "Reviewable `//alel:ignore` reporting"
-status: in-progress
+status: done
 assignee: ignore-reporting
 labels: []
 ---

@@ -52,6 +52,9 @@ type Mutant struct {
 	// or an if that does only such things (Google's arid nodes). Find keeps
 	// such mutants so the rule can be measured.
 	Arid string
+	// Ignore is the reason written after alel:ignore, when Arid is
+	// alel:ignore; empty when the comment gives none.
+	Ignore string
 	// Repaired is set when the change removes the only use of a local
 	// variable or an import, which Go rejects, and the mutant keeps it used
 	// with _ = x.
@@ -147,7 +150,7 @@ func (f *finder) markArid(file *ast.File) {
 		}
 		return true
 	})
-	ignored := map[int]bool{}
+	ignored := map[int]string{}
 	for _, g := range file.Comments {
 		for _, c := range g.List {
 			if !strings.Contains(c.Text, "alel:ignore") {
@@ -159,13 +162,15 @@ func (f *finder) markArid(file *ast.File) {
 			if start := pos.Offset - pos.Column + 1; strings.TrimSpace(string(f.src[start:pos.Offset])) == "" {
 				line++
 			}
-			ignored[line] = true
+			text := c.Text[strings.Index(c.Text, "alel:ignore")+len("alel:ignore"):]
+			ignored[line] = strings.TrimSpace(strings.TrimSuffix(text, "*/"))
 		}
 	}
 	for i := range f.found {
 		m := &f.found[i]
-		if ignored[m.Pos.Line] {
+		if reason, ok := ignored[m.Pos.Line]; ok {
 			m.Arid = "alel:ignore"
+			m.Ignore = reason
 			continue
 		}
 		best := -1

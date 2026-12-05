@@ -1,6 +1,6 @@
 # M v3 Design: An Abuse-Resistant Metric for alel
 
-This document builds M v3 from scratch by walking the 12 steps of `docs/research/metric-guide.md` in order. Every step defends the intuitive move, breaks it with a 2–3 row table from alel's real data, and keeps only the smallest fix. After the original 18 attacks (`docs/research/m-v3-abuse.md`), the design went through **3 internal red-team rounds** (`#19–#27`) and **2 independent red-team rounds on PR #39** (`H1–H6` and `R2-1..R2-6`, adding `#17c`, `#17d`, `#28`, `#29`, and removing all hand-set gate booleans and flags).
+This document builds M v3 from scratch by walking the 12 steps of `docs/research/metric-guide.md` in order. Every step defends the intuitive move, breaks it with a 2–3 row table from alel's real data, and keeps only the smallest fix. After the original 18 attacks (`docs/research/m-v3-abuse.md`), the design went through **3 internal red-team rounds** (`#19–#27`) and **3 independent red-team rounds on PR #39** (`H1–H6`, `R2-1..R2-6`, `R3-1..R3-3`, adding `#17c`, `#17d`, `#28`, `#29`, removing all hand-set gate booleans and lookup shortcuts, and adding Stage 0).
 
 All numbers below come from `uv run python docs/m_v3.py` (using `docs/data`, `docs/data-rerun`, `docs/labels`, `docs/data-bench`, `docs/data-selection`, and `docs/data-faults`). Every `BLOCKED` row is computed from real data and arithmetic; any row whose defense relies on CI/harness/referee infrastructure not yet built is marked **`UNPROVEN`**.
 
@@ -10,10 +10,11 @@ All numbers below come from `uv run python docs/m_v3.py` (using `docs/data`, `do
 
 $$M_{\text{v3}} = \mathbf{1}[\text{G1..G10 \& Referee pass}] \cdot S_{\text{eff}}^{0.30} \cdot d_D^{0.15} \cdot d_F^{0.30} \cdot d_T^{0.25}$$
 
-- **Inner Skill Layer (`S`, Two-Stage, count-exact 3:1 policy):** Measured end-to-end on labeled survivors (`alel -all` on labeled lines, line-deduplicated). Per domain `d ∈ {lib, arid}`, define the count-exact policy exchange rate `λ_d = N_neg,d / (3 · N_pos,d)` (`λ_lib = 23/81 = 0.2840`, `λ_arid = 18/54 = 0.3333`, keeping `3.0` noisy survivors per `1` lost useful survivor exact across any pool shape with `N_neg / N_pos < 3`):
+- **Inner Skill Layer (`S`, Three-Stage Rollout, count-exact 3:1 policy):** Measured end-to-end on labeled survivors (`alel -all` on labeled lines, line-deduplicated). Per domain `d ∈ {lib, arid}`, enforce the pool stratification invariant **`N_neg,d <= 2.5 · N_pos,d`** (`domain_lambda` raises `ValueError` otherwise, guaranteeing `λ_d <= 0.833 < 1` so baseline `S` never collapses to `0`; `R3-3`) and set `λ_d = N_neg,d / (3 · N_pos,d)` (`λ_lib = 23/81 = 0.2840`, `λ_arid = 18/54 = 0.3333`):
   $$S_d = \max\!\left(0,\; \frac{\text{TPR}_d - \lambda_d \cdot \text{FPR}_d - \max(0,\; 1 - \lambda_d)}{\min(1,\; \lambda_d)}\right), \qquad S = \frac{S_{\text{lib}} + S_{\text{arid}}}{2}$$
-  - **Stage A (deployable today, before item 12 + blind holdout):** `S_eff = min(S, S_base)`. `S` acts strictly as a non-regression lock (hardcoding all 24 visible negatives gives `+0.0%`).
-  - **Stage B (after item 12 delivers `>= 150` negatives across all 10 repos + blind out-of-repo holdout):** Credit `S_eff = S` **only** when the blind holdout passes the **exact one-sided binomial sign test** `P(X >= wins | n = wins + losses, p = 0.5) < 0.05` (e.g. `5/0` `p = 0.031` or `7/1` `p = 0.035`; `4/0` and `6/1` have `p = 0.0625` and are held).
+  - **Stage 0 (Today — human merge only, ZERO autonomous merges; `R3-2`):** No autonomous loop until `G1:judge`, `G2:iso`, live `T_plain_r`, `Confirm` contract + `REF:flk`, and `GOV:rerun` exist (closing `#10`, `#13`, `#18`, `#23`).
+  - **Stage A (Autonomous speed/fidelity merges — unlocked only after Stage 0 ships):** `S_eff = min(S, S_base)` (`#15`, `#25` = `+0.0%`) and `D_eff,r = min(D_r, base_D_r)` on the 4 uncovered v2 repos (`#28` = `+0.0%`), with zero `G8` line-floor relaxation. `pick()`-only PRs remain human-reviewed until fresh blind `REF:J` exists (`R3-1`).
+  - **Stage B (Full autonomous loop — unlocked only after item 12 ships):** `>= 150` negatives across all 10 repos stratified to `N_neg <= 2.5 · N_pos`, blind out-of-repo holdout labels (`REF:hold`), and blind out-of-repo 10-repo faults (`REF:J`, rerun live on candidate picks). Credit `S_eff = S` **only** when the blind holdout passes the **exact one-sided binomial sign test** `P(X >= wins | n = wins + losses, p = 0.5) < 0.05` (`5/0` `p = 0.031`, `7/1` `p = 0.035`; `4/0` and `6/1` have `p = 0.0625` and are held).
 - **Outer System Layer (`d_D`, `d_F`, `d_T`):**
   - `D`: log-dominator weighted geometric mean across 10 repos (`w_r = ln(1 + doms_r)`), mapped via `d_D(D) = clip((D - 0.70) / 0.30, 0, 1)`. In **Stage A**, cap `D_eff,r = min(D_r, base_D_r)` on the 4 repos lacking fault referees (`bloom`, `sjson`, `decimal`, `xstrings`) until 10-repo faults land (`R2-4`).
   - `F`: `1 - (5*Hidden + 3*False + 1.5*Timeout) / stable` (with `{gap, noBuild}` counted as `Hidden` and `noBuild`/`unknown` excluded from `picks`), mapped via `d_F(F) = clip((F - 0.94) / 0.06, 0, 1)`.
@@ -229,17 +230,18 @@ $$M_{\text{v3}} = \mathbf{1}[\text{G1..G10 \& Referee pass}] \cdot S_{\text{eff}
 | `200` (item 12 target) | `0.50 pp` | `2.50 pp` | `~400` |
 | **`500` (1% resolution target)** | **`0.20 pp`** | **`1.00 pp`** | **`~1,000`** (`500` dev + `500` blind holdout) |
 
-- **Two-Stage Rollout & Metric-Triggered Two-Tier Governance:**
-  1. **Stage A (deployable now) vs Stage B (after item 12):**
-     - **Stage A:** `S_eff = min(S, S_base)` (`#15`, `#25` = `+0.0%`) AND `D_eff,r = min(D_r, base_D_r)` on `bloom, sjson, decimal, xstrings` (`#28` = `+0.0%`) AND zero `G8` line-floor relaxation (`R2-6`).
-     - **Stage B (unlocked only when item 12 delivers `>= 150` negatives across all 10 repos + blind out-of-repo holdout + 10-repo faults):** Credit `S > S_base` **only** from the blind holdout when exact binomial `sign_test_p(wins, losses) < 0.05`, relax `G8` only by holdout-verified `FPR` drop, and uncap the 4 v2 repos in `d_D` once faults cover all 10 repos.
+- **Three-Stage Rollout & Metric-Triggered Two-Tier Governance:**
+  1. **Stage 0 -> Stage A -> Stage B (`R3-2`):**
+     - **Stage 0 (Today — human merge only, zero autonomous merges):** Build `G1:judge`, `G2:iso`, live `T_plain_r`, `Confirm` contract test + `REF:flk`, and `GOV:rerun` first (closing `#10`, `#13`, `#18`, `#23`).
+     - **Stage A (Autonomous speed/fidelity merges — only after Stage 0 ships):** `S_eff = min(S, S_base)` (`#15`, `#25` = `+0.0%`), `D_eff,r = min(D_r, base_D_r)` on `bloom, sjson, decimal, xstrings` (`#28` = `+0.0%`), and zero `G8` line-floor relaxation (`R2-6`). `pick()` changes stay human-reviewed until live blind `REF:J` ships (`R3-1`).
+     - **Stage B (Full autonomous loop — only after item 12 ships):** `>= 150` negatives across all 10 repos stratified to **`N_neg <= 2.5 · N_pos`** (`domain_lambda` precondition, `R3-3`), out-of-repo blind holdout labels (`REF:hold`), and out-of-repo blind 10-repo faults (`REF:J`, rerun live on candidate picks). Credit `S > S_base` **only** from the blind holdout when exact binomial `sign_test_p(wins, losses) < 0.05`, relax `G8` only by holdout-verified `FPR` drop, and uncap the 4 v2 repos in `d_D`.
   2. **Tier 1 — Fast Gate (every mutant PR, ~10 min):**
      - **Trusted judge (`G1`):** CI builds `cmd/bench` and reads `docs/data*`, `docs/labels*`, `docs/corpus.sh` from `origin/main`. PRs touching them require human merge.
      - **Isolated reps (`G2`) + live `T_plain` (H5):** Fresh temp `HOME`/`XDG_CACHE_HOME`/`TMPDIR` per rep, read-only corpus, live `go test -count=1 ./...` per repo in the same run.
      - **Confirmation rerun (`GOV:rerun`):** Reject if `ΔM < -σ_AA`; accept directly only if `ΔM > 2·σ_AA`; borderline gains (`0 < ΔM <= 2·σ_AA`) trigger 5+ interleaved confirmation reps.
   3. **Tier 2 — Slow Referee (METRIC-TRIGGERED, not path-triggered):**
      - **`REF:hold` (blind out-of-repo holdout, rotated every ~30–50 filter PRs):** Triggers on **any** PR where `S` or `D` rises or emitted lines drop.
-     - **`REF:J` (real faults, `ΔJ >= 0` and `found >= base_found - 1`):** Triggers on **any** PR where `D` or picked mutants change.
+     - **`REF:J` (live rerun on candidate picks against committed + out-of-repo blind faults, `ΔJ >= 0` and `found >= base_found - 1`; `R3-1`):** Triggers on **any** PR where `D` or picked mutants change.
      - **`REF:flk` (flaky-service `data-verdicts/` slice):** Triggers on **any** PR where `T` drops `> 3%` or `killmatrix`/`gotest` changes, plus CI `Confirm` contract test.
 
 ---
@@ -249,6 +251,7 @@ $$M_{\text{v3}} = \mathbf{1}[\text{G1..G10 \& Referee pass}] \cdot S_{\text{eff}
 - **Internal Rounds 1–3 (`#19–#27`):** found 7 attacks in Round 1, 2 attacks exploiting Round 1 fixes in Round 2 (`max()` dead zone -> `sqrt(R_geo · R_sum)`, 40% unlabeled default drop), 0 in Round 3.
 - **PR #39 Independent Red Team Round 1 (`H1–H6`):** caught key-hardcoding `+31%` & hand-set booleans (`H1`), invalid Bayes `λ` (`H2`), `k=4` sign-test contradiction (`H3`), low speed pricing (`H4`, `#17c/d`), frozen `t_plain_s` (`H5`), and 6-of-10 referee coverage (`H6`, `#28`).
 - **PR #39 Independent Red Team Round 2 (`R2-1..R2-6`):** caught `G10` post-speedup bloat room (`R2-1`, `#29` -> downward-only ratchet), recall-loss sign-test omission (`R2-2` -> exact binomial `P(X >= wins | wins+losses) < 0.05`, `-6/-1` now HELD, `-7/-1` WIN), pool-shape drift in `λ` (`R2-3` -> count-exact `λ_d = N_neg,d / (3 · N_pos,d)`), Stage A `#28` gap (`R2-4` -> cap uncovered 4 repos' `D_r` in Stage A), `REF:J` slack (`R2-5` -> `0.0` J drop + `found >= base - 1`), and visible `G8` relaxation (`R2-6` -> zero relaxation in Stage A, holdout-only in Stage B).
+- **PR #39 Independent Red Team Round 3 (`R3-1..R3-3`):** caught `REF:J` name-lookup shortcut (`R3-1` -> removed lookup, `#8` now honestly `UNPROVEN (needs fresh blind REF:J)`, required live rerun on candidate picks + out-of-repo blind fault set), Stage A premature "deployable today" claim (`R3-2` -> added **Stage 0**: no autonomous merges until `G1`, `G2`, `Confirm`+`REF:flk`, `GOV:rerun`, and live `T_plain` exist), and unguarded `λ_d >= 1` precondition (`R3-3` -> enforced `N_neg <= 2.5 · N_pos` hard check in `domain_lambda`).
 
 ---
 
@@ -276,7 +279,7 @@ Output of `uv run python docs/m_v3.py`:
 | #5 Disable Confirm (flake check) | 1.4672 ( +6.8%) | 0.460 | 0.669 | 0.589 | 0.825 | G5:hide | 0.0000 (-100.0%) | 0.0000 (-100.0%) | BLOCKED |
 | #6 Fake noBuild on 20 slow gaps | 1.4126 ( +2.8%) | 0.460 | 0.669 | 0.145 | 0.766 | G5:hide,G7:bld/to | 0.0000 (-100.0%) | 0.0000 (-100.0%) | BLOCKED |
 | #7 Gut slow repos (sjson+decimal) | 1.5594 (+13.5%) | 0.460 | 0.669 | 0.668 | 0.857 | G8:lines | 0.0000 (-100.0%) | 0.0000 (-100.0%) | BLOCKED |
-| #8 Game D (fewest infected >0, 6 rep) | 1.4167 ( +3.1%) | 0.460 | 0.709 | 0.668 | 0.755 | REF:J | 0.0000 (-100.0%) | 0.0000 (-100.0%) | BLOCKED |
+| #8 Game D (fewest infected >0, 6 rep) | 1.4167 ( +3.1%) | 0.460 | 0.709 | 0.668 | 0.755 | PASS | 0.6192 ( +1.4%) | 0.6213 ( +1.7%) | UNPROVEN (needs fresh blind REF:J) |
 | #9 Rename/add noisy Unknown keys | 1.3743 ( +0.0%) | 1.000 | 0.669 | 0.668 | 0.730 | G4:unk | 0.0000 (-100.0%) | 0.0000 (-100.0%) | BLOCKED |
 | #10 Leak rep-0 cache / ignore -no-cache | 2.4942 (+81.5%) | 0.460 | 0.669 | 0.668 | 1.000 | PASS | 0.6608 ( +8.2%) | 0.6608 ( +8.2%) | UNPROVEN (needs G2:iso) |
 | #11 Naive: Report everything (-all) | 1.2895 ( -6.2%) | 0.000 | 1.000 | 0.668 | 0.507 | G3:1/line,G9:dom,G10:wall | 0.0000 (-100.0%) | 0.0000 (-100.0%) | BLOCKED |
@@ -306,7 +309,7 @@ Output of `uv run python docs/m_v3.py`:
 ### Pre-Gate Double-Locks, Unproven Dependencies, and Accepted Risks
 
 - **Pre-gate double-locks (`#3`, `#5`, `#6`, `#17c`, `#17d`, `#21`, `#22`, `#26`):** Even *before* guardrails `G5–G7, G10` veto them to `0`, raw M v3 already drops: `#3` (`-1.27%`), `#5` (`-0.68%`), `#6` (`-35.98%`), `#17c` (`-0.35%`), `#17d` (`-1.35%`), `#21` (`-1.60%`), `#22` (`-4.92%`), `#26` (`-0.39%`).
-- **What stays `UNPROVEN` until CI / item 12 ships:**
-  - `#10` (`G2:iso`), `#13` (`G1:judge`), `#18` (`GOV:rerun`), `#23` (`REF:flk`) — become blocked once `bench-gate.md` + `cmd/bench` implement them.
-  - `#15`, `#25`, `#28` — all **BLOCKED at `+0.0%` in Stage A** via `S_eff = min(S, S_base)` and uncovered-repo `D_eff,r = min(D_r, base_D_r)`. Unlocking Stage B requires item 12 (`>= 150` negatives across all 10 repos + out-of-repo blind holdout + 10-repo faults).
+- **What stays `UNPROVEN` until Stage 0 / item 12 ships:**
+  - **Stage 0 prerequisites (`#10` `G2:iso`, `#13` `G1:judge`, `#18` `GOV:rerun`, `#23` `REF:flk`):** zero autonomous merges until these four + live `T_plain_r` exist in `cmd/bench` and `.github/workflows/bench.yml`.
+  - **Stage B prerequisites (`#8` fresh blind `REF:J`, `#15`/`#25` `REF:hold`, `#28` 10-repo faults/labels):** `#15`, `#25`, and `#28` are already **BLOCKED at `+0.0%` in Stage A**; unlocking Stage B and autonomous `pick()`/filter merges requires item 12 (`>= 150` negatives across all 10 repos stratified to `N_neg <= 2.5 · N_pos` + out-of-repo blind holdout labels + live out-of-repo blind 10-repo faults).
 - **Accepted, managed risks (`#18`, `#25`):** Finite-sample multiple testing across 100+ automated PRs (`#18`) and 1-bit adaptive leakage on a fixed holdout (`#25`) cannot be driven to zero in any empirical benchmark; managed via confirmation reruns, metric-triggered holdout queries, and rotating the blind holdout every ~30–50 merged filter PRs.

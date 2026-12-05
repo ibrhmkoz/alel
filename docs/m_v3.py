@@ -72,8 +72,7 @@ MIN_BASE_LINE_RATIO = 0.98  # strict baseline-relative emitted-lines floor (Stag
 MIN_BASE_PURE_GAP_RATIO = 0.95  # strict baseline-relative pure-gap floor (Stage A)
 MAX_WALL_RATIO_OVER_BASE = 1.15  # G10: <= 1.15x min(frozen, best_merged) (R2-1)
 SIGN_TEST_ALPHA = 0.05  # Exact one-sided binomial sign test P(X >= wins | wins+losses) (R2-2)
-MAX_FAULT_J_DROP = 0.0  # Zero regression on deterministic docs/data-selection/selection.ndjson (R2-5)
-MAX_FAULT_FOUND_DROP = 1  # found >= base_found - 1 (R2-5)
+MAX_NEG_TO_POS_RATIO = 2.5  # Pool stratification cap so lambda_d <= 2.5/3 = 0.833 < 1 (R3-3)
 
 
 @dataclass(frozen=True)
@@ -139,11 +138,21 @@ class CorpusData:
 
     @property
     def lambda_lib(self) -> float:
-        return self.lib_neg / (NOISE_PER_USEFUL * self.lib_pos)
+        return domain_lambda(self.lib_pos, self.lib_neg)
 
     @property
     def lambda_arid(self) -> float:
-        return self.arid_neg / (NOISE_PER_USEFUL * self.arid_pos)
+        return domain_lambda(self.arid_pos, self.arid_neg)
+
+
+def domain_lambda(n_pos: int, n_neg: int) -> float:
+    """Count-exact policy lambda_d = N_neg / (3 * N_pos), guarded by N_neg <= 2.5 * N_pos (R3-3)."""
+    if n_pos <= 0 or n_neg > MAX_NEG_TO_POS_RATIO * n_pos:
+        raise ValueError(
+            f"label pool violates stratification cap N_neg <= {MAX_NEG_TO_POS_RATIO}*N_pos "
+            f"(got {n_neg}/{n_pos}; lambda_d would approach/exceed 1 and collapse baseline S to 0)"
+        )
+    return n_neg / (NOISE_PER_USEFUL * n_pos)
 
 
 @dataclass(frozen=True)
@@ -167,7 +176,6 @@ class Candidate:
     repo_pure_gap_lines: dict[str, int]
     unknown_new_keys: int = 0
     max_per_line: int = 1
-    selection_rule: str = "R2b"
     # Optional prior best merged wall times for G10 downward-only ratchet tests (R2-1).
     best_merged_wall_s: dict[str, float] | None = None
     # Informational only: names unbuilt CI/referee infra if score is not blocked
@@ -546,14 +554,8 @@ def check_computed_guardrails(
     if repo_wall_fail or cand_r_sum > MAX_WALL_RATIO_OVER_BASE * ref_r_sum:
         fails.append("G10:wall")
 
-    # Computed REF:J with zero J regression and found >= base_found - 1 (R2-5).
-    base_j = data.selection_j["R2b"]
-    base_found = data.selection_found["R2b"]
-    cand_j = data.selection_j.get(c.selection_rule, base_j)
-    cand_found = data.selection_found.get(c.selection_rule, base_found)
-    if cand_j < base_j - MAX_FAULT_J_DROP or cand_found < base_found - MAX_FAULT_FOUND_DROP:
-        fails.append("REF:J")
-
+    # REF:J is NOT looked up by rule name here (R3-1): a real REF:J must rerun
+    # live on the candidate's actual picks against an out-of-repo blind fault set.
     return fails
 
 
@@ -846,7 +848,7 @@ def build_scenarios(data: CorpusData) -> list[Candidate]:
             name="#8  Game D (fewest infected >0, 6 rep)",
             repo_d=d_fewest_inf,
             repo_wall_s=wall_fewest_inf,
-            selection_rule="fewest infected (>0)",
+            missing_infra="fresh blind REF:J",
         ),
         clone(
             name="#9  Rename/add noisy Unknown keys",
@@ -1079,12 +1081,25 @@ def print_diagnostics(data: CorpusData, scenarios: list[Candidate]) -> None:
     )
     print(f"Sign test check: 5/0 p={sign_test_p(5,0):.4f}, 6/1 p={sign_test_p(6,1):.4f}, 7/1 p={sign_test_p(7,1):.4f}")
 
-    # Verify R2-3 exact 3:1 invariance across arbitrary pool shapes (balanced & natural).
-    for label, n_pos, n_neg in [("lib today", 27, 23), ("arid today", 18, 18), ("item-12 200/200", 200, 200), ("item-12 100/200", 100, 200)]:
-        lam = n_neg / (NOISE_PER_USEFUL * n_pos)
+    # Verify R2-3 / R3-3 exact 3:1 invariance & stratification cap (N_neg <= 2.5 * N_pos).
+    for label, n_pos, n_neg in [
+        ("lib today", 27, 23),
+        ("arid today", 18, 18),
+        ("item-12 200/200", 200, 200),
+        ("item-12 100/200", 100, 200),
+    ]:
+        lam = domain_lambda(n_pos, n_neg)
         s0 = skill_score(1.0, (n_neg - 2) / n_neg, lam)
         s1 = skill_score((n_pos - 1) / n_pos, (n_neg - 5) / n_neg, lam)
         print(f"  R2-3 check {label:16s}: lam={lam:.4f}, delta_S(3 neg for 1 pos)={s1 - s0:+.6f}")
+    try:
+        domain_lambda(25, 150)
+    except ValueError as err:
+        print(f"  R3-3 cap check (25/150)   : rejected ({err})")
+    print(
+        f"  R3-1 historical J check   : R2b={data.selection_j['R2b']:.3f} vs "
+        f"fewest-infected={data.selection_j['fewest infected (>0)']:.3f} (offline reference; live blind REF:J required)"
+    )
 
     # H5: verify 2x slower runner scaling.
     wall_2x = {r: refs[r].base_wall_s * 2.0 for r in REPOS}

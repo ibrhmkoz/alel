@@ -27,6 +27,33 @@ Changes to `cmd/mutant` and what it runs are judged by one number,
 - **0.18** prices speed: twice as fast makes up for 11.7% less `D · F`
   and no more. T0 = 876 s, the naive exhaustive runner, scores M = 1.
 
+**The gate** (`make bench`, `.github/workflows/bench.yml`, ADR-0011) runs
+for a PR that changes what makes or runs mutants. It builds the base and
+HEAD, runs them in turns, and fails when:
+
+- M of HEAD is below the base's by more than the **noise band, 0.5%**
+  of M; or
+- HEAD reports more mutants the reference lacks ("unknown") than the
+  base: they leave D and F, so renaming a mutant would hide it; or
+- the PR changes the judge (`cmd/bench`, `docs/data*`, `docs/labels`,
+  `docs/corpus.sh`, `scripts/bench`, the workflow): the gate reads the
+  judge from the base commit, so a human must merge such a PR.
+
+A change within twice the band is run again with 5 reps, and that run
+decides, so a lucky neutral change does not pass. Each run of the build
+gets its own HOME, XDG_CACHE_HOME, TMPDIR and a copy of a warm GOCACHE.
+A rise is not checked: a change made to be faster or better must show
+M above the band in the comment, and a reviewer reads it.
+
+How the band was set: four A/A runs (the branch against itself, 3 reps,
+GitHub's ubuntu-latest, 19 min each) gave deltas of +0.16%, -0.02%,
+-0.05% and -0.10% (the first on the older build without per-run
+directories); on this VM one run gave -0.07% (26 min, 2 cores). The band
+is three times the largest, 0.16%, rounded up. M itself moves more
+between runs (1.218 to 1.247 on the runner, a quiet-hour effect), which
+is why builds run in turns and only the delta counts. Four runs is few:
+when a PR is blocked or passed by a delta near 0.5%, add A/A runs here.
+
 Merge a change when M rises beyond the noise of interleaved reps on a
 quiet machine; keep the constants, the corpus commits and the reference
 matrices frozen, or the numbers stop being comparable. Held out, never

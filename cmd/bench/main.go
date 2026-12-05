@@ -47,7 +47,7 @@ var repos = []string{"glob", "go-humanize", "go-version", "semver", "shlex", "uu
 
 // defaultNoise is the band within which two runs of one build differ; see
 // ROADMAP, "The metric".
-const defaultNoise = 0.015
+const defaultNoise = 0.005
 
 func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)

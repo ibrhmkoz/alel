@@ -97,6 +97,8 @@ jobs:
             echo
             echo '```'
             tail -n 8 bench.out
+            # Nothing on stdout means bench never ran: show why.
+            [ -s bench.out ] || tail -n 8 bench.err
             echo '```'
             echo
             echo "[Run]($RUN_URL)"

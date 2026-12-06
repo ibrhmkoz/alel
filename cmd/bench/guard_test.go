@@ -125,3 +125,38 @@ func TestJudgeChangesNamesTheFilesWhereverBenchRuns(t *testing.T) {
 		t.Errorf("an unknown base: %v, want git's own words", err)
 	}
 }
+
+// git quotes a non-ASCII path ("cmd/bench/\303\251.go", quotes included) in
+// its default output, which would slip past a prefix match.
+func TestJudgeChangesSeesNonASCIIPaths(t *testing.T) {
+	repo := t.TempDir()
+	for _, args := range [][]string{
+		{"init", "-q", "-b", "main"},
+		{"-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "--allow-empty", "-m", "base"},
+	} {
+		cmd := exec.CommandContext(t.Context(), "git", args...)
+		cmd.Dir = repo
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("git %v: %v: %s", args, err, out)
+		}
+	}
+	writeFile(t, filepath.Join(repo, "cmd/bench/é.go"), "package main\n")
+	for _, args := range [][]string{
+		{"add", "-A"},
+		{"-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "-m", "init func"},
+	} {
+		cmd := exec.CommandContext(t.Context(), "git", args...)
+		cmd.Dir = repo
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("git %v: %v: %s", args, err, out)
+		}
+	}
+
+	changed, err := judgeChanges(t.Context(), repo, "HEAD~1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := strings.Join(changed, "|"); got != "cmd/bench/é.go" {
+		t.Errorf("changed = %q, want cmd/bench/é.go", got)
+	}
+}

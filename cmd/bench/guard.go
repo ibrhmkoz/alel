@@ -47,7 +47,7 @@ func judgeGlob(entry string) string {
 // judgeChanges returns the files that HEAD changes against base, in dir,
 // which are part of the judge.
 func judgeChanges(ctx context.Context, dir, base string) ([]string, error) {
-	cmd := exec.CommandContext(ctx, "git", "diff", "--name-only", base, "HEAD", "--")
+	cmd := exec.CommandContext(ctx, "git", "diff", "-z", "--name-only", base, "HEAD", "--")
 	cmd.Dir = dir
 	var stderr bytes.Buffer
 	cmd.Stderr = &stderr
@@ -56,8 +56,8 @@ func judgeChanges(ctx context.Context, dir, base string) ([]string, error) {
 		return nil, fmt.Errorf("git diff %s: %w: %s", base, err, strings.TrimSpace(stderr.String()))
 	}
 	var changed []string
-	for name := range strings.Lines(string(out)) {
-		name = strings.TrimSpace(name)
+	// -z: names are NUL-separated and never quoted.
+	for name := range strings.SplitSeq(string(out), "\x00") {
 		for _, prefix := range judge {
 			if strings.HasPrefix(name, prefix) {
 				changed = append(changed, name)

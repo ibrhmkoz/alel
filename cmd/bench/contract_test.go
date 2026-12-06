@@ -165,7 +165,7 @@ func TestCLIFailsABuildWhoseDefaultRunIsOutsideAll(t *testing.T) {
 		return path
 	}
 	var stdout, stderr strings.Builder
-	code := cli(t.Context(), []string{"-corpus", corpus, "-ref", ref, "-rerun", rerun, "-repos", "m", "-reps", "1", "-j", "1", "-seeds", "1", "-contract-repo", "m", "whole=" + fake("whole"), "split=" + fake("split")}, &stdout, &stderr)
+	code := cli(t.Context(), []string{"-corpus", corpus, "-ref", ref, "-rerun", rerun, "-repos", "m", "-reps", "1", "-j", "1", "-seeds", "1", "-confirm-reps", "0", "-contract-repos", "m", "whole=" + fake("whole"), "split=" + fake("split")}, &stdout, &stderr)
 	if code != 3 {
 		t.Fatalf("exit %d: %s%s", code, stdout.String(), stderr.String())
 	}
@@ -201,8 +201,141 @@ func TestCLIReportsABuildThatFailsWithAll(t *testing.T) {
 		t.Fatal(err)
 	}
 	var stdout, stderr strings.Builder
-	code := cli(t.Context(), []string{"-corpus", corpus, "-ref", ref, "-rerun", rerun, "-repos", "m", "-reps", "1", "-j", "1", "-seeds", "1", "-contract-repo", "m", "noall=" + bin}, &stdout, &stderr)
+	code := cli(t.Context(), []string{"-corpus", corpus, "-ref", ref, "-rerun", rerun, "-repos", "m", "-reps", "1", "-j", "1", "-seeds", "1", "-confirm-reps", "0", "-contract-repos", "m", "noall=" + bin}, &stdout, &stderr)
 	if code != 1 || !strings.Contains(stderr.String(), "noall -all on m") || !strings.Contains(stderr.String(), "no -all") {
 		t.Errorf("exit %d: %s%s", code, stdout.String(), stderr.String())
 	}
+}
+
+// contractCorpus makes a corpus, a reference and a rerun with the module m.
+func contractCorpus(t *testing.T, repos ...string) (corpus, ref, rerun string) {
+	t.Helper()
+	corpus, ref, rerun = t.TempDir(), t.TempDir(), t.TempDir()
+	for _, repo := range repos {
+		writeFile(t, filepath.Join(corpus, repo, "go.mod"), "module example.com/m\n\ngo 1.21\n")
+		if err := refMatrix(false).Write(filepath.Join(ref, repo)); err != nil {
+			t.Fatal(err)
+		}
+		if err := refMatrix(true).Write(filepath.Join(rerun, repo)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return corpus, ref, rerun
+}
+
+// A build that splits the two modes only after the untimed rep is caught
+// on the graded reps, which are checked against the same -all run.
+func TestCLIChecksEveryGradedRepAgainstAll(t *testing.T) {
+	corpus, ref, rerun := contractCorpus(t, "m")
+	whole := line(reported(1, "p.go", "killed")) + line(reported(4, "sub/s.go", "survived"))
+	writeFile(t, filepath.Join(corpus, "m", "late.json"), whole)
+	writeFile(t, filepath.Join(corpus, "m", "late.later.json"), line(reported(1, "p.go", "killed")))
+	writeFile(t, filepath.Join(corpus, "m", "late.all.json"), whole)
+	bin := filepath.Join(t.TempDir(), "late")
+	// The first default run is whole; the later ones drop the survivor.
+	script := "#!/bin/sh\ncase \"$*\" in *' -all '*) cat late.all.json; exit;; esac\n" +
+		"if [ -e " + bin + ".seen ]; then cat late.later.json; else touch " + bin + ".seen; cat late.json; fi\n"
+	if err := os.WriteFile(bin, []byte(script), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	writeFile(t, filepath.Join(corpus, "m", "base.json"), whole)
+	writeFile(t, filepath.Join(corpus, "m", "base.all.json"), whole)
+	baseBin := filepath.Join(t.TempDir(), "base")
+	if err := os.WriteFile(baseBin, []byte("#!/bin/sh\ncase \"$*\" in *' -all '*) cat base.all.json;; *) cat base.json;; esac\n"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	var stdout, stderr strings.Builder
+	code := cli(t.Context(), []string{"-corpus", corpus, "-ref", ref, "-rerun", rerun, "-repos", "m", "-reps", "1", "-j", "1", "-seeds", "1", "-confirm-reps", "0", "-contract-repos", "m", "base=" + baseBin, "late=" + bin}, &stdout, &stderr)
+	if code != 3 || !strings.Contains(stdout.String(), "m: sub/s.go:4 is missing from default") {
+		t.Errorf("exit %d: %s%s", code, stdout.String(), stderr.String())
+	}
+}
+
+// Every repository in -contract-repos is checked, not one, and the output
+// says which.
+func TestCLIChecksEachContractRepoAndSaysWhich(t *testing.T) {
+	corpus, ref, rerun := contractCorpus(t, "m", "n")
+	whole := line(reported(1, "p.go", "killed")) + line(reported(4, "sub/s.go", "survived"))
+	for _, repo := range []string{"m", "n"} {
+		writeFile(t, filepath.Join(corpus, repo, "x.json"), whole)
+		writeFile(t, filepath.Join(corpus, repo, "x.all.json"), whole)
+	}
+	// On n alone, the build's -all run has a mutant default mode drops.
+	writeFile(t, filepath.Join(corpus, "n", "x.all.json"), whole+line(reported(2, "p.go", "killed")))
+	bin := filepath.Join(t.TempDir(), "x")
+	script := "#!/bin/sh\ncase \"$*\" in *' -all '*) cat x.all.json;; *) cat x.json;; esac\n"
+	if err := os.WriteFile(bin, []byte(script), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	var stdout, stderr strings.Builder
+	code := cli(t.Context(), []string{"-corpus", corpus, "-ref", ref, "-rerun", rerun, "-repos", "m,n", "-reps", "1", "-j", "1", "-seeds", "1", "-confirm-reps", "0", "-contract-repos", "m,n", "base=" + bin, "x=" + bin}, &stdout, &stderr)
+	if code != 3 || !strings.Contains(stdout.String(), "contract broken (n: p.go:2 is missing from default)") || !strings.Contains(stdout.String(), "contracts checked on: m, n") {
+		t.Errorf("exit %d: %s%s", code, stdout.String(), stderr.String())
+	}
+}
+
+// A repository outside -repos is not run, and the output says that no
+// contract was checked; "all" checks every repository of the run.
+func TestCLISaysWhenNoContractRepoRuns(t *testing.T) {
+	corpus, ref, rerun := contractCorpus(t, "m")
+	writeFile(t, filepath.Join(corpus, "m", "x.json"), line(reported(1, "p.go", "killed")))
+	bin := fakeMutant(t, "x")
+	for flag, says := range map[string]string{"shlex": "contracts checked on: none", "all": "contracts checked on: m"} {
+		var stdout, stderr strings.Builder
+		code := cli(t.Context(), []string{"-corpus", corpus, "-ref", ref, "-rerun", rerun, "-repos", "m", "-reps", "1", "-j", "1", "-seeds", "1", "-confirm-reps", "0", "-contract-repos", flag, "x=" + bin}, &stdout, &stderr)
+		if code != 0 || !strings.Contains(stdout.String(), says) {
+			t.Errorf("-contract-repos %s: exit %d, no %q: %s%s", flag, code, says, stdout.String(), stderr.String())
+		}
+	}
+}
+
+// A broken contract is no matter of luck: the near-the-band rerun with more
+// reps does not run for it.
+func TestBrokenContractIsNeverNearTheBand(t *testing.T) {
+	base := metric{Bin: "base", M: 1.0}
+	same := metric{Bin: "new", M: 1.0, Contract: []string{"m: p.go:1 has 2 mutants"}}
+	if compare(base, same, 0.015).near() {
+		t.Error("a build that breaks a contract was treated as near the band")
+	}
+	if !compare(base, metric{Bin: "new", M: 1.0}, 0.015).near() {
+		t.Error("an equal build was not near the band")
+	}
+}
+
+// The untimed rep counts too: a build that splits the modes on rep 0 only
+// is caught.
+func TestCLIChecksTheUntimedRepAgainstAll(t *testing.T) {
+	corpus, ref, rerun := contractCorpus(t, "m")
+	whole := line(reported(1, "p.go", "killed")) + line(reported(4, "sub/s.go", "survived"))
+	writeFile(t, filepath.Join(corpus, "m", "early.json"), whole)
+	writeFile(t, filepath.Join(corpus, "m", "early.first.json"), line(reported(1, "p.go", "killed")))
+	writeFile(t, filepath.Join(corpus, "m", "early.all.json"), whole)
+	writeFile(t, filepath.Join(corpus, "m", "base.json"), whole)
+	writeFile(t, filepath.Join(corpus, "m", "base.all.json"), whole)
+	bin := filepath.Join(t.TempDir(), "early")
+	script := "#!/bin/sh\ncase \"$*\" in *' -all '*) cat early.all.json; exit;; esac\n" +
+		"if [ -e " + bin + ".seen ]; then cat early.json; else touch " + bin + ".seen; cat early.first.json; fi\n"
+	if err := os.WriteFile(bin, []byte(script), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	baseBin := filepath.Join(t.TempDir(), "base")
+	if err := os.WriteFile(baseBin, []byte("#!/bin/sh\ncase \"$*\" in *' -all '*) cat base.all.json;; *) cat base.json;; esac\n"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	var stdout, stderr strings.Builder
+	code := cli(t.Context(), []string{"-corpus", corpus, "-ref", ref, "-rerun", rerun, "-repos", "m", "-reps", "1", "-j", "1", "-seeds", "1", "-confirm-reps", "0", "-contract-repos", "m", "base=" + baseBin, "early=" + bin}, &stdout, &stderr)
+	if code != 3 || !strings.Contains(stdout.String(), "contract broken (m: sub/s.go:4 is missing from default)") {
+		t.Errorf("exit %d: %s%s", code, stdout.String(), stderr.String())
+	}
+}
+
+func TestContractCheckedKeepsTheRunsOrder(t *testing.T) {
+	run := []string{"uuid", "glob", "sjson", "shlex"}
+	assert.EqualText(t, strings.Join(contractChecked("shlex,glob,absent", run), " "), "glob shlex")
+	assert.EqualText(t, strings.Join(contractChecked("all", run), " "), "uuid glob sjson shlex")
+	assert.EqualText(t, strings.Join(contractChecked("", run), " "), "")
+}
+
+func TestMergedIsSortedAndHasEachBreakOnce(t *testing.T) {
+	assert.EqualText(t, strings.Join(merged([]string{"b", "a"}, []string{"c", "a"}), " "), "a b c")
 }

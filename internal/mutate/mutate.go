@@ -33,6 +33,7 @@ import (
 
 	"github.com/ibrhmkoz/alel/internal/killmatrix"
 	"github.com/ibrhmkoz/alel/internal/mutant"
+	"github.com/ibrhmkoz/alel/internal/verdictcache"
 	"github.com/ibrhmkoz/alel/pkg/fingerprint"
 	"github.com/ibrhmkoz/alel/pkg/gotest"
 )
@@ -204,6 +205,14 @@ func (r Runner) Run(ctx context.Context, dir string, patterns ...string) (*killm
 	return m, nil
 }
 
+// cacheSettings names the settings that change which verdicts a run gets.
+// Whether Pick runs changes which mutants a run keeps: with it the entry
+// holds one per line, without it every candidate.
+func (r Runner) cacheSettings() string {
+	return fmt.Sprintf("%v:%v:%v:%v:%v:%d:%g:%d:%v",
+		r.Schemata, r.Select, r.Infect, r.FailFast, r.Confirm, r.BaselineRuns, r.TimeoutFactor, r.TimeoutPad, r.Pick != nil) //alel:ignore any boolean that differs keeps the two apart
+}
+
 func (r Runner) withDefaults() Runner {
 	if r.BaselineRuns == 0 {
 		r.BaselineRuns = 3
@@ -320,53 +329,34 @@ func (r Runner) runPackage(ctx context.Context, m *killmatrix.Matrix, pkg *packa
 		return nil
 	}
 
-	var snap pkgSnapshot
 	useCache := r.CacheDir != "" && r.FailFast
+	store := verdictcache.Store{}
+	var plan *verdictcache.Plan
 	reused := make([]bool, len(mutants))
-	reusedKillers := map[int]string{}
 	reusedResults := make([][]killmatrix.Result, len(mutants))
 	if useCache { //alel:ignore
-		snap = r.snapshot(fp, mutants)
-		if entry, ok := loadCache(r.CacheDir, pkg.PkgPath); ok { //alel:ignore
-			byKey := make(map[string]cachedMutant, len(entry.Mutants))
-			for _, cm := range entry.Mutants {
-				byKey[cm.Key] = cm
+		store = verdictcache.Store{Dir: r.CacheDir}
+		plan = store.Plan(pkg.PkgPath, verdictcache.NewSnapshot(r.cacheSettings(), fp, mutants))
+		if plan.Exact() { //alel:ignore
+			m.Candidates += len(mutants)
+			// With Pick the cache holds only the mutants it kept; the
+			// other candidates never ran.
+			mutants = keep(m, firstMutant, plan.Holds)
+			for i := range mutants {
+				m.Results = append(m.Results, plan.Replay(&mutants[i])...)
 			}
-			if entry.FullKey == snap.fullKey {
-				m.Candidates += len(mutants)
-				// With Pick the cache holds only the mutants it kept; the
-				// other candidates never ran.
-				mutants = keep(m, firstMutant, func(mu killmatrix.Mutant) bool { _, ok := byKey[mutantKey(mu)]; return ok })
-				for i := range mutants {
-					cm := byKey[mutantKey(mutants[i])]
-					compiled, rs := cachedResult(mutants[i].ID, cm.Verdict)
-					mutants[i].Compiled = compiled
-					mutants[i].Passed = cm.Passed
-					mutants[i].PassedBy = cm.PassedBy
-					m.Results = append(m.Results, rs...)
-				}
-				return nil
+			return nil
+		}
+		for i := range mutants {
+			reusedResults[i], reused[i] = plan.Reuse(&mutants[i])
+		}
+		if !slices.Contains(reused, false) {
+			m.Candidates += len(mutants)
+			for _, rs := range reusedResults {
+				m.Results = append(m.Results, rs...)
 			}
-			if entry.ProdKey == snap.prodKey {
-				for i := range mutants {
-					cm := byKey[mutantKey(mutants[i])]
-					// Only killed mutants record KillerTop; empty KillerTop never matches testDecls.
-					if h, exists := snap.testDecls[cm.KillerTop]; exists && h == entry.TestDecls[cm.KillerTop] {
-						reused[i] = true
-						reusedKillers[mutants[i].ID] = cm.KillerTop
-						mutants[i].Compiled = true
-						reusedResults[i] = []killmatrix.Result{{MutantID: mutants[i].ID, Status: killmatrix.Killed}}
-					}
-				}
-				if !slices.Contains(reused, false) {
-					m.Candidates += len(mutants)
-					for _, rs := range reusedResults {
-						m.Results = append(m.Results, rs...)
-					}
-					saveCache(r.CacheDir, pkg.PkgPath, buildCacheEntry(snap, m, reusedKillers))
-					return nil
-				}
-			}
+			store.Save(pkg.PkgPath, plan, m)
+			return nil
 		}
 	}
 
@@ -528,7 +518,7 @@ func (r Runner) runPackage(ctx context.Context, m *killmatrix.Matrix, pkg *packa
 			m.Results = append(m.Results, rs...)
 		}
 		if err == nil && useCache {
-			saveCache(r.CacheDir, pkg.PkgPath, buildCacheEntry(snap, m, reusedKillers))
+			store.Save(pkg.PkgPath, plan, m)
 		}
 		// recheck only returns ctx.Err() on cancellation.
 		return err //alel:ignore

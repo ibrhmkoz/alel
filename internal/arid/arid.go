@@ -142,7 +142,7 @@ func (f *finder) call(call *ast.CallExpr) string {
 		return ""
 	}
 	name := sel.Sel.Name
-	if x, ok := sel.X.(*ast.Ident); ok {
+	if x, ok := sel.X.(*ast.Ident); ok { //alel:ignore a selector of no identifier has no use to look up, so it falls through alike
 		if pkg, ok := f.info.Uses[x].(*types.PkgName); ok {
 			path := pkg.Imported().Path()
 			last := path[strings.LastIndex(path, "/")+1:]
@@ -189,7 +189,7 @@ func (f *finder) isStdStream(e ast.Expr) bool {
 		return false
 	}
 	x, ok := sel.X.(*ast.Ident)
-	if !ok {
+	if !ok { //alel:ignore a selector of no identifier has no use to look up, so it returns false alike
 		return false
 	}
 	pkg, ok := f.info.Uses[x].(*types.PkgName)

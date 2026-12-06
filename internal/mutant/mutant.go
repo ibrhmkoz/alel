@@ -8,7 +8,6 @@ package mutant
 
 import (
 	"fmt"
-	"github.com/ibrhmkoz/alel/internal/arid"
 	"go/ast"
 	"go/constant"
 	"go/token"
@@ -18,6 +17,8 @@ import (
 	"slices"
 	"strings"
 	"unicode/utf8"
+
+	"github.com/ibrhmkoz/alel/internal/arid"
 )
 
 type Operator string

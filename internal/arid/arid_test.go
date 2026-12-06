@@ -122,11 +122,12 @@ func f(x int) {
 	fmt.Sprintf("h")
 	fmt.Fprintf(os.Stdin, "i")
 	log.Panic("j")
+	fmt.Sprint(os.Stderr)
 }
 `
 	check(t, whys(find(t, src), src,
 		`log.Printf("a %d", x)`, `slog.Info("b")`, `fmt.Println("c")`, `fmt.Fprintln(os.Stderr, "d")`, `fmt.Fprintln(os.Stdout, "e")`,
-		`log.Fatal("g")`, `fmt.Sprintf("h")`, `fmt.Fprintf(os.Stdin, "i")`, `log.Panic("j")`), `log.Printf("a %d", x): logging
+		`log.Fatal("g")`, `fmt.Sprintf("h")`, `fmt.Fprintf(os.Stdin, "i")`, `log.Panic("j")`, `fmt.Sprint(os.Stderr)`), `log.Printf("a %d", x): logging
 slog.Info("b"): logging
 fmt.Println("c"): logging
 fmt.Fprintln(os.Stderr, "d"): logging
@@ -135,6 +136,7 @@ log.Fatal("g"): -
 fmt.Sprintf("h"): -
 fmt.Fprintf(os.Stdin, "i"): -
 log.Panic("j"): -
+fmt.Sprint(os.Stderr): -
 `)
 }
 
@@ -484,6 +486,18 @@ len(log.Prefix()) > 0 {
 	}: only arid statements
 println(len(log.Prefix())): process wiring
 `)
+}
+
+// The smallest span wins even when a wider one comes after it.
+func TestWhyPicksTheSmallestOfThreeSpans(t *testing.T) {
+	t.Parallel()
+	spans := arid.Spans{{From: 0, To: 100, Why: "wide"}, {From: 10, To: 20, Why: "small"}, {From: 0, To: 50, Why: "middle"}}
+	if got := spans.Why(12, 15); got != "small" {
+		t.Errorf("Why(12, 15) = %q, want small", got)
+	}
+	if got := spans.Why(30, 40); got != "middle" {
+		t.Errorf("Why(30, 40) = %q, want middle", got)
+	}
 }
 
 func TestWhyOfNothingIsEmpty(t *testing.T) {

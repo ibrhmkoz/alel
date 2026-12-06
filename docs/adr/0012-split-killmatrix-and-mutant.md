@@ -346,6 +346,10 @@ is small, and the item gets cheaper.
   The cancellation tests moved from `mutate`. Lesson: a test helper that
   builds in `os.MkdirTemp` must clean up. 9600 fixture dirs filled `/tmp`
   during the mutation run and made the verdicts wrong.
+- **Step 9.** `arid.Find(fset, file, info) Spans` and `Spans.Why(from, to)`.
+  No `src` parameter: the `alel:ignore` comments, the only reader of the
+  source, stay in `mutant`. The tests use fake packages (a metrics package,
+  a tracing type) because the rules read import paths and type names.
 - **Step 11, last: names.** The owner wants short, warm, one-word names in
   the style of BurntSushi's libraries (`walkdir`, `memchr`, `globset`,
   `bstr`, `jiff`, `fst`, `ignore`, `termcolor`), not `killmatrix`,

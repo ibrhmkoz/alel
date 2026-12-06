@@ -175,6 +175,7 @@ func report(m *killmatrix.Matrix, root string, read func(path string) ([]byte, e
 			b.WriteString("  (no test runs this function)")
 		case killmatrix.VerdictSurvived:
 			fmt.Fprintf(&b, "  (%d %s with it%s)", n, tests, reachingNames(passedBy[mu.ID]))
+			b.WriteString(alwaysHint(mu.Always))
 		case killmatrix.VerdictTimeout:
 			b.WriteString("  (no test failed in time; -strict passes it)")
 		}
@@ -189,6 +190,20 @@ func report(m *killmatrix.Matrix, root string, read func(path string) ([]byte, e
 		len(m.Mutants), of, count[killmatrix.VerdictKilled], count[killmatrix.VerdictSurvived], count[killmatrix.VerdictNotCovered],
 		count[killmatrix.VerdictTimeout], count[killmatrix.VerdictNoBuild])
 	return b.String()
+}
+
+// alwaysHint says a survivor made its condition constant, and what that
+// means. The constant takes one case away, and no test needs it. The case
+// is no hint of redundant code: on the corpus most such survivors are
+// missing tests (ROADMAP).
+func alwaysHint(always string) string {
+	switch always {
+	case "true":
+		return "  now always true: no test needs the false case"
+	case "false":
+		return "  now always false: no test needs the true case"
+	}
+	return ""
 }
 
 // diffSkipped keeps the skipped files a -diff run touches, so the count

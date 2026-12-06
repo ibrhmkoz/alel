@@ -767,3 +767,39 @@ func TestIgnoredLinesPathOutsideRoot(t *testing.T) {
 	m := &killmatrix.Matrix{Ignored: []killmatrix.Ignored{{Path: "/src/a.go", Line: 1, Reason: "r"}}}
 	assert.EqualText(t, ignoredLines(m, "relative"), "ignored  /src/a.go:1  r\n")
 }
+
+// A comparison with the smallest value turns the condition into a constant.
+// The line shows >= "" or < 0, which takes a moment to read as always true
+// or always false. The report says it, and what it means: no test checks
+// the case the mutant took away.
+func TestReportSaysWhenASurvivorMakesTheConditionConstant(t *testing.T) {
+	src := "package p\n\nfunc label(name string, n uint) string {\n\tif name != \"\" {\n\t\treturn name\n\t}\n\tif n > 0 {\n\t\treturn \"many\"\n\t}\n\treturn \"\"\n}\n"
+	m := &killmatrix.Matrix{
+		Mutants: []killmatrix.Mutant{
+			{ID: 1, Path: "/src/p.go", Line: 4, Col: 12, Operator: mutant.ROR, Original: `name != ""`, Mutated: `name >= ""`, Always: "true", Compiled: true},
+			{ID: 2, Path: "/src/p.go", Line: 7, Col: 7, Operator: mutant.ROR, Original: "n > 0", Mutated: "n < 0", Always: "false", Compiled: true},
+			{ID: 3, Path: "/src/p.go", Line: 7, Col: 7, Operator: mutant.ROR, Original: "n > 0", Mutated: "n <= 0", Compiled: true},
+		},
+		Results: []killmatrix.Result{
+			{MutantID: 1, TestID: 1, Status: killmatrix.Survived},
+			{MutantID: 2, TestID: 1, Status: killmatrix.Survived},
+			{MutantID: 3, TestID: 1, Status: killmatrix.Survived},
+		},
+	}
+	read := func(path string) ([]byte, error) { return []byte(src), nil }
+	assert.EqualText(t, report(m, "/src", read), `
+		survived  p.go:4  ROR  (1 test passes with it)  now always true: no test needs the false case
+		  -	if name != "" {
+		  +	if name >= "" {
+
+		survived  p.go:7  ROR  (1 test passes with it)  now always false: no test needs the true case
+		  -	if n > 0 {
+		  +	if n < 0 {
+
+		survived  p.go:7  ROR  (1 test passes with it)
+		  -	if n > 0 {
+		  +	if n <= 0 {
+
+		3 mutants: 0 killed, 3 survived, 0 not covered, 0 timed out, 0 did not build
+	`)
+}

@@ -13,7 +13,8 @@ import (
 )
 
 // docs/aa_noise.py reads A/A rows (the files an A/A dispatch keeps) and
-// prints the paired noise: for each repository, and for the summed time
+// prints the paired noise: for each repository, for the geometric mean G
+// of the repositories' ratios (the metric's speed term), and for the summed time
 // T, the sd of ln(new/base) over the reps. Rep numbers repeat from file
 // to file, so a pair is made inside one file.
 func TestAANoiseTable(t *testing.T) {
@@ -48,9 +49,10 @@ func TestAANoiseTable(t *testing.T) {
 	// 1.4826·0.02 = 2.965%. Four points at ±2% have excess kurtosis -6
 	// (sample-corrected).
 	assert.EqualText(t, string(out), `
-repo      n    sd%  mean%  max%  mad_sd%   kurt
-a         4  2.309  0.000 2.000    2.965 -6.000
-b         4  2.309  0.000 2.000    2.965 -6.000
-T         4  2.309  0.000 2.000    2.965 -6.000
+repo          n     sd%   mean%    max%  mad_sd%    kurt
+a             4   2.309   0.000   2.000    2.965  -6.000
+b             4   2.309   0.000   2.000    2.965  -6.000
+G             4   2.309   0.000   2.000    2.965  -6.000
+T             4   2.309   0.000   2.000    2.965  -6.000
 `)
 }

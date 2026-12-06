@@ -3,6 +3,8 @@
 -- of cmd/bench -o, one file per run. Rep numbers repeat from file to
 -- file, so a pair is made inside a file.
 --
+-- G is the mean of d over the repositories: the log of the geometric mean
+-- of the per-repository ratios, which is the metric's speed term.
 -- T is the summed wall time over the repositories of a rep, the quantity
 -- the metric's margin uses (docs/research/the-metric.md, section 7).
 -- mad_sd is 1.4826 times the median absolute deviation: it equals sd for
@@ -25,8 +27,16 @@ total as (
     from rows
     group by run, rep
 ),
+geo as (
+    select run, 'G' as repo, rep, avg(d) as d
+    from per_repo
+    group by run, rep
+    having count(d) = count(*)
+),
 pairs as (
     select * from per_repo where d is not null
+    union all
+    select * from geo
     union all
     select * from total where d is not null
 ),
@@ -43,4 +53,4 @@ select repo,
        kurtosis(d) as kurt
 from centered
 group by repo
-order by repo = 'T', repo
+order by case repo when 'G' then 1 when 'T' then 2 else 0 end, repo

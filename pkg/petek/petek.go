@@ -57,8 +57,9 @@ func checkName(name string) error {
 		return nil
 	}
 	msg := fmt.Sprintf("bad VM name %q: start with a lowercase letter, then lowercase letters, digits and dashes; do not end with a dash; 2 to 63 characters", name)
-	if name != "" && name[0] >= '0' && name[0] <= '9' {
-		msg += fmt.Sprintf("; try %q", "item-"+name)
+	hint := "item-" + name
+	if name != "" && name[0] >= '0' && name[0] <= '9' && validName.MatchString(hint) {
+		msg += fmt.Sprintf("; try %q", hint)
 	}
 	return errors.New(msg)
 }

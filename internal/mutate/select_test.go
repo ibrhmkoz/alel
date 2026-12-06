@@ -46,10 +46,22 @@ func TestDouble(t *testing.T) {
 		Select:       true,
 		FailFast:     true,
 	}
-	m := run(t, r, dir, ".")
+	m, err := r.Run(t.Context(), dir, ".")
+	if err != nil {
+		t.Fatal(err)
+	}
+	verdicts := m.Verdicts()
+	onLine3 := 0
 	for _, mu := range m.Mutants {
-		if mu.Line == 3 && m.Verdicts()[mu.ID] != "killed" {
-			t.Errorf("M%d on line 3: %s, want killed", mu.ID, m.Verdicts()[mu.ID])
+		if mu.Line != 3 {
+			continue
 		}
+		onLine3++
+		if verdicts[mu.ID] != "killed" {
+			t.Errorf("M%d on line 3: %s, want killed", mu.ID, verdicts[mu.ID])
+		}
+	}
+	if onLine3 == 0 {
+		t.Fatal("no mutant on line 3")
 	}
 }

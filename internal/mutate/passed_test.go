@@ -26,6 +26,13 @@ func TestCacheEntryReplaysVerdictAndPasses(t *testing.T) {
 		},
 	}
 	entry := buildCacheEntry(pkgSnapshot{}, m, nil)
+	// Only a kill names its killer: a flaky kill replayed as a kill would hide a survivor.
+	if got := entry.Mutants[1].KillerTop; got != "" {
+		t.Errorf("flaky kill has killer %q, want none", got)
+	}
+	if got := entry.Mutants[2].KillerTop; got != "TestA" {
+		t.Errorf("kill has killer %q, want TestA", got)
+	}
 	replayed := &killmatrix.Matrix{}
 	for i, cm := range entry.Mutants {
 		compiled, rs := cachedResult(m.Mutants[i].ID, cm.Verdict)

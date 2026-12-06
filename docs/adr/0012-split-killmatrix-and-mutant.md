@@ -293,7 +293,12 @@ is small, and the item gets cheaper.
   first run: the cut file counts as a rewrite of every line that names a
   data type (`killmatrix.Test`), and each changed line brings its mutants
   against the whole `mutate` suite. The verdict cache makes a second run
-  fast, but each edit to `mutate.go` drops it. Later steps move lines
+  fast, but each edit to `mutate.go` drops it. Git must see the runner file
+  as a rename (`git diff -U0` finds renames only when the old path is
+  gone), or `make mutate` treats all 1275 lines as new and takes 40
+  minutes. So the data went to a new file, `matrix.go`, and `killmatrix.go`
+  became `mutate.go`. Later steps do the same: a cut leaves the old name
+  with the larger part. Later steps move lines
   without renaming types, so they change fewer. Lines whose survivors
   are ordering mutants of string enums (`!= OK` to `< OK`) carry an
   `alel:ignore` with the reason. `invariants_test.go`

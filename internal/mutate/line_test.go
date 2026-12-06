@@ -12,11 +12,11 @@ import (
 // A matrix row is drawn as mutant.Mutant.String draws the mutant, so a
 // report read from tables on disk looks like one made in the run. A tag
 // added to one and not to the other fails here.
-func TestMatrixDrawsAMutantAsMutantDoes(t *testing.T) {
+func TestLineIsMutantString(t *testing.T) {
 	t.Parallel()
 	found := mutant.Mutant{
 		Pos: token.Position{Filename: "/src/p/p.go", Line: 9, Column: 1}, Operator: mutant.COR,
-		Original: "if a {\n\tb()\n}", Mutated: "true", Equivalent: "rule", ErrorPath: true, Always: "true", Arid: "logging",
+		Original: "if a {\n\tb()\n}", Mutated: "true\nfalse", Equivalent: "rule", ErrorPath: true, Always: "true", Arid: "logging",
 	}
 	deleted := mutant.Mutant{Pos: token.Position{Filename: "/src/p/p.go", Line: 7, Column: 2}, Operator: mutant.SDL, Original: "n++"}
 	m := &killmatrix.Matrix{

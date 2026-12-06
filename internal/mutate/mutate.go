@@ -1,10 +1,12 @@
-// Package mutate computes the full kill matrix of Go packages: which test
-// kills which mutant.
+// Package mutate runs the tests of Go packages against their mutants and
+// returns the kill matrix (package killmatrix): which test kills which
+// mutant.
 //
-// It is the slow, simple reference that faster mutation testing is checked
-// against. Each mutant gets its own build, each test runs alone, and no
-// mutant or test is skipped, so the matrix can answer what any cheaper
-// strategy would have found.
+// By default it is the slow, simple reference that faster mutation testing
+// is checked against: each mutant gets its own build, each test runs alone,
+// and no mutant or test is skipped. The Runner's settings turn on the
+// cheaper strategies, such as one build for all mutants and stopping at the
+// first kill.
 package mutate
 
 import (

@@ -144,7 +144,7 @@ func (m *Matrix) Verdicts() map[int]Verdict {
 		switch {
 		case r.Status == Killed:
 			v[r.MutantID] = VerdictKilled
-		case r.Status == Timeout && v[r.MutantID] != VerdictKilled: //alel:ignore >= is the same: no status sorts after "timeout"; > is the same: a verdict is never above "killed" in a timeout case
+		case r.Status == Timeout && v[r.MutantID] != VerdictKilled: //alel:ignore >= is the same: no status sorts after "timeout"; > is the same: a mutant that did not build has no results
 			v[r.MutantID] = VerdictTimeout
 		case !r.Skipped && v[r.MutantID] == VerdictNotCovered:
 			v[r.MutantID] = VerdictSurvived
@@ -345,5 +345,5 @@ func dedupeIgnored(lines []Ignored) []Ignored {
 	slices.SortStableFunc(lines, func(a, b Ignored) int {
 		return cmp.Or(cmp.Compare(a.Path, b.Path), cmp.Compare(a.Line, b.Line))
 	})
-	return slices.CompactFunc(lines, func(a, b Ignored) bool { return a.Path == b.Path && a.Line == b.Line }) //alel:ignore neighbors are sorted by path and line, so <= and >= are the same as ==
+	return slices.CompactFunc(lines, func(a, b Ignored) bool { return a.Path == b.Path && a.Line == b.Line })
 }

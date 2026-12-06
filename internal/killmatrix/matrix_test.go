@@ -109,7 +109,7 @@ func TestStringDrawsEveryStatusAndTag(t *testing.T) {
 		Mutants: []killmatrix.Mutant{
 			{ID: 1, Pkg: "p", File: "p.go", Line: 3, Col: 5, Operator: "ROR", Original: "x > 1", Mutated: "x >= 1", Compiled: true, Equivalent: "rule", Always: "true", ErrorPath: true, Arid: "logging"},
 			{ID: 2, Pkg: "p", File: "p.go", Line: 7, Col: 2, Operator: "SDL", Original: "n++", Compiled: true},
-			{ID: 3, Pkg: "p", File: "p.go", Line: 9, Col: 1, Operator: "COR", Original: "if a {\n\tb()\n}", Mutated: "true", Compiled: true},
+			{ID: 3, Pkg: "p", File: "p.go", Line: 9, Col: 1, Operator: "COR", Original: "if a {\n\tb()\n}", Mutated: "true\nfalse", Compiled: true},
 			{ID: 4, Pkg: "p", File: "p.go", Line: 11, Col: 1, Operator: "ERR", Original: "return err", Mutated: "return nil"},
 			{ID: 5, Pkg: "q", File: "q.go", Line: 1, Col: 1, Operator: "AOR", Original: "a + b", Mutated: "a - b", Compiled: true},
 		},
@@ -138,7 +138,7 @@ func TestStringDrawsEveryStatusAndTag(t *testing.T) {
 		     T1 T3
 		  M1 K  .   p.go:3:5 ROR x > 1 → x >= 1 [equivalent: rule] [error path] [always true] [arid: logging]
 		  M2 T  F   p.go:7:2 SDL n++ → (deleted)
-		  M3        p.go:9:1 COR if a { … → true
+		  M3        p.go:9:1 COR if a { … → true …
 		  M4 B  B   p.go:11:1 ERR return err → return nil
 
 		q

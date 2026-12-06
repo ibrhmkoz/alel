@@ -56,6 +56,7 @@ func TestAppendKeepsOneReasonPerIgnoredLine(t *testing.T) {
 	t.Parallel()
 	total := &killmatrix.Matrix{}
 	total.Append(&killmatrix.Matrix{Ignored: []killmatrix.Ignored{
+		{Path: "/p/b.go", Line: 4, Reason: "same line number, other file"},
 		{Path: "/p/b.go", Line: 9, Reason: "second file"},
 		{Path: "/p/a.go", Line: 4, Reason: "first reason"},
 	}})
@@ -66,6 +67,7 @@ func TestAppendKeepsOneReasonPerIgnoredLine(t *testing.T) {
 	want := []killmatrix.Ignored{
 		{Path: "/p/a.go", Line: 2, Reason: "earlier line"},
 		{Path: "/p/a.go", Line: 4, Reason: "first reason"},
+		{Path: "/p/b.go", Line: 4, Reason: "same line number, other file"},
 		{Path: "/p/b.go", Line: 9, Reason: "second file"},
 	}
 	if !reflect.DeepEqual(total.Ignored, want) {

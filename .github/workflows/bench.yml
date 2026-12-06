@@ -105,6 +105,7 @@ jobs:
         with:
           name: aa-${{ github.run_id }}
           path: .bench/aa-*.ndjson
+          include-hidden-files: true
 
       - name: Bench
         id: bench

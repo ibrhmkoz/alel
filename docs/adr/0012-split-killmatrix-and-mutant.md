@@ -418,6 +418,30 @@ hive and its honeycomb, so `sting` and `loom` sit well beside them; `keep`
 and `trial` are also common English and may clash in a reader's head with
 other uses, as `ignore` did not.
 
+agy's view of the table (Gemini, asked for one pick per package and what to
+drop; it read the packages):
+
+| Package | agy picks | agy would drop, and why |
+| --- | --- | --- |
+| `killmatrix` | `ledger` | `tally` (uber-go/tally, and `schemata.Tally`; counts only), `grid` |
+| `mutate` | keep `mutate` | `anvil` (Foundry's tool), `trial` (a Go test library); `gauntlet` is clear but theatrical |
+| `mutant` | keep `mutant` | `sprout` (a template library), `mimic` (a mock library), `quirk` |
+| `schemata` | `splice` (new; it also sounds like alel, the allele) | `loom` (tokio-rs/loom, concurrency), `weave`; `braid` is safe but opaque |
+| `overlay` | keep `overlay` (it is the flag's name) | `shim`, `veil`, `cloak` |
+| `schemabuild` | `coax` | `bend`, `mend` (blurs with the repair of an unused variable in `mutant`) |
+| `verdictcache` | `memo` | `keep` (shadows the `keep` func in `mutate`); `almanac` reads as a calendar |
+| `baseline` | keep `baseline` (the code already says `BaselineMS`) | `gauge` (a Go test tool), `steady`; `pulse` leans to health checks |
+| `kill` | `sting` | `reaper` (a process reaper in Linux), `slay` |
+| `arid` | `fallow` | `dune` (OCaml's build tool), `dust` |
+| `unused` | `orphan` | `waif`, `stray` |
+
+My read: the picks agree on `sting`, `fallow`, `orphan` and `coax`. Two
+packages are plain domain words that already are what a BurntSushi library
+would call them (`mutant`, `overlay`, and `baseline` close behind), so
+renaming them buys nothing. `ledger` against `killmatrix` and `splice`
+against `schemata` are the real choices; `memo` is the one to watch, as it
+suggests an in-memory cache and this one keeps files.
+
 ## Consequences
 
 - Ten small PRs, each one level, replace two large files.

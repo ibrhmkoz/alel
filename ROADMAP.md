@@ -70,16 +70,24 @@ The sd of ln(new/base) for one rep:
   **1.11%**.
 - **One repository**: 0.95% (sjson) to 5.9% (glob); 2.2% to 4.0% for
   bloom, decimal, uuid and go-version.
-- **Heavy tails** on single repositories: decimal (kurtosis 10.1, worst
-  rep +16.9%) and sjson (13.2). T has kurtosis 3.1 and a worst rep of
-  4.4%, 3.4 sd. A rule on one repository's one rep fires on noise. The
-  median of 3 reps, which T uses, damps it.
+- **Heavy tails** on single repositories: decimal (kurtosis 10.1; its
+  largest |d| is 16.9%, a rep where `new` ran faster) and sjson (13.2).
+  T has kurtosis 3.1 and a largest |d| of 4.4%, 3.4 sd. A rule on one
+  repository's one rep fires on noise. The median of 3 reps, which T
+  uses per repository, damps it.
 
-The gate's band stays at 0.5%. T is a median of 3 reps, so its sd is
-about 1.31%/√3 = 0.76% in ln T, and M moves as T^-0.18: 0.14% of M, with
-the band 3.7 sd wide. The old band was not too tight for time. D and F
-add their own noise (verdicts, `bench-reference-stable`); this run did not
-measure them.
+The gate's band stays at 0.5%. The gate sums per-repository medians of 3
+reps. On the 15 three-rep windows of these runs that estimator has an sd
+of 0.57% in ln T (largest 1.27%); the normal-theory sd of a median of 3
+is 0.67 of one rep's, 0.88% for T. M moves as T^-0.18: 0.10% to 0.16% of
+M, so the band is 3 to 5 sd of the time noise. The old band was not too
+tight for time.
+
+D and F add noise the time query does not see. The five files also hold
+M: F differed between the two identical builds in 4 of 5 runs (up to
+0.14%), and the change in M was -0.125%, +0.034%, +0.069%, -0.083% and
++0.121% (sd 0.10%, against the band's 0.5%). Verdict noise itself is the
+work of `bench-reference-stable`.
 
 Merge a change when M rises beyond the noise of interleaved reps on a
 quiet machine; keep the constants, the corpus commits and the reference

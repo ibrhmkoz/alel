@@ -35,6 +35,14 @@ import (
 	"time"
 )
 
+func init() {
+	id, _ := strconv.Atoi(os.Getenv("ALEL"))
+	plan, _ := os.ReadFile("plan.txt")
+	if strings.Contains(string(plan), "INIT "+strconv.Itoa(id)+" crash") {
+		os.Exit(3)
+	}
+}
+
 func act(t *testing.T, name string) {
 	id, _ := strconv.Atoi(os.Getenv("ALEL"))
 	plan, _ := os.ReadFile("plan.txt")
@@ -90,7 +98,7 @@ func TestB(t *testing.T) { act(t, "TestB") }
 func TestC(t *testing.T) { act(t, "TestC") }
 func TestD(t *testing.T) { act(t, "TestD") }
 func TestP1(t *testing.T) { t.Parallel(); act(t, "TestP1") }
-func TestP2(t *testing.T) { t.Parallel(); time.Sleep(300 * time.Millisecond); act(t, "TestP2") }
+func TestP2(t *testing.T) { t.Parallel(); act(t, "TestP2") }
 func TestS(t *testing.T) {
 	t.Run("one", func(t *testing.T) { act(t, "TestS/one") })
 	t.Run("two", func(t *testing.T) { act(t, "TestS/two") })
@@ -130,6 +138,10 @@ var binary = sync.OnceValues(func() (string, error) {
 	bin := filepath.Join(dir, "khelper.test")
 	if out, err := gotest.Build(context.Background(), dir, bin, ""); err != nil {
 		return "", fmt.Errorf("%w\n%s", err, out)
+	}
+	// Run it once so the first timed run does not pay for a cold start.
+	if _, err := gotest.List(context.Background(), dir, bin); err != nil {
+		return "", err
 	}
 	return bin, nil
 })
@@ -313,7 +325,7 @@ func TestSettleDecidesAKillTheOriginalClouded(t *testing.T) {
 			if got[0].Status == killmatrix.Killed {
 				t.Fatalf("status %s, want the kill left open", got[0].Status)
 			}
-			if err := r.Settle(t.Context(), ts, [][]killmatrix.Result{got}, []int{1}); err != nil {
+			if err := r.Settle(t.Context(), ts, [][]killmatrix.Result{got}); err != nil {
 				t.Fatal(err)
 			}
 			assert.Prints(t, show(got), c.want)
@@ -325,7 +337,7 @@ func TestSettleLeavesSettledResultsAlone(t *testing.T) {
 	t.Parallel()
 	r := runner(t, "")
 	got := [][]killmatrix.Result{{{MutantID: 1, TestID: 1, Status: killmatrix.Killed}, {MutantID: 1, TestID: 2, Status: killmatrix.Survived}}}
-	if err := r.Settle(t.Context(), tests("TestA", "TestB"), got, []int{1}); err != nil {
+	if err := r.Settle(t.Context(), tests("TestA", "TestB"), got); err != nil {
 		t.Fatal(err)
 	}
 	assert.Prints(t, show(got[0]), `
@@ -506,6 +518,12 @@ func TestConfirmRunsATimeoutAgainAtALongerLimit(t *testing.T) {
 	r.TimeoutPad = 100 * time.Millisecond
 	budget := kill.NewBudget(time.Hour)
 	r.Budget = budget
+	inner := r.Run
+	var limits []time.Duration
+	r.Run = func(ctx context.Context, top string, limit time.Duration, id int) gotest.Report {
+		limits = append(limits, limit)
+		return inner(ctx, top, limit, id)
+	}
 	got, err := r.Tests(t.Context(), killmatrix.Mutant{ID: 1, Compiled: true, Schema: true}, tests("TestA"), nil, nil, nil)
 	if err != nil {
 		t.Fatal(err)
@@ -513,6 +531,9 @@ func TestConfirmRunsATimeoutAgainAtALongerLimit(t *testing.T) {
 	assert.Prints(t, show(got), `
 		M1 T1 timeout
 	`)
+	if want := []time.Duration{303 * time.Millisecond}; fmt.Sprint(limits) != fmt.Sprint(want) {
+		t.Errorf("limits of single runs = %v, want %v (one run, at three times the 101ms of the batch)", limits, want)
+	}
 	if budget.Unrechecked() != 0 {
 		t.Errorf("Unrechecked() = %d, want 0: the budget was not spent", budget.Unrechecked())
 	}
@@ -596,8 +617,8 @@ func TestACancelledContextEndsTheRun(t *testing.T) {
 			t.Errorf("FailFast=%v: no error with a cancelled context", failFast)
 		}
 	}
-	got := [][]killmatrix.Result{{{MutantID: 1, TestID: 1, Status: "recheck"}}}
-	if err := r.Settle(ctx, tests("TestA"), got, []int{1}); err == nil {
+	got := [][]killmatrix.Result{{{MutantID: 1, TestID: 1, Status: kill.Unsettled}}}
+	if err := r.Settle(ctx, tests("TestA"), got); err == nil {
 		t.Error("Settle: no error with a cancelled context")
 	}
 }
@@ -758,7 +779,7 @@ func TestATimeoutInABatchThatRepeatsIsATimeout(t *testing.T) {
 // fault it was, so each runs alone, and the first alone is the kill.
 func TestAmbiguousFailureRunsEachTestAlone(t *testing.T) {
 	t.Parallel()
-	r := runner(t, "TestP1 1 crash\n")
+	r := runner(t, "TestP1 1 crash\nTestP2 1 sleep\n")
 	r.FailFast = true
 	inner := r.RunBatch
 	var batches []string
@@ -914,7 +935,7 @@ func TestSettleCallsAKillThatDoesNotRepeatAloneFlaky(t *testing.T) {
 		t.Fatal(err)
 	}
 	assert.Prints(t, show(got), "M1 T1 recheck\n")
-	if err := r.Settle(t.Context(), ts, [][]killmatrix.Result{got}, []int{1}); err != nil {
+	if err := r.Settle(t.Context(), ts, [][]killmatrix.Result{got}); err != nil {
 		t.Fatal(err)
 	}
 	assert.Prints(t, show(got), "M1 T1 flaky\n")
@@ -930,8 +951,8 @@ func TestSettleRunsATopLevelTestOnceForAllItsLeaves(t *testing.T) {
 		runs = append(runs, fmt.Sprintf("%s@%d", top, id))
 		return inner(ctx, top, limit, id)
 	}
-	got := [][]killmatrix.Result{{{MutantID: 1, TestID: 1, Status: "recheck"}, {MutantID: 1, TestID: 2, Status: "recheck"}}}
-	if err := r.Settle(t.Context(), tests("TestS/one", "TestS/two"), got, []int{1}); err != nil {
+	got := [][]killmatrix.Result{{{MutantID: 1, TestID: 1, Status: kill.Unsettled}, {MutantID: 1, TestID: 2, Status: kill.Unsettled}}}
+	if err := r.Settle(t.Context(), tests("TestS/one", "TestS/two"), got); err != nil {
 		t.Fatal(err)
 	}
 	if want := []string{"TestS@0", "TestS@1"}; fmt.Sprint(runs) != fmt.Sprint(want) {
@@ -960,5 +981,37 @@ func TestATimeoutInABatchThatFailsAloneIsAKill(t *testing.T) {
 	assert.Prints(t, show(got), `
 		M1 T1 survived
 		M1 T2 killed
+	`)
+}
+
+// The binary dies before any test starts: nobody can say whose fault it is,
+// and there is one test, so it is the kill.
+func TestABinaryThatDiesBeforeAnyTestStartsKillsTheOnlyTestInTheBatch(t *testing.T) {
+	t.Parallel()
+	r := runner(t, "INIT 1 crash\n")
+	r.FailFast = true
+	// The wrong path asks for the same batch again and again: a deadline ends it.
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	got, err := r.Tests(ctx, killmatrix.Mutant{ID: 1, Compiled: true}, tests("TestA"), nil, nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	assert.Prints(t, show(got), `
+		M1 T1 killed
+	`)
+}
+
+// Two parallel tests fail in one batch: the first is the kill.
+func TestTwoFailuresInOneBatchTheFirstIsTheKill(t *testing.T) {
+	t.Parallel()
+	r := runner(t, "TestP1 1 fail\nTestP2 1 fail\n")
+	r.FailFast = true
+	got, err := r.Tests(t.Context(), killmatrix.Mutant{ID: 1, Compiled: true}, tests("TestP1", "TestP2"), nil, nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	assert.Prints(t, show(got), `
+		M1 T1 killed
 	`)
 }

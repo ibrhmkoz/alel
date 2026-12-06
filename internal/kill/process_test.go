@@ -18,7 +18,7 @@ import (
 )
 
 // TestCancelHelpers builds one tiny test binary and exercises the OS-process
-// cancellation and cwd paths in Settle, Tests, testsFailFast and recordSingle without paying for ten separate go test -c builds.
+// cancellation paths in Settle, Tests, testsFailFast and recordSingle without paying for ten separate go test -c builds.
 func TestCancelHelpers(t *testing.T) {
 	t.Parallel()
 	srcDir := t.TempDir()
@@ -50,7 +50,7 @@ func TestA(t *testing.T) {
 		block()
 	case "block-always":
 		block()
-	case "pass-then-z", "pass-then-z-fail", "require-cwd":
+	case "pass-then-z", "pass-then-z-fail":
 		return
 	}
 }
@@ -58,8 +58,6 @@ func TestA(t *testing.T) {
 func TestZ(t *testing.T) {
 	if _, err := os.Stat("mode.txt"); err != nil { t.Fatal(err) }
 	switch mode() {
-	case "require-cwd":
-		return
 	case "pass-then-z-fail":
 		t.Fatal("z failed")
 	case "pass-then-z":
@@ -134,8 +132,8 @@ func TestZ(t *testing.T) {
 		defer cancel()
 		r := newRunner(d, false, 500*time.Millisecond)
 		tests := []killmatrix.Test{{ID: 1, Name: "TestA", BaselineMS: 5, State: killmatrix.OK}}
-		res := [][]killmatrix.Result{{{MutantID: 1, TestID: 1, Status: recheck}}}
-		if err := r.Settle(ctx, tests, res, []int{1}); err == nil {
+		res := [][]killmatrix.Result{{{MutantID: 1, TestID: 1, Status: Unsettled}}}
+		if err := r.Settle(ctx, tests, res); err == nil {
 			t.Fatal("expected cancellation error in recheck")
 		}
 	})
@@ -171,7 +169,7 @@ func TestZ(t *testing.T) {
 		}
 		muSchema := killmatrix.Mutant{ID: 2, Compiled: true, Schema: true}
 		res2, err := r.Tests(ctx, muSchema, tests, nil, nil, nil)
-		if err != nil || len(res2) != 1 || res2[0].Status != recheck {
+		if err != nil || len(res2) != 1 || res2[0].Status != Unsettled {
 			t.Fatalf("schema original-fail: res=%+v err=%v, want recheck", res2, err)
 		}
 	})

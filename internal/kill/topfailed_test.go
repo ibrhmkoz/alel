@@ -93,16 +93,16 @@ func TestLimitIsBaselineTimesFactorPlusPad(t *testing.T) {
 func TestABudgetRunsOutAfterItsLimit(t *testing.T) {
 	t.Parallel()
 	b := NewBudget(10 * time.Second)
-	if !b.AllowRecheck(4 * time.Second) {
+	if !b.allowRecheck(4 * time.Second) {
 		t.Error("4s of 10s is refused")
 	}
-	if !b.AllowRecheck(5 * time.Second) {
+	if !b.allowRecheck(5 * time.Second) {
 		t.Error("9s of 10s is refused")
 	}
-	if b.AllowRecheck(time.Second) {
+	if b.allowRecheck(time.Second) {
 		t.Error("10s of 10s is allowed")
 	}
-	if b.AllowRecheck(time.Second) {
+	if b.allowRecheck(time.Second) {
 		t.Error("11s of 10s is allowed")
 	}
 	if got := b.Unrechecked(); got != 2 {
@@ -113,12 +113,12 @@ func TestABudgetRunsOutAfterItsLimit(t *testing.T) {
 func TestANilBudgetOrOneWithoutALimitNeverRunsOut(t *testing.T) {
 	t.Parallel()
 	var none *Budget
-	if !none.AllowRecheck(time.Hour) {
+	if !none.allowRecheck(time.Hour) || none.Unrechecked() != 0 {
 		t.Error("a nil budget ran out")
 	}
 	for _, limit := range []time.Duration{0, -time.Second} {
 		b := NewBudget(limit)
-		if !b.AllowRecheck(time.Hour) || b.Unrechecked() != 0 {
+		if !b.allowRecheck(time.Hour) || b.Unrechecked() != 0 {
 			t.Errorf("a budget of %v ran out", limit)
 		}
 	}

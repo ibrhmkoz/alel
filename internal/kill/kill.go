@@ -26,9 +26,9 @@ import (
 	"github.com/ibrhmkoz/alel/pkg/gotest"
 )
 
-// recheck marks a kill that Confirm could not tell from load, until Settle
-// runs it alone. It never reaches a matrix.
-const recheck killmatrix.Status = "recheck"
+// Unsettled marks a kill that Confirm could not tell from load, until Settle
+// runs it alone. A matrix must not hold it: call Settle first.
+const Unsettled killmatrix.Status = "recheck"
 
 // Runner runs the tests of one binary against mutants.
 type Runner struct {
@@ -59,7 +59,7 @@ type Runner struct {
 	Log io.Writer
 }
 
-// Tests runs every test against mu in bin: a build of mu alone, or a
+// Tests runs every test against mu: a build of mu alone, or a
 // schema binary that switches mu on by its id.
 //
 // With reached, a top-level test that never reached mu's function in the
@@ -108,7 +108,7 @@ func (r Runner) Tests(ctx context.Context, mu killmatrix.Mutant, tests []killmat
 			case statusOf(original, t.Name) != killmatrix.Survived: //alel:ignore not checked before the move either: no test has the original time out in a recheck
 				// The original fails too: the machine may be too loaded
 				// to tell. Decided after every mutant has run, alone.
-				status = recheck
+				status = Unsettled
 			}
 		}
 		results = append(results, killmatrix.Result{MutantID: mu.ID, TestID: t.ID, Status: status, MS: ms(rep.Elapsed)})
@@ -187,7 +187,7 @@ func (r Runner) testsFailFast(ctx context.Context, mu killmatrix.Mutant, tests [
 			return nil, ctx.Err()
 		}
 
-		if len(batch) == 1 { //alel:ignore a one-test batch through the many-test path gives the same results
+		if len(batch) == 1 {
 			stop, err := r.recordSingle(ctx, mu, batch[0], rep, &results)
 			if err != nil {
 				return nil, err
@@ -212,8 +212,8 @@ func (r Runner) testsFailFast(ctx context.Context, mu killmatrix.Mutant, tests [
 		var failedIdx = -1
 		var unfinished []topGroup
 		for i, g := range batch {
-			if topFailed(g, rep) { //alel:ignore falling back to single runs changes cost, not verdicts
-				if failedIdx < 0 { //alel:ignore one test fails first: the batch stops at the first failure when it has more than one
+			if topFailed(g, rep) { //alel:ignore falling back to single runs gives the same verdicts: it changes cost
+				if failedIdx < 0 {
 					failedIdx = i
 				}
 				continue
@@ -254,7 +254,7 @@ func (r Runner) testsFailFast(ctx context.Context, mu killmatrix.Mutant, tests [
 		if len(startedUnfinished) == 1 { //alel:ignore falling back to single runs changes cost, not verdicts
 			g := startedUnfinished[0]
 			if rep.TimedOut { //alel:ignore recordSingle reads the same timeout from rep; this path only confirms it first
-				if r.Confirm && r.Budget.AllowRecheck(rep.Elapsed) { //alel:ignore without Confirm a rerun that times out again gives the same verdict; only cost differs
+				if r.Confirm && r.Budget.allowRecheck(rep.Elapsed) { //alel:ignore without Confirm a rerun that times out again gives the same verdict; only cost differs
 					// Under load a fast test can hit its deadline; recheck alone
 					// before letting an unconfirmed timeout stop FailFast.
 					limit := r.recheckLimit(g.baseMS)
@@ -356,7 +356,7 @@ func topFailed(g topGroup, rep gotest.Report) bool {
 }
 
 func (r Runner) recordSingle(ctx context.Context, mu killmatrix.Mutant, g topGroup, rep gotest.Report, results *[]killmatrix.Result) (bool, error) {
-	if rep.TimedOut && r.Confirm && r.Budget.AllowRecheck(rep.Elapsed) {
+	if rep.TimedOut && r.Confirm && r.Budget.allowRecheck(rep.Elapsed) {
 		limit := r.recheckLimit(g.baseMS)
 		again := r.Run(ctx, g.name, limit, mu.ID)
 		if ctx.Err() != nil {
@@ -389,7 +389,7 @@ func (r Runner) recordSingle(ctx context.Context, mu killmatrix.Mutant, g topGro
 			case statusOf(again, t.Name) != killmatrix.Killed: //alel:ignore > is the same: statusOf gives killed, survived or timeout, and "killed" sorts first
 				status = killmatrix.FlakyKill
 			case statusOf(original, t.Name) != killmatrix.Survived: //alel:ignore not checked before the move either: no test has the original time out here
-				status = recheck
+				status = Unsettled
 			}
 		}
 		if status == killmatrix.Killed {
@@ -406,7 +406,7 @@ func (r Runner) recordSingle(ctx context.Context, mu killmatrix.Mutant, g topGro
 // Settle settles, one at a time with nothing else running, the kills
 // Confirm left open: the original runs first and must pass, then the
 // mutant must fail. Both run once per top-level test.
-func (r Runner) Settle(ctx context.Context, tests []killmatrix.Test, results [][]killmatrix.Result, ids []int) error {
+func (r Runner) Settle(ctx context.Context, tests []killmatrix.Test, results [][]killmatrix.Result) error {
 	byID := map[int]killmatrix.Test{}
 	for _, t := range tests {
 		byID[t.ID] = t
@@ -416,7 +416,7 @@ func (r Runner) Settle(ctx context.Context, tests []killmatrix.Test, results [][
 		ran := map[string]pair{}
 		for j := range results[i] {
 			res := &results[i][j]
-			if res.Status != recheck {
+			if res.Status != Unsettled {
 				continue
 			}
 			t := byID[res.TestID]
@@ -425,7 +425,7 @@ func (r Runner) Settle(ctx context.Context, tests []killmatrix.Test, results [][
 			if !ok {
 				limit := r.limit(t.BaselineMS)
 				p.original = r.Run(ctx, top, limit, 0)
-				p.mutant = r.Run(ctx, top, limit, ids[i])
+				p.mutant = r.Run(ctx, top, limit, res.MutantID)
 				if ctx.Err() != nil {
 					return ctx.Err()
 				}
@@ -462,11 +462,16 @@ type Budget struct {
 func NewBudget(limit time.Duration) *Budget { return &Budget{limit: limit} }
 
 // Unrechecked is how many timeouts were taken as final once the budget was spent.
-func (b *Budget) Unrechecked() int { return int(b.unrechecked.Load()) }
+func (b *Budget) Unrechecked() int {
+	if b == nil {
+		return 0
+	}
+	return int(b.unrechecked.Load())
+}
 
-// AllowRecheck books a timed-out run of the given length. It reports
+// allowRecheck books a timed-out run of the given length. It reports
 // whether the timeout may still be run again.
-func (b *Budget) AllowRecheck(elapsed time.Duration) bool {
+func (b *Budget) allowRecheck(elapsed time.Duration) bool {
 	if b == nil || b.limit <= 0 {
 		return true
 	}

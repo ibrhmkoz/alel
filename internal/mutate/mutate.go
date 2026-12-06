@@ -511,19 +511,15 @@ func (r Runner) runPackage(ctx context.Context, m *killmatrix.Matrix, pkg *packa
 	if err := errors.Join(errs...); err != nil {
 		return err
 	}
-	ids := make([]int, len(mutants))
-	for i, mu := range mutants {
-		ids[i] = mu.ID
-	}
 	*deferRecheck = func() error {
-		err := r.killer(dir, schema).Settle(ctx, tests, results, ids)
+		err := r.killer(dir, schema).Settle(ctx, tests, results)
 		for _, rs := range results {
 			m.Results = append(m.Results, rs...)
 		}
 		if err == nil && useCache {
 			store.Save(pkg.PkgPath, plan, m)
 		}
-		// recheck only returns ctx.Err() on cancellation.
+		// Settle only returns ctx.Err() on cancellation.
 		return err //alel:ignore
 	}
 	return nil

@@ -95,11 +95,35 @@ func TestAttack9RenamedMutantsFailTheContract(t *testing.T) {
 func TestAttack19DefaultOutsideAllFailsTheContract(t *testing.T) {
 	def := []verdict{reported(1, "p.go", "survived"), reported(2, "p.go", "survived")}
 	all := []verdict{reported(1, "p.go", "survived"), reported(3, "p.go", "killed")}
-	assert.EqualText(t, strings.Join(outsideAll(def, all), "; "), "p.go:2 is not in -all")
+	assert.EqualText(t, strings.Join(outsideAll(def, all), "; "), "p.go:2 is not in -all; p.go:3 is missing from default")
 
 	// The verdict may differ: only the mutant counts.
 	all = []verdict{reported(1, "p.go", "killed"), reported(2, "p.go", "killed")}
 	assert.EqualText(t, strings.Join(outsideAll(def, all), "; "), "")
+}
+
+// #19, the other split: survivors stay in -all and default mode drops
+// them. Every line of -all keeps a mutant in default mode.
+func TestAttack19DefaultThatDropsALineOfAllFailsTheContract(t *testing.T) {
+	def := []verdict{reported(1, "p.go", "killed")}
+	all := []verdict{reported(1, "p.go", "killed"), reported(4, "sub/s.go", "survived")}
+	assert.EqualText(t, strings.Join(outsideAll(def, all), "; "), "sub/s.go:4 is missing from default")
+	// A line shows once however many mutants -all has on it.
+	sibling := reported(4, "sub/s.go", "survived")
+	sibling.Mutated = "a < b"
+	all = append(all, sibling)
+	assert.EqualText(t, strings.Join(outsideAll(def, all), "; "), "sub/s.go:4 is missing from default")
+}
+
+// The reference reads a file as toolKey does: "./p.go" and "x/../p.go" are
+// p.go. The contracts must too, or a build slips siblings past one-per-line.
+func TestContractsReadFilesAsTheReferenceDoes(t *testing.T) {
+	var vs []verdict
+	for _, file := range []string{"sub/s.go", "./sub/s.go", "sub//s.go", "sub/./s.go"} {
+		vs = append(vs, reported(4, file, "killed"))
+	}
+	assert.EqualText(t, strings.Join(crowded(vs), "; "), "sub/s.go:4 has 4 mutants")
+	assert.EqualText(t, strings.Join(outsideAll(vs, []verdict{reported(4, "./sub/s.go", "killed")}), "; "), "")
 }
 
 // A rep that breaks a contract is the worst rep, whatever its errors, so

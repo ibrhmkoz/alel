@@ -20,13 +20,24 @@ const flakyFixture = "../../internal/killmatrix/testdata"
 // count as a kill. Dropping Confirm saves a third of the time and passes on
 // every library, so only this test notices.
 func TestRunnerConfirmsKillsSoAFlakyTestKillsNothing(t *testing.T) {
-	r := runner(options{noCache: true}, 2, io.Discard)
+	// -all, not the default pick: the default run picks `n > 0 → true`, which
+	// no test fails on, so no kill is ever tried and Confirm never runs.
+	r := runner(options{all: true, noCache: true}, 2, io.Discard)
 	if !r.Confirm {
 		t.Fatal("the runner does not confirm kills")
 	}
 	m, err := r.Run(t.Context(), flakyFixture, "./flaky")
 	if err != nil {
 		t.Fatal(err)
+	}
+	flaky := 0
+	for _, res := range m.Results {
+		if res.Status == killmatrix.FlakyKill {
+			flaky++
+		}
+	}
+	if flaky == 0 {
+		t.Error("no test failed a mutant once and passed it again: Confirm did not run")
 	}
 	for id, v := range m.Verdicts() {
 		if v == killmatrix.VerdictKilled {
@@ -47,14 +58,26 @@ func TestDefaultModeReportsOneMutantPerLineAndIsInsideAll(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	perLine := map[int]int{}
+	perLine := map[[2]string]int{}
 	for _, mu := range def.Mutants {
-		perLine[mu.Line]++
+		perLine[[2]string{mu.File, fmt.Sprint(mu.Line)}]++
 	}
 	for line, n := range perLine {
 		if n != 1 {
-			t.Errorf("default mode: line %d holds %d mutants, want 1", line, n)
+			t.Errorf("default mode: %s:%s holds %d mutants, want 1", line[0], line[1], n)
 		}
+	}
+	inDefault := map[[2]string]bool{}
+	for _, mu := range def.Mutants {
+		inDefault[[2]string{mu.File, fmt.Sprint(mu.Line)}] = true
+	}
+	for _, mu := range all.Mutants {
+		if !inDefault[[2]string{mu.File, fmt.Sprint(mu.Line)}] {
+			t.Errorf("-all has a mutant on %s:%d, default mode has none: it dropped the line", mu.File, mu.Line)
+		}
+	}
+	if len(def.Mutants) == 0 {
+		t.Error("default mode reports no mutant")
 	}
 	inAll := map[[4]string]bool{}
 	for _, mu := range all.Mutants {

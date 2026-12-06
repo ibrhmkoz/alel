@@ -62,7 +62,8 @@ Two costs show up:
 - **Repair** (`indexUses`, `orphans`, `repair`): where each local and
   import is used, so a mutant that removes the last use keeps it with
   `_ = x`. `indexUses` also fills `parents` (used by `swap` to add
-  parentheses) and `indices` (used by the `always` rule).
+  parentheses) and `indices` (used by `nonnegative`, which both
+  `equivalent` and `always` call).
 - **Embed** (`embed.go`): `Embed`, `Runtime` (440 lines of Go in a
   string), `WithGo121`, `EnvVar`, `ReachEnvVar`. It calls `Find` and
   reads the private `node` and `alt` of each mutant, and the private
@@ -92,16 +93,16 @@ All new packages go under `internal/`. They know alel's names (`ALEL`,
 
 | Package | The one thing | API (small) | Decides | Leaves to the layer above |
 | --- | --- | --- | --- | --- |
-| `arid` | which spans of a Go file no one writes a test for | `Spans(fset, file, src, info) Spans`; `Spans.Why(from, to int) string` | what is arid: logging, metrics, tracing calls, capacity hints, `func main` of a main package | `alel:ignore` comments (alel's own) and what to do with an arid mutant |
+| `arid` | which spans of a Go file no one writes a test for | `Find(fset, file, info) Spans`; `Spans.Why(from, to int) string` | what is arid: logging, metrics, tracing calls, capacity hints, `func main` of a main package | `alel:ignore` comments (alel's own) and what to do with an arid mutant |
 | `unused` | which locals and imports removing a node would leave unused | `Of(file, info) Uses`; `Uses.Orphans(n ast.Node) (keep []string, ok bool)` | what counts as a use (`x = v` is not, `x += v` is) | what to write instead of the node |
 | `mutant` | the mutants of a Go file | `Find`, `Apply`, `Mutant`, `Operator`, `Readable`; `Change`, `Relational`, `Arithmetic`, `Negate`, `Fit` for `schemata` | the operators; which mutants are equivalent or always true or false; `alel:ignore` | which to run |
 | `schemata` | one source file with many mutants built in, switched on by an env var (mutant schemata, ISSTA 1993), and the reach file it writes | `Embed`, `Runtime`, `WithGo121`, `EnvVar`, `ReachEnvVar`, `ParseReach(data) Reach`; `Reach.Reached(id)`, `Reach.Infected(id)` | the generated code, its runtime, and the file format; the one decoder of it | which mutants to embed, where to write the files |
 | `overlay` | a test binary built with some files replaced | `Build(ctx, dir, bin, work string, replace map[string][]byte) ([]byte, error)` | the overlay json, the temp files | which files, what is in them |
-| `schemabuild` | a test binary with mutants built in, whatever the compiler thinks of them | `Build(ctx, Input) (Result, error)`; `Result{Bin, Embedded []bool, Attempts int, Output []byte}` | the retry that drops mutants on the lines the compiler names; the cap of five tries; no binary when it cannot | which mutants to try, how many builds run at once (a `gate` passed in) |
+| `schemabuild` | a test binary with mutants built in, whatever the compiler thinks of them (a mutant is an id, file and line: it takes them from the caller's rows) | `Build(ctx, Input) (Result, error)`; `Result{Bin, Embedded []bool, Attempts int, Output []byte}` | the retry that drops mutants on the lines the compiler names; the cap of five tries; no binary when it cannot | which mutants to try; the `gate` is taken around the whole `Build`, as `mutate` wraps `overlay.Build` for a single mutant |
 | `killmatrix` | the kill matrix as data | `Matrix`, `Mutant`, `Test`, `Result`, `Status`, `Verdict`, `Ignored`; `Verdicts`, `Passed`, `PassedBy`; `Merge`; `String`; `Write`, `Read` | the table format, what a verdict is, how matrices add up (id offsets) | how a matrix is computed |
-| `verdictcache` | verdicts of a package kept between runs, and which of them still hold | `Open(dir) Store`; `Store.Plan(pkg, Snapshot, mutants) Plan`; `Store.Save(pkg, Snapshot, matrix)`; `Plan.Reused`, `Plan.Complete` | the file layout, the atomic write, the format version (it goes into the key), the reuse rules (exact hit; kills whose test did not change). A torn or foreign file is a miss and is removed | `Snapshot.Settings`: which of the run's settings change a verdict |
+| `verdictcache` | verdicts of a package kept between runs, and which of them still hold | `Open(dir) Store`; `Store.Plan(pkg, Snapshot, mutants) Plan`; `Store.Save(pkg, Plan, matrix)` (the plan carries the killers it reused, so a reused kill is saved with its killer and can be reused again); `Plan.Reused`, `Plan.Complete` | the file layout, the atomic write, the format version (it goes into the key), the reuse rules (exact hit; kills whose test did not change). A torn or foreign file is a miss and is removed | `Snapshot.Settings`: which of the run's settings change a verdict |
 | `baseline` | which tests of a binary are stable, how long they take, what they reach | `Measure(ctx, Input) (tests []killmatrix.Test, reach schemata.Reach, err error)`; `States(top, reports)` | flaky is some runs fail, failing is none pass; the median time; a binary that crashes before it reports is one failing test | how often to run, how many at once (a `gate`), where the reach file goes |
-| `kill` | which tests kill one mutant in one binary | `Tests(ctx, Input) (results []killmatrix.Result, pending Pending, err error)`; `Pending.Settle(ctx)` | batches of fast tests, fastest first, stop at first kill, confirm a kill, skip by reach and infection; a kill it could not tell from load stays in `Pending` until the run is quiet (the unexported status `recheck` stays inside) | when to settle, the timeout budget (`*Budget` passed in), how many processes at once (a `gate`) |
+| `kill` | which tests kill one mutant in one binary | `Tests(ctx, Input) (results []killmatrix.Result, pending Pending, err error)`; `Pending.Settle(ctx) error` | batches of fast tests, fastest first, stop at first kill, confirm a kill, skip by reach and infection; a kill it could not tell from load is marked with a status that only `kill` defines, until `Settle` rewrites it in place to killed or flaky once the run is quiet; the matrix never sees it. Until step 8, `mutate` has its own `recheck` constant of type `killmatrix.Status` | when to settle, the timeout budget (`*Budget` passed in), how many processes at once (a `gate`) |
 | `mutate` | the kill matrix of Go packages, by mutation testing | `Runner`, `Runner.Run`, `Candidate` | the pipeline of one package: choose, cache, build, baseline, pick, kill; the worker pools; the gate; `functions`, `picks`, the single-mutant build (`runMutant`, on `overlay`) | flags and files, in `cmd/alel` |
 
 `gate` is one role: `type gate func() (release func())`, declared at each
@@ -128,14 +129,16 @@ gotest   fingerprint   ndjson    arid   unused
   |          |       killmatrix   |         |    |
   |          |       /   |   \    |         |    |
   +-- overlay (gotest)           |          |    |
-  +-- schemabuild (overlay, schemata, mutant)     |
+  +-- schemabuild (overlay, schemata)             |
   +-- baseline (gotest, killmatrix, schemata)     |
   +-- kill (gotest, killmatrix, schemata)         |
   +-- verdictcache (killmatrix, gotest)           |
-            \___________ mutate ___________/ (also fingerprint, mutant)
+            \___________ mutate ___________/ (also fingerprint, mutant,
+                                               gotest, overlay)
                            |
         cmd/alel   cmd/killmatrix   cmd/faults (mutant, schemata too)
-        cmd/simulate, cmd/bench  ->  killmatrix (+ adequacy, ndjson)
+        cmd/simulate -> killmatrix, mutant (operators)
+        cmd/bench    -> killmatrix, adequacy, ndjson
 ```
 
 - `killmatrix` imports only `ndjson`. It does not import `mutant`:
@@ -161,7 +164,7 @@ touch `internal/mutant` come late: the PR for `likely-equivalent-hints`
 | # | Branch | Moves | About |
 | --- | --- | --- | --- |
 | 1 | `refactor/killmatrix-data` | `killmatrix` data stops using `mutant`: `Operator` is a `string`, no private `m` (a map by id in the `Runner`), own `String` line. `Matrix.Merge` and `dedupeIgnored` from `Run`'s loop. `cmd/alel`, `cmd/simulate` convert operators | 200 lines changed |
-| 2 | `refactor/mutate` | `Runner`, `Candidate` and all that serves it go to `internal/mutate`; data and its tests stay (`Matrix.String` test, `passed_test`, `tables_test`). `testdata` goes with the runner's tests; `cmd/alel` tests that name it change. `cmd/*` imports change. `bench.yml` paths | 1150 lines moved |
+| 2 | `refactor/mutate` | `Runner`, `Candidate` and all that serves it go to `internal/mutate`; data and its tests stay (`Matrix.String` test, `tables_test`, the `Passed` half of `passed_test`; its cache half goes with `cache.go`). `testdata` goes with the runner's tests; `cmd/alel` tests that name it change. `cmd/*` imports change. `bench.yml` paths | 1150 lines moved |
 | 3 | `refactor/verdictcache` | `cache.go`, `cachedResult`, `buildCacheEntry`, the reuse rules of `runPackage` to `internal/verdictcache`; the format version moves into the key | 250 lines |
 | 4 | `refactor/schemata` | `embed.go` to `internal/schemata`; `mutant` exports what it needs; `ParseReach` replaces the four decoders; `cmd/faults` changes | 950 lines moved |
 | 5 | `refactor/baseline` | `baseline`, `states` to `internal/baseline`; `states_test.go` splits (`TestStates` goes, `TestTopFailed` waits for step 8) | 100 lines |
@@ -210,8 +213,10 @@ these when `ci` passes and only those two fail.
 `origin/main` before step 1:
 
 ```sh
+export XDG_CACHE_HOME=$SCRATCH/cache   # alel keeps its cache in os.UserCacheDir
 go build -o $SCRATCH/alel.before ./cmd/alel
-cd internal/killmatrix/testdata   # without flaky, stall, load: unstable by design
+cp -r internal/killmatrix/testdata $SCRATCH/testdata   # a fixed copy: step 2 moves the original
+cd $SCRATCH/testdata   # without flaky, stall, load: unstable by design
 for d in batch discount label loop sideeffect; do
   (cd $d && $SCRATCH/alel.before -json -no-cache ./...     > $SCRATCH/before-$d.ndjson
         $SCRATCH/alel.before -json -no-cache -all ./...    > $SCRATCH/before-$d-all.ndjson)
@@ -235,13 +240,14 @@ Both are empty. Also:
 - Every test name in `go test -json ./...` before is still there after,
   by name and a new package path (new tests add names).
 - `cmd/killmatrix -j 1` on the same dirs writes the same three tables as
-  before, field for field except `build_ms` and `ms`. Steps 1 and 2 run
+  before, field for field except `build_ms`, `baseline_ms` and `ms`. Steps 1 and 2 run
   this; the rest only if they touch `Matrix` or ids.
-- Cache (steps 1, 2 and 3): run twice without `-no-cache` on one cache
-  dir; the second run's `-json` equals the first's, and it builds
-  nothing (`-v` shows no builds).
-- `alel -explain`, `-github` and `-v` on one testdata dir: same output
-  (steps 1 and 2, which touch `Matrix` and the report).
+- Cache (steps 1, 2 and 3): run twice without `-no-cache` with a fresh
+  `XDG_CACHE_HOME`; the second run's `-json` equals the first's, and it
+  builds nothing (`-v` shows no builds).
+- `alel -explain FILE:LINE`, `-github` and `-v` on one testdata package:
+  same output, minus the elapsed time on the last line of `-v` (steps 1
+  and 2, which touch `Matrix` and the report).
 
 A step whose diff is not empty is wrong, or shows a flaky verdict. Run it
 twice before blaming the step.

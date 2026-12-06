@@ -20,9 +20,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
-	"regexp"
 	"slices"
-	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -34,6 +32,7 @@ import (
 	"github.com/ibrhmkoz/alel/internal/killmatrix"
 	"github.com/ibrhmkoz/alel/internal/mutant"
 	"github.com/ibrhmkoz/alel/internal/overlay"
+	"github.com/ibrhmkoz/alel/internal/schemabuild"
 	"github.com/ibrhmkoz/alel/internal/schemata"
 	"github.com/ibrhmkoz/alel/internal/verdictcache"
 	"github.com/ibrhmkoz/alel/pkg/fingerprint"
@@ -604,82 +603,47 @@ func (r Runner) recheck(ctx context.Context, dir, bin string, tests []killmatrix
 }
 
 // buildSchema builds pkg's test binary with every mutant it can embed and
-// marks those mutants Schema. A compile error drops the mutants on the
-// lines it names and the build is tried again; when that stops helping,
-// it returns "" and every mutant builds on its own.
+// marks those mutants Schema. When the build cannot be made to work, it
+// returns "" and every mutant builds on its own.
 func (r Runner) buildSchema(ctx context.Context, pkg *packages.Package, dir, tmp string, sources []source, mutants []killmatrix.Mutant, skip []bool) (string, error) {
-	work := filepath.Join(tmp, strings.ReplaceAll(pkg.PkgPath, "/", "_")+".schema")
-	// Embed's helpers are generic; a file older than Go 1.18 cannot call them.
-	old := pkg.Module == nil || pkg.Module.GoVersion == "" || version.Compare("go"+pkg.Module.GoVersion, "go1.21") < 0
-	dropped := map[int]bool{}
+	in := schemabuild.Input{
+		Fset:    pkg.Fset,
+		Info:    pkg.TypesInfo,
+		Package: pkg.Name,
+		Dir:     dir,
+		Work:    filepath.Join(tmp, strings.ReplaceAll(pkg.PkgPath, "/", "_")+".schema"),
+		// Embed's helpers are generic; a file older than Go 1.18 cannot call them.
+		// An empty version compares as below any other.
+		OldGo: pkg.Module == nil || version.Compare("go"+pkg.Module.GoVersion, "go1.21") < 0, //alel:ignore != is the same in effect: the shim on a newer module changes nothing
+		Build: r.build,
+	}
+	for _, s := range sources {
+		in.Files = append(in.Files, schemabuild.File{Name: s.name, Src: s.src, AST: s.file, Find: s.find})
+	}
+	for k, mu := range mutants {
+		in.Mutants = append(in.Mutants, schemabuild.Mutant{ID: mu.ID, File: mu.File, Line: mu.Line, Skip: skip[k]})
+	}
 	start := time.Now()
-	for attempt := 1; ; attempt++ {
-		replace := map[string][]byte{}
-		for _, s := range sources {
-			ids := make([]int, len(s.find))
-			for j, k := range s.find {
-				if k >= 0 && !dropped[k] && !skip[k] {
-					ids[j] = mutants[k].ID
-				}
-			}
-			out, in := schemata.Embed(pkg.Fset, s.file, s.src, pkg.TypesInfo, ids)
-			changed := false
-			for j, k := range s.find {
-				if k >= 0 {
-					mutants[k].Schema = in[j]
-					changed = changed || in[j]
-				}
-			}
-			if !changed {
-				continue
-			}
-			if old {
-				out = schemata.WithGo121(out, s.name)
-			}
-			replace[s.name] = out
-		}
-		replace[filepath.Join(dir, "zz_mutant_runtime.go")] = schemata.Runtime(pkg.Name)
-		overlayFile, err := overlay.Write(work, replace)
-		if err != nil {
-			return "", err
-		}
-		bin := filepath.Join(work, "schema.test")
-		out, err := r.build(ctx, dir, bin, overlayFile)
-		if ctx.Err() != nil {
-			return "", ctx.Err()
-		}
-		if err == nil {
-			n := 0
-			for _, mu := range mutants {
-				if mu.Schema {
-					n++
-				}
-			}
-			share := ms(time.Since(start)) / float64(max(n, 1))
-			for i := range mutants {
-				if mutants[i].Schema {
-					mutants[i].Compiled, mutants[i].BuildMS = true, share
-				}
-			}
-			r.logf("%s: schema of %d mutants built in %d attempt(s)\n", pkg.PkgPath, n, attempt)
-			return bin, nil
-		}
-		more := false
-		for _, at := range compileErrors(out) {
-			for k, mu := range mutants {
-				if mu.Schema && mu.File == at.file && mu.Line == at.line && !dropped[k] {
-					dropped[k], more = true, true
-				}
-			}
-		}
-		if !more || attempt == 5 {
-			r.logf("%s: schema build failed, building each mutant on its own:\n%s\n", pkg.PkgPath, out)
-			for i := range mutants {
-				mutants[i].Schema = false
-			}
-			return "", nil
+	result, err := schemabuild.Build(ctx, in)
+	if err != nil {
+		return "", err
+	}
+	for k := range mutants {
+		mutants[k].Schema = result.Embedded[k]
+	}
+	if result.Bin == "" {
+		r.logf("%s: schema build failed, building each mutant on its own:\n%s\n", pkg.PkgPath, result.Output)
+		return "", nil
+	}
+	n := result.Count()
+	share := ms(time.Since(start)) / float64(max(n, 1))
+	for i := range mutants {
+		if mutants[i].Schema {
+			mutants[i].Compiled, mutants[i].BuildMS = true, share
 		}
 	}
+	r.logf("%s: schema of %d mutants built in %d attempt(s)\n", pkg.PkgPath, n, result.Attempts)
+	return result.Bin, nil
 }
 
 // functions maps each mutant's id to the function declaration it lies in,
@@ -708,22 +672,6 @@ func functions(fset *token.FileSet, sources []source, mutants []killmatrix.Mutan
 		}
 	}
 	return fn
-}
-
-type position struct {
-	file string
-	line int
-}
-
-var compileError = regexp.MustCompile(`(?m)^(?:.*/)?([^/:\s]+\.go):(\d+):\d+: `)
-
-func compileErrors(out []byte) []position {
-	var at []position
-	for _, m := range compileError.FindAllSubmatch(out, -1) {
-		line, _ := strconv.Atoi(string(m[2]))
-		at = append(at, position{string(m[1]), line})
-	}
-	return at
 }
 
 // runTests runs every test against mu in bin: a build of mu alone, or a

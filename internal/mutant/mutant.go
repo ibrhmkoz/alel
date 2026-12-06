@@ -52,10 +52,12 @@ type Mutant struct {
 	// unsigned x. Such a mutant tells only whether a test runs the branch
 	// both ways.
 	Always string
-	// ErrorPath is set when the mutant sits in the condition or the body
-	// of `if err != nil { ...; return }`. Only a test that makes the
-	// call fail can kill it. It is not a sign of equivalence: on the
-	// labeled survivors about half of these were a missing test.
+	// ErrorPath is set when the mutant sits in the body of
+	// `if err != nil { ...; return }`, or turns its condition to false.
+	// Only a test that makes the call fail can kill it. The other
+	// changes to the condition, true and err == nil, any test that
+	// passes the check kills. It is not a sign of equivalence: on the
+	// labeled survivors most of these were a missing test.
 	ErrorPath bool
 	// Arid names why a mutant is in code no one writes a test for, if it
 	// is: logging, metrics, tracing, a capacity hint, a alel:ignore comment
@@ -145,8 +147,9 @@ func Find(fset *token.FileSet, file *ast.File, src []byte, info *types.Info) []M
 	return f.found
 }
 
-// markErrorPaths sets ErrorPath on each mutant inside an error path. An
-// if with an else is not one: both branches are normal flow there.
+// markErrorPaths sets ErrorPath on each mutant inside the body of an error
+// path, and on the one that turns its condition to false. An if with an
+// else is not an error path: both branches are normal flow there.
 func (f *finder) markErrorPaths(file *ast.File) {
 	ast.Inspect(file, func(n ast.Node) bool {
 		stmt, ok := n.(*ast.IfStmt)
@@ -154,7 +157,11 @@ func (f *finder) markErrorPaths(file *ast.File) {
 			return true
 		}
 		cond, ok := stmt.Cond.(*ast.BinaryExpr)
-		if !ok || cond.Op == token.EQL || !f.isErr(cond.X) || !f.isNil(cond.Y) { //alel:ignore no other operator compares an error with nil
+		if !ok || cond.Op == token.EQL { //alel:ignore no other operator compares an error with nil
+			return true
+		}
+		checksErr := f.isErr(cond.X) && f.isNil(cond.Y) || f.isNil(cond.X) && f.isErr(cond.Y)
+		if !checksErr {
 			return true
 		}
 		returns := false
@@ -164,9 +171,11 @@ func (f *finder) markErrorPaths(file *ast.File) {
 		if !returns {
 			return true
 		}
-		from, to := f.offset(stmt.Cond.Pos()), f.offset(stmt.Body.End())
+		from, to := f.offset(stmt.Body.Pos()), f.offset(stmt.Body.End())
 		for i := range f.found {
-			if m := &f.found[i]; from <= m.start && m.end <= to { //alel:ignore no mutant starts at the end of an if body
+			m := &f.found[i]
+			inBody := from <= m.start && m.end <= to                    //alel:ignore no mutant ends at the closing brace of an if body
+			if inBody || m.node == ast.Node(stmt) && m.alt == "false" { //alel:ignore alt is true or false here, so <= is ==
 				m.ErrorPath = true
 			}
 		}

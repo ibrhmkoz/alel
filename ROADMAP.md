@@ -257,27 +257,29 @@ selection, `-j 1` and extreme runs), verdicts of three services
 ### Hint on survivors in an error path
 
 `alel` prints `(error path: needs a test where the call fails)` on a
-survivor in the condition or body of `if err != nil { ...; return }`
-(`mutant.Mutant.ErrorPath`). It says what test is missing. It does not
-say the mutant is equivalent.
+survivor in the body of `if err != nil { ...; return }`, or one that
+turns its condition to false (`mutant.Mutant.ErrorPath`). It says what
+test is missing. It does not say the mutant is equivalent. The other
+changes to the condition (`true`, `err == nil`) get no note: a test that
+passes the check kills them.
 
 The 124 `//alel:ignore` lines outside tests, by shape
 (`docs/ignore_shapes.py`):
 
 | shape | lines | decision |
 |---|---|---|
-| error path (OS call fails, file just read) | 55 | hint; no skip |
-| other (no common shape) | 33 | none |
+| error path (OS call fails, file just read) | 47 | hint; no skip |
+| other (no common shape) | 35 | none |
 | "changes cost, not verdicts" (caching, batching) | 22 | drop: only a reader knows |
-| driver wiring | 9 | drop: `func main` is arid already |
+| driver wiring | 15 | drop: `func main` is arid already |
 | invariant bound (`id > 0`, `r <= 0`, sort order) | 5 | drop: needs data flow |
 
-On the 50 adjudicated labels, 6 survivors sit in an error path: 4 useful
-(a missing test), 2 unproductive, 0 equivalent. So a skip would hide 4
-real gaps in 6, and "likely equivalent" would be wrong 4 times in 6. The
-hint stays neutral for that reason. Sorted neighbors (inbox
-`sorted-neighbor-equivalent`): 1 ignore, 0 labels. Not worth a rule
-without a corpus count; dropped until one shows up twice.
+On the 50 adjudicated labels, 4 survivors sit in an error path: 3 useful
+(a missing test), 1 unproductive, 0 equivalent. So a skip would hide 3
+real gaps in 4, and "likely equivalent" would be wrong 3 times in 4. The
+hint stays neutral for that reason. Four is a small sample. Sorted
+neighbors (inbox `sorted-neighbor-equivalent`): 0 ignores, 1 inbox note,
+0 labels. Dropped until a corpus count shows it twice.
 
 ### Timeout budget (`-timeout-budget`)
 

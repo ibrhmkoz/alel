@@ -175,9 +175,9 @@ func report(m *killmatrix.Matrix, root string, read func(path string) ([]byte, e
 }
 
 // survivorNote joins the notes a survivor gets, each in before and after.
-func survivorNote(mu killmatrix.Mutant, before, after string) string {
-	note := alwaysNote(mu.Always, before, after)
-	if mu.ErrorPath {
+func survivorNote(survivor killmatrix.Mutant, before, after string) string {
+	note := alwaysNote(survivor.Always, before, after)
+	if survivor.ErrorPath {
 		note += before + "error path: needs a test where the call fails" + after
 	}
 	return note

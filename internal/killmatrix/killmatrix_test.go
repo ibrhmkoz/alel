@@ -630,15 +630,13 @@ func TestRunKeepsErrorPath(t *testing.T) {
 		t.Fatal(err)
 	}
 	var paths []string
-	for _, mu := range m.Mutants {
-		if mu.ErrorPath {
-			paths = append(paths, fmt.Sprintf("%s → %s", mu.Original, mu.Mutated))
+	for _, found := range m.Mutants {
+		if found.ErrorPath {
+			paths = append(paths, fmt.Sprintf("%s → %s", found.Original, found.Mutated))
 		}
 	}
 	assert.EqualText(t, strings.Join(paths, "\n"), `
-		err != nil → true
 		err != nil → false
-		err != nil → err == nil
 		return nil, err → return nil, nil
 	`)
 }

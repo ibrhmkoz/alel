@@ -421,7 +421,8 @@ func f(s string, n uint, k int, xs []int) {
 	`)
 }
 
-// A mutant in `if err != nil { ...; return }` changes how the code fails.
+// A mutant in the body of `if err != nil { ...; return }` changes how the
+// code fails. So does the condition turned to false.
 // A test must make the call fail to see it. The mutant is marked so the
 // report can say so. A mutant elsewhere is not marked. Nor is one in an if
 // with an else, in an if that does not end in return, or in a check
@@ -431,7 +432,7 @@ func TestMutantsOfAnErrorPathAreMarked(t *testing.T) {
 
 import "os"
 
-func f(name string, n int) error {
+func f(name string, n int, p *int) error {
 	file, err := os.Open(name)
 	if err != nil {
 		return err
@@ -455,6 +456,12 @@ func f(name string, n int) error {
 		n++
 		return err
 	}
+	if nil != err {
+		return err
+	}
+	if nil != p {
+		return nil
+	}
 	return file.Close()
 }
 `
@@ -465,14 +472,12 @@ func f(name string, n int) error {
 		}
 	}
 	assert.EqualText(t, strings.Join(got, "\n"), `
-		e.go:7:5 COR err != nil → true [error path]
 		e.go:7:5 COR err != nil → false [error path]
-		e.go:7:9 ERR err != nil → err == nil [error path]
 		e.go:8:10 ERR return err → return nil [error path]
-		e.go:25:5 COR err != nil → true [error path]
 		e.go:25:5 COR err != nil → false [error path]
-		e.go:25:9 ERR err != nil → err == nil [error path]
 		e.go:26:3 SDL n++ → (deleted) [error path]
 		e.go:27:10 ERR return err → return nil [error path]
+		e.go:29:5 COR nil != err → false [error path]
+		e.go:30:10 ERR return err → return nil [error path]
 	`)
 }

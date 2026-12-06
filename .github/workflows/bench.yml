@@ -3,8 +3,9 @@
 # that scores them. The mutant paths are the repo packages that
 # internal/mutant, pkg/gotest and cmd/alel import (go list -deps);
 # cmd/bench's workflow_test.go keeps them in step. The judge (cmd/bench,
-# docs/data*, docs/labels, docs/corpus.sh, scripts/bench, this file, the
-# toolchain action, go.mod, go.sum and the packages bench imports) is
+# docs/data*, docs/labels, docs/corpus.sh, scripts/bench, .github, Makefile,
+# .golangci.yml, mise.toml, mise.lock, go.mod, go.sum and the packages bench
+# imports) is
 # read from the base commit, and a change to it fails the gate: a human
 # must merge it (cmd/bench/guard.go).
 name: bench
@@ -43,10 +44,9 @@ jobs:
         env:
           BASE_REF: ${{ github.base_ref }}
           BENCH_PATHS: |
-            .github/actions/toolchain/**
-            .github/workflows/bench.yml
-            .github/workflows/ci.yml
-            .github/workflows/judge-guard.yml
+            .github/**
+            .golangci.yml
+            Makefile
             cmd/alel/**
             cmd/bench/**
             docs/corpus.sh
@@ -54,6 +54,8 @@ jobs:
             docs/labels/**
             go.mod
             go.sum
+            mise.lock
+            mise.toml
             internal/killmatrix/**
             internal/mutant/**
             pkg/adequacy/**
@@ -100,6 +102,9 @@ jobs:
           # The script comes from the base commit, never from the branch, and
           # runs directly: make would turn exit codes 3 and 4 into 2.
           status=0
+          # mise-action exports the branch's mise.toml [env]; the script
+          # reads these, and bash reads BASH_ENV.
+          unset JUDGE NOISE BENCH_FLAGS BASH_ENV
           base="$(git merge-base HEAD "origin/$BASE_REF")"
           if git show "$base:scripts/bench" > "$RUNNER_TEMP/bench.sh" 2> bench.err; then
             BASE="$base" sh "$RUNNER_TEMP/bench.sh" > bench.out 2> >(tee -a bench.err >&2) || status=$?

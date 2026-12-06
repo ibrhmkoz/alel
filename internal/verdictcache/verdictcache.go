@@ -61,7 +61,7 @@ func loadCache(cacheDir, pkgPath string) (cacheEntry, bool) {
 		return cacheEntry{}, false
 	}
 	var e cacheEntry
-	if err := json.Unmarshal(data, &e); err != nil {
+	if err := json.Unmarshal(data, &e); err != nil { //alel:ignore Unmarshal leaves e empty on error, and an empty entry misses the same as no entry
 		return cacheEntry{}, false
 	}
 	return e, true
@@ -155,7 +155,7 @@ func (s Store) Plan(pkg string, snap Snapshot) *Plan {
 func (p *Plan) Exact() bool { return p.exact }
 
 // Holds reports whether the entry has a verdict for mu. With Pick, the
-// entry holds only the mutants it kept.
+// entry holds only the mutants it kept, so a candidate may be missing.
 func (p *Plan) Holds(mu killmatrix.Mutant) bool {
 	_, ok := p.byKey[mutantKey(mu)]
 	return ok
@@ -219,7 +219,7 @@ func buildCacheEntry(snap Snapshot, m *killmatrix.Matrix, reusedKillers map[int]
 	killerOf := map[int]string{}
 	maps.Copy(killerOf, reusedKillers)
 	for _, res := range m.Results {
-		if res.Status == killmatrix.Killed && res.TestID > 0 { //alel:ignore != 0 is the same: test ids are never negative
+		if res.Status == killmatrix.Killed && res.TestID != 0 {
 			killerOf[res.MutantID] = byTestID[res.TestID]
 		}
 	}

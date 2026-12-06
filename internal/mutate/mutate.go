@@ -130,7 +130,7 @@ func (r Runner) release() { <-r.sem } //alel:ignore
 
 func (r Runner) Run(ctx context.Context, dir string, patterns ...string) (*killmatrix.Matrix, error) {
 	r = r.withDefaults()
-	// Cost-only skip when CacheDir is empty (loadCache/saveCache no-op on "").
+	// Cost-only skip when CacheDir is empty (an empty Store misses and saves nothing).
 	useCache := r.CacheDir != "" && r.FailFast //alel:ignore
 	cfg := &packages.Config{
 		Context: ctx,
@@ -337,7 +337,7 @@ func (r Runner) runPackage(ctx context.Context, m *killmatrix.Matrix, pkg *packa
 	if useCache { //alel:ignore
 		store = verdictcache.Store{Dir: r.CacheDir}
 		plan = store.Plan(pkg.PkgPath, verdictcache.NewSnapshot(r.cacheSettings(), fp, mutants))
-		if plan.Exact() { //alel:ignore
+		if plan.Exact() {
 			m.Candidates += len(mutants)
 			// With Pick the cache holds only the mutants it kept; the
 			// other candidates never ran.

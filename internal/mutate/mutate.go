@@ -23,12 +23,12 @@ import (
 	"slices"
 	"strings"
 	"sync"
-	"sync/atomic"
 	"time"
 
 	"golang.org/x/tools/go/packages"
 
 	"github.com/ibrhmkoz/alel/internal/baseline"
+	"github.com/ibrhmkoz/alel/internal/kill"
 	"github.com/ibrhmkoz/alel/internal/killmatrix"
 	"github.com/ibrhmkoz/alel/internal/mutant"
 	"github.com/ibrhmkoz/alel/internal/overlay"
@@ -38,10 +38,6 @@ import (
 	"github.com/ibrhmkoz/alel/pkg/fingerprint"
 	"github.com/ibrhmkoz/alel/pkg/gotest"
 )
-
-// recheck marks a kill that Confirm could not tell from load, until the
-// runner checks it alone. It never reaches a matrix.
-const recheck killmatrix.Status = "recheck"
 
 // Candidate is a mutant on offer to Runner.Pick with what the baseline
 // saw of it: how many top-level tests reached its site and how many
@@ -122,7 +118,7 @@ type Runner struct {
 	// sem, when set, caps total concurrent build/test subprocesses across
 	// packages to Workers.
 	sem    chan struct{}
-	budget *timeoutBudget
+	budget *kill.Budget
 }
 
 func (r Runner) acquire() { r.sem <- struct{}{} } //alel:ignore
@@ -166,7 +162,7 @@ func (r Runner) Run(ctx context.Context, dir string, patterns ...string) (*killm
 
 	// Throttle total concurrent build/test subprocesses across packages.
 	r.sem = make(chan struct{}, r.Workers) //alel:ignore
-	r.budget = &timeoutBudget{limit: r.TimeoutBudget}
+	r.budget = kill.NewBudget(r.TimeoutBudget)
 	pkgWorkers := min(len(pkgs), r.Workers) //alel:ignore
 	subs := make([]*killmatrix.Matrix, len(pkgs))
 	rechecks := make([]func() error, len(pkgs))
@@ -199,7 +195,7 @@ func (r Runner) Run(ctx context.Context, dir string, patterns ...string) (*killm
 	if err := errors.Join(errs...); err != nil {
 		return nil, err
 	}
-	m := &killmatrix.Matrix{TimeoutBudget: r.TimeoutBudget, Unrechecked: int(r.budget.unrechecked.Load())}
+	m := &killmatrix.Matrix{TimeoutBudget: r.TimeoutBudget, Unrechecked: r.budget.Unrechecked()}
 	for _, sub := range subs {
 		m.Append(sub)
 	}
@@ -487,7 +483,7 @@ func (r Runner) runPackage(ctx context.Context, m *killmatrix.Matrix, pkg *packa
 		wg.Go(func() {
 			for i := range jobs {
 				if mutants[i].Schema {
-					results[i], errs[i] = r.runTests(ctx, dir, schema, &mutants[i], tests, reached, reachedSite, fn)
+					results[i], errs[i] = r.killer(dir, schema).Tests(ctx, mutants[i], tests, reached, reachedSite, fn)
 					continue
 				}
 				results[i], errs[i] = r.runMutant(ctx, dir, tmp, &mutants[i], found[mutants[i].ID], tests)
@@ -515,8 +511,12 @@ func (r Runner) runPackage(ctx context.Context, m *killmatrix.Matrix, pkg *packa
 	if err := errors.Join(errs...); err != nil {
 		return err
 	}
+	ids := make([]int, len(mutants))
+	for i, mu := range mutants {
+		ids[i] = mu.ID
+	}
 	*deferRecheck = func() error {
-		err := r.recheck(ctx, dir, schema, tests, results, mutants)
+		err := r.killer(dir, schema).Settle(ctx, tests, results, ids)
 		for _, rs := range results {
 			m.Results = append(m.Results, rs...)
 		}
@@ -563,43 +563,6 @@ func keep(m *killmatrix.Matrix, firstMutant int, ok func(killmatrix.Mutant) bool
 	left := slices.DeleteFunc(m.Mutants[firstMutant:], func(mu killmatrix.Mutant) bool { return !ok(mu) })
 	m.Mutants = m.Mutants[:firstMutant+len(left)]
 	return left
-}
-
-// recheck settles, one at a time with nothing else running, the kills
-// Confirm left open: the original runs first and must pass, then the
-// mutant must fail. Both run once per top-level test.
-func (r Runner) recheck(ctx context.Context, dir, bin string, tests []killmatrix.Test, results [][]killmatrix.Result, mutants []killmatrix.Mutant) error {
-	byID := map[int]killmatrix.Test{}
-	for _, t := range tests {
-		byID[t.ID] = t
-	}
-	for i := range results {
-		type pair struct{ original, mutant gotest.Report }
-		ran := map[string]pair{}
-		for j := range results[i] {
-			res := &results[i][j]
-			if res.Status != recheck {
-				continue
-			}
-			t := byID[res.TestID]
-			top := gotest.Top(t.Name)
-			p, ok := ran[top]
-			if !ok {
-				limit := r.limit(t.BaselineMS)
-				p.original = run(ctx, dir, bin, top, limit, 0, "")
-				p.mutant = run(ctx, dir, bin, top, limit, mutants[i].ID, "")
-				if ctx.Err() != nil {
-					return ctx.Err()
-				}
-				ran[top] = p //alel:ignore caching recheck per top-level test changes cost, not verdicts
-			}
-			res.Status = killmatrix.FlakyKill
-			if statusOf(p.original, t.Name) == killmatrix.Survived && statusOf(p.mutant, t.Name) == killmatrix.Killed { //alel:ignore <= is the same: statusOf gives killed, survived or timeout, and "killed" sorts first
-				res.Status = killmatrix.Killed
-			}
-		}
-	}
-	return nil
 }
 
 // buildSchema builds pkg's test binary with every mutant it can embed and
@@ -674,350 +637,6 @@ func functions(fset *token.FileSet, sources []source, mutants []killmatrix.Mutan
 	return fn
 }
 
-// runTests runs every test against mu in bin: a build of mu alone, or a
-// schema binary that switches mu on by its id.
-//
-// With reached, a top-level test that never reached mu's function in the
-// baseline does not run; its leaves survive, since code that never runs
-// cannot fail them.
-func (r Runner) runTests(ctx context.Context, dir, bin string, mu *killmatrix.Mutant, tests []killmatrix.Test, reached map[string]map[int]bool, reachedSite map[string]schemata.Reach, fn map[int]int) ([]killmatrix.Result, error) {
-	if r.FailFast {
-		return r.runTestsFailFast(ctx, dir, bin, mu, tests, reached, reachedSite, fn)
-	}
-	var results []killmatrix.Result
-	var rep, again, original gotest.Report
-	ran, ranAgain := "", "" // the top-level tests rep, and again and original, are from
-	for _, t := range tests {
-		if t.State != killmatrix.OK { //alel:ignore < is the same: no other state sorts at or after "ok"
-			continue
-		}
-		if reached != nil && fn[mu.ID] >= 0 && !reached[gotest.Top(t.Name)][fn[mu.ID]] {
-			results = append(results, killmatrix.Result{MutantID: mu.ID, TestID: t.ID, Status: killmatrix.Survived, Skipped: true})
-			continue
-		}
-		if top := gotest.Top(t.Name); top != ran { //alel:ignore caching top-level runs across subtests changes cost, not verdicts
-			limit := r.limit(t.BaselineMS)
-			rep, ran = r.run(ctx, dir, bin, top, limit, mu.ID, ""), top
-			if ctx.Err() != nil {
-				return nil, ctx.Err()
-			}
-		}
-		status := statusOf(rep, t.Name)
-		if status == killmatrix.Killed && r.Confirm { //alel:ignore <= is the same: statusOf gives killed, survived or timeout, and "killed" sorts first
-			if ranAgain != ran { //alel:ignore caching confirm runs across subtests changes cost, not verdicts
-				limit := r.limit(t.BaselineMS)
-				again, ranAgain = r.run(ctx, dir, bin, ran, limit, mu.ID, ""), ran
-				original = gotest.Report{OK: true}
-				// Cost-only skip: when again passed, every leaf becomes FlakyKill
-				// and original is never read, so mutating this guard cannot change verdicts.
-				if mu.Schema && !again.OK { //alel:ignore
-					original = r.run(ctx, dir, bin, ran, limit, 0, "")
-				}
-				if ctx.Err() != nil {
-					return nil, ctx.Err()
-				}
-			}
-			switch {
-			case statusOf(again, t.Name) != killmatrix.Killed: //alel:ignore > is the same: statusOf gives killed, survived or timeout, and "killed" sorts first
-				status = killmatrix.FlakyKill
-			case statusOf(original, t.Name) != killmatrix.Survived: //alel:ignore not checked before the move either: no test has the original time out in a recheck
-				// The original fails too: the machine may be too loaded
-				// to tell. Decided after every mutant has run, alone.
-				status = recheck
-			}
-		}
-		results = append(results, killmatrix.Result{MutantID: mu.ID, TestID: t.ID, Status: status, MS: ms(rep.Elapsed)})
-	}
-	r.logf("M%d done\n", mu.ID)
-	return results, nil
-}
-
-// Fast-test batching bounds: tests below fastTestMS are grouped into one
-// process invocation (up to maxBatchLen tests) to amortize process startup.
-const (
-	fastTestMS  = 50.0
-	maxBatchLen = 32
-)
-
-type topGroup struct {
-	name   string
-	baseMS float64
-	leaves []killmatrix.Test
-}
-
-func (r Runner) runTestsFailFast(ctx context.Context, dir, bin string, mu *killmatrix.Mutant, tests []killmatrix.Test, reached map[string]map[int]bool, reachedSite map[string]schemata.Reach, fn map[int]int) ([]killmatrix.Result, error) {
-	fnID := -1
-	if fn != nil {
-		if id, ok := fn[mu.ID]; ok {
-			fnID = id
-		}
-	}
-	byTop := map[string]int{}
-	var groups []topGroup
-	var uninfected []killmatrix.Result
-	for _, t := range tests {
-		if t.State != killmatrix.OK { //alel:ignore < is the same: no other state sorts at or after "ok"
-			continue
-		}
-		top := gotest.Top(t.Name)
-		if reached != nil && fnID >= 0 && !reached[top][fnID] {
-			continue
-		}
-		// A test that ran the mutant's site and never saw its value differ
-		// cannot kill it: it survives without running.
-		if r.Infect && reachedSite != nil && reachedSite[top].Reached(mu.ID) && !reachedSite[top].Infected(mu.ID) {
-			uninfected = append(uninfected, killmatrix.Result{MutantID: mu.ID, TestID: t.ID, Status: killmatrix.Survived})
-			continue
-		}
-		idx, ok := byTop[top]
-		if !ok {
-			idx = len(groups)
-			byTop[top] = idx
-			groups = append(groups, topGroup{name: top, baseMS: t.BaselineMS})
-		}
-		groups[idx].leaves = append(groups[idx].leaves, t)
-	}
-	// Fastest first: the order changes how many tests run, not verdicts.
-	slices.SortStableFunc(groups, func(a, b topGroup) int { //alel:ignore
-		return cmp.Or(cmp.Compare(a.baseMS, b.baseMS), cmp.Compare(a.name, b.name))
-	})
-
-	queue := makeBatches(groups)
-	results := uninfected
-	for len(queue) > 0 {
-		batch := queue[0]
-		queue = queue[1:]
-
-		var sumMS float64
-		names := make([]string, len(batch))
-		for i, g := range batch {
-			sumMS += g.baseMS
-			names[i] = g.name
-		}
-		// The tests of a batch run one after another; each baseline also
-		// counts a process start the batch pays once, which only loosens it.
-		limit := r.limit(sumMS)
-		rep := r.runBatch(ctx, dir, bin, names, limit, mu.ID)
-		if ctx.Err() != nil {
-			return nil, ctx.Err()
-		}
-
-		if len(batch) == 1 {
-			stop, err := r.recordSingle(ctx, dir, bin, mu, batch[0], rep, &results)
-			if err != nil {
-				return nil, err
-			}
-			if stop {
-				break
-			}
-			continue
-		}
-
-		if rep.OK { //alel:ignore the failed-batch path below records the same survivors, test by test
-			for _, g := range batch {
-				for _, t := range g.leaves {
-					results = append(results, killmatrix.Result{MutantID: mu.ID, TestID: t.ID, Status: killmatrix.Survived, MS: ms(rep.Elapsed)})
-				}
-			}
-			continue
-		}
-
-		// Multi-test batch failed or timed out: separate finished tests from
-		// unfinished ones so unrun tests are never misattributed.
-		var failedIdx = -1
-		var unfinished []topGroup
-		for i, g := range batch {
-			if topFailed(g, rep) {
-				if failedIdx < 0 {
-					failedIdx = i
-				}
-				continue
-			}
-			if passed, done := rep.Passed(g.name); done && passed {
-				for _, t := range g.leaves {
-					results = append(results, killmatrix.Result{MutantID: mu.ID, TestID: t.ID, Status: killmatrix.Survived, MS: ms(rep.Elapsed)})
-				}
-				continue
-			}
-			unfinished = append(unfinished, g)
-		}
-
-		if failedIdx >= 0 {
-			killed, err := r.recordSingle(ctx, dir, bin, mu, batch[failedIdx], rep, &results)
-			if err != nil {
-				return nil, err
-			}
-			if killed {
-				break
-			}
-			if len(unfinished) > 0 {
-				queue = append([][]topGroup{unfinished}, queue...)
-			}
-			continue
-		}
-
-		var startedUnfinished []topGroup
-		var rest []topGroup
-		for _, g := range unfinished {
-			if rep.Started(g.name) { //alel:ignore falling back to single runs changes cost, not verdicts
-				startedUnfinished = append(startedUnfinished, g)
-			} else {
-				rest = append(rest, g)
-			}
-		}
-
-		if len(startedUnfinished) == 1 { //alel:ignore falling back to single runs changes cost, not verdicts
-			g := startedUnfinished[0]
-			if rep.TimedOut { //alel:ignore recordSingle reads the same timeout from rep; this path only confirms it first
-				if r.Confirm && r.budget.allowRecheck(rep.Elapsed) { //alel:ignore without Confirm a rerun that times out again gives the same verdict; only cost differs
-					// Under load a fast test can hit its deadline; recheck alone
-					// before letting an unconfirmed timeout stop FailFast.
-					limit := r.recheckLimit(g.baseMS)
-					again := r.run(ctx, dir, bin, g.name, limit, mu.ID, "")
-					if ctx.Err() != nil {
-						return nil, ctx.Err()
-					}
-					if !again.TimedOut { //alel:ignore delegating a confirmed timeout to recordSingle changes cost, not verdicts
-						stop, err := r.recordSingle(ctx, dir, bin, mu, g, again, &results)
-						if err != nil {
-							return nil, err
-						}
-						if stop {
-							break
-						}
-						if len(rest) > 0 {
-							queue = append([][]topGroup{rest}, queue...)
-						}
-						continue
-					}
-				}
-				for _, t := range g.leaves {
-					results = append(results, killmatrix.Result{MutantID: mu.ID, TestID: t.ID, Status: killmatrix.Timeout, MS: ms(rep.Elapsed)})
-				}
-				// A timed-out mutant cannot survive; stop FailFast rather
-				// than waiting out repeated timeouts on the same loop.
-				break
-			}
-			stop, err := r.recordSingle(ctx, dir, bin, mu, g, rep, &results)
-			if err != nil {
-				return nil, err
-			}
-			if stop {
-				break
-			}
-			if len(rest) > 0 {
-				queue = append([][]topGroup{rest}, queue...)
-			}
-			continue
-		}
-
-		// Ambiguous attribution (e.g. t.Parallel() tests crashing/timing out
-		// together): fall back to running unfinished tests individually.
-		singles := make([][]topGroup, len(unfinished))
-		for i, g := range unfinished {
-			singles[i] = []topGroup{g}
-		}
-		queue = append(singles, queue...)
-	}
-	r.logf("M%d done\n", mu.ID)
-	return results, nil
-}
-
-func (r Runner) limit(baseMS float64) time.Duration {
-	return time.Duration(baseMS*r.TimeoutFactor*float64(time.Millisecond)) + r.TimeoutPad
-}
-
-// recheckLimit is the limit of the run that confirms a timeout. Thrice the
-// first: a run that hit a stall on a busy machine must not time out again
-// and hide a mutant that survives.
-func (r Runner) recheckLimit(baseMS float64) time.Duration {
-	return 3 * r.limit(baseMS)
-}
-
-func makeBatches(groups []topGroup) [][]topGroup {
-	var batches [][]topGroup
-	var cur []topGroup
-	flush := func() {
-		if len(cur) > 0 { //alel:ignore empty batches are no-ops and change cost, not verdicts
-			batches = append(batches, cur)
-			cur = nil
-		}
-	}
-	for _, g := range groups {
-		if g.baseMS >= fastTestMS { //alel:ignore batching threshold changes cost, not verdicts
-			flush() //alel:ignore batch boundary order changes cost, not verdicts
-			batches = append(batches, []topGroup{g})
-			continue
-		}
-		if len(cur) >= maxBatchLen { //alel:ignore a batch's length changes its cost, not verdicts
-			flush() //alel:ignore a batch's length changes its cost, not verdicts
-		}
-		cur = append(cur, g)
-	}
-	flush()
-	return batches
-}
-
-func topFailed(g topGroup, rep gotest.Report) bool {
-	if passed, ok := rep.Passed(g.name); ok && !passed {
-		return true
-	}
-	for _, t := range g.leaves {
-		if passed, ok := rep.Passed(t.Name); ok && !passed {
-			return true
-		}
-	}
-	return false
-}
-
-func (r Runner) recordSingle(ctx context.Context, dir, bin string, mu *killmatrix.Mutant, g topGroup, rep gotest.Report, results *[]killmatrix.Result) (bool, error) {
-	if rep.TimedOut && r.Confirm && r.budget.allowRecheck(rep.Elapsed) {
-		limit := r.recheckLimit(g.baseMS)
-		again := r.run(ctx, dir, bin, g.name, limit, mu.ID, "")
-		if ctx.Err() != nil {
-			return false, ctx.Err()
-		}
-		rep = again
-	}
-	var again, original gotest.Report
-	confirmed := false
-	killed := false
-	timedOut := false
-	for _, t := range g.leaves {
-		status := statusOf(rep, t.Name)
-		if status == killmatrix.Killed && r.Confirm { //alel:ignore <= is the same: statusOf gives killed, survived or timeout, and "killed" sorts first
-			if !confirmed { //alel:ignore caching confirm runs across subtests changes cost, not verdicts
-				limit := r.limit(g.baseMS)
-				again = r.run(ctx, dir, bin, g.name, limit, mu.ID, "")
-				original = gotest.Report{OK: true}
-				// Cost-only skip: when again passed, every leaf becomes FlakyKill
-				// and original is never read, so mutating this guard cannot change verdicts.
-				if mu.Schema && !again.OK { //alel:ignore
-					original = r.run(ctx, dir, bin, g.name, limit, 0, "")
-				}
-				if ctx.Err() != nil {
-					return false, ctx.Err()
-				}
-				confirmed = true //alel:ignore caching confirm runs across subtests changes cost, not verdicts
-			}
-			switch {
-			case statusOf(again, t.Name) != killmatrix.Killed: //alel:ignore > is the same: statusOf gives killed, survived or timeout, and "killed" sorts first
-				status = killmatrix.FlakyKill
-			case statusOf(original, t.Name) != killmatrix.Survived: //alel:ignore not checked before the move either: no test has the original time out here
-				status = recheck
-			}
-		}
-		if status == killmatrix.Killed {
-			killed = true
-		}
-		if status == killmatrix.Timeout { //alel:ignore >= is the same: "timeout" sorts last of the three statusOf gives
-			timedOut = true
-		}
-		*results = append(*results, killmatrix.Result{MutantID: mu.ID, TestID: t.ID, Status: status, MS: ms(rep.Elapsed)})
-	}
-	return killed || timedOut, nil
-}
-
 func (r Runner) runMutant(ctx context.Context, dir, tmp string, mu *killmatrix.Mutant, found mutant.Mutant, tests []killmatrix.Test) ([]killmatrix.Result, error) {
 	work, err := os.MkdirTemp(tmp, fmt.Sprintf("m%d-", mu.ID))
 	if err != nil {
@@ -1047,7 +666,26 @@ func (r Runner) runMutant(ctx context.Context, dir, tmp string, mu *killmatrix.M
 		r.logf("M%d build error\n", mu.ID)
 		return nil, nil
 	}
-	return r.runTests(ctx, dir, bin, mu, tests, nil, nil, nil)
+	return r.killer(dir, bin).Tests(ctx, *mu, tests, nil, nil, nil)
+}
+
+// killer runs the tests of bin against mutants, in the settings of the run.
+func (r Runner) killer(dir, bin string) kill.Runner {
+	return kill.Runner{
+		Run: func(ctx context.Context, top string, limit time.Duration, id int) gotest.Report {
+			return r.run(ctx, dir, bin, top, limit, id, "")
+		},
+		RunBatch: func(ctx context.Context, tops []string, limit time.Duration, id int) gotest.Report {
+			return r.runBatch(ctx, dir, bin, tops, limit, id)
+		},
+		FailFast:      r.FailFast,
+		Infect:        r.Infect,
+		Confirm:       r.Confirm,
+		TimeoutFactor: r.TimeoutFactor,
+		TimeoutPad:    r.TimeoutPad,
+		Budget:        r.budget,
+		Log:           r.Log,
+	}
 }
 
 func (r Runner) build(ctx context.Context, dir, bin, overlay string) ([]byte, error) {
@@ -1079,38 +717,7 @@ func run(ctx context.Context, dir, bin, top string, limit time.Duration, id int,
 	return gotest.Run(ctx, bin, gotest.Options{Dir: dir, Tests: []string{top}, Limit: limit, Env: env})
 }
 
-func statusOf(rep gotest.Report, leaf string) killmatrix.Status {
-	switch rep.Outcome(leaf) {
-	case gotest.Pass:
-		return killmatrix.Survived
-	case gotest.Timeout:
-		return killmatrix.Timeout
-	}
-	return killmatrix.Killed
-}
-
 // Log is progress only; a failed write must not stop a run.
 func (r Runner) logf(format string, args ...any) { _, _ = fmt.Fprintf(r.Log, format, args...) }
 
 func ms(d time.Duration) float64 { return float64(d) / float64(time.Millisecond) }
-
-// timeoutBudget adds up the wall time of timed-out runs across workers.
-// A nil budget, or one with a limit of 0 or less, never runs out.
-type timeoutBudget struct {
-	limit       time.Duration
-	spent       atomic.Int64
-	unrechecked atomic.Int64
-}
-
-// allowRecheck books a timed-out run of the given length. It reports
-// whether the timeout may still be run again.
-func (b *timeoutBudget) allowRecheck(elapsed time.Duration) bool {
-	if b == nil || b.limit <= 0 {
-		return true
-	}
-	if time.Duration(b.spent.Add(int64(elapsed))) < b.limit {
-		return true
-	}
-	b.unrechecked.Add(1)
-	return false
-}

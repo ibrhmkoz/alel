@@ -19,6 +19,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/ibrhmkoz/alel/internal/arid"
+	"github.com/ibrhmkoz/alel/internal/unused"
 )
 
 type Operator string
@@ -154,7 +155,8 @@ func firstLine(s string) string {
 // source and info must hold the Types, Defs and Uses of file.
 func Find(fset *token.FileSet, file *ast.File, src []byte, info *types.Info) []Mutant {
 	f := finder{fset: fset, src: src, info: info}
-	f.indexUses(file)
+	f.indexFacts(file)
+	f.uses = unused.Of(file, info)
 	ast.Inspect(file, f.visit)
 	slices.SortStableFunc(f.found, func(a, b Mutant) int { return a.Pos.Offset - b.Pos.Offset })
 	f.markArid(file)
@@ -240,9 +242,8 @@ type finder struct {
 	info  *types.Info
 	found []Mutant
 	// uses holds where each local variable and each import of the file is
-	// used, in the compiler's sense: x = v is not a use of x, x++ and
-	// x += v are.
-	uses    map[types.Object][]use
+	// used, so that a mutant that removes the last use can keep it.
+	uses    unused.Uses
 	parents map[ast.Expr]*ast.BinaryExpr
 	// indices holds the index variables of for i := range loops over a
 	// slice, array, string or integer that nothing writes to after the
@@ -250,19 +251,9 @@ type finder struct {
 	indices map[types.Object]bool
 }
 
-// use is one use of a local or an import. expr is an expression that
-// uses it the same way: the variable's name, pkg.Name for an import used
-// for a value, (*pkg.T)(nil) for one used for a type; "" for a generic
-// function or type, which needs type arguments to be named.
-type use struct {
-	pos  token.Pos
-	expr string
-}
-
-func (f *finder) indexUses(file *ast.File) {
-	assigned := map[*ast.Ident]bool{}
-	params := map[*types.Var]bool{}
-	selected := map[*ast.Ident]string{} // package ident of pkg.Name → "pkg.Name" when Name is a value
+// indexFacts finds, for the equivalence rules, the parent of each operand of
+// a binary expression and the index variables of range loops.
+func (f *finder) indexFacts(file *ast.File) {
 	f.parents = map[ast.Expr]*ast.BinaryExpr{}
 	f.indices = map[types.Object]bool{}
 	// keys are the keys of loops ranging over indices; only a key the loop
@@ -306,39 +297,6 @@ func (f *finder) indexUses(file *ast.File) {
 			for _, l := range n.Lhs {
 				write(l)
 			}
-			// x = v and x := v do not use x; x += v and x++ do.
-			if n.Tok != token.ASSIGN && n.Tok != token.DEFINE {
-				break
-			}
-			for _, l := range n.Lhs {
-				if id, ok := ast.Unparen(l).(*ast.Ident); ok {
-					assigned[id] = true
-				}
-			}
-		case *ast.FuncDecl:
-			if n.Recv != nil {
-				for _, field := range n.Recv.List {
-					for _, id := range field.Names {
-						if v, ok := f.info.Defs[id].(*types.Var); ok {
-							params[v] = true
-						}
-					}
-				}
-			}
-		case *ast.FuncType:
-			// Go allows unused receivers, parameters and results.
-			for _, fields := range []*ast.FieldList{n.Params, n.Results} {
-				if fields == nil {
-					continue
-				}
-				for _, field := range fields.List {
-					for _, id := range field.Names {
-						if v, ok := f.info.Defs[id].(*types.Var); ok {
-							params[v] = true
-						}
-					}
-				}
-			}
 		case *ast.SelectorExpr:
 			// i.dec() with func (i *idx) dec() is (&i).dec(), which can write i.
 			if fn, ok := f.info.Uses[n.Sel].(*types.Func); ok {
@@ -348,94 +306,16 @@ func (f *finder) indexUses(file *ast.File) {
 					}
 				}
 			}
-			if x, ok := n.X.(*ast.Ident); ok {
-				switch obj := f.info.Uses[n.Sel].(type) {
-				case *types.Func:
-					// A generic function cannot be used without its type
-					// arguments, so it is left out.
-					if sig, ok := obj.Type().(*types.Signature); ok && sig.TypeParams().Len() == 0 {
-						selected[x] = x.Name + "." + n.Sel.Name
-					}
-				case *types.Var, *types.Const:
-					selected[x] = x.Name + "." + n.Sel.Name
-				case *types.TypeName:
-					// A type is used through a nil pointer to it; a generic
-					// type would need its type arguments, so it is left out.
-					if named, ok := obj.Type().(*types.Named); !ok || named.TypeParams().Len() == 0 {
-						selected[x] = "(*" + x.Name + "." + n.Sel.Name + ")(nil)"
-					}
-				}
-			}
 		}
 		return true
 	})
 	for obj := range written {
 		delete(f.indices, obj)
 	}
-	f.uses = map[types.Object][]use{}
-	for id, obj := range f.info.Uses {
-		if id.Pos() < file.Pos() || id.Pos() >= file.End() {
-			continue
-		}
-		switch o := obj.(type) {
-		case *types.PkgName:
-			f.uses[o] = append(f.uses[o], use{id.Pos(), selected[id]})
-		case *types.Var:
-			if assigned[id] || params[o] || o.IsField() || o.Pkg() == nil || o.Parent() == o.Pkg().Scope() {
-				continue
-			}
-			f.uses[o] = append(f.uses[o], use{id.Pos(), o.Name()})
-		}
-	}
-}
-
-// orphans returns expressions that keep used, in order of first use, the
-// locals and imports declared outside n whose every use lies in n:
-// removing n would leave them unused, which Go rejects. ok is false when
-// one is an import used in n only through generic functions or types,
-// which no simple expression can use.
-func (f *finder) orphans(n ast.Node) (exprs []string, ok bool) {
-	type orphan struct {
-		expr  string
-		first token.Pos
-	}
-	var found []orphan
-	for obj, uses := range f.uses {
-		if obj.Pos() >= n.Pos() && obj.Pos() < n.End() {
-			continue // declared in n, removed with it
-		}
-		// uses come in map order: take the first expression in the source,
-		// so that a mutant reads the same every run.
-		first, expr, exprAt := token.NoPos, "", token.NoPos
-		for _, u := range uses {
-			if u.pos < n.Pos() || u.pos >= n.End() {
-				first = token.NoPos
-				break
-			}
-			if first == token.NoPos || u.pos < first {
-				first = u.pos
-			}
-			if u.expr != "" && (exprAt == token.NoPos || u.pos < exprAt) {
-				expr, exprAt = u.expr, u.pos
-			}
-		}
-		if first == token.NoPos {
-			continue
-		}
-		if expr == "" {
-			return nil, false
-		}
-		found = append(found, orphan{expr, first})
-	}
-	slices.SortFunc(found, func(a, b orphan) int { return int(a.first - b.first) })
-	for _, o := range found {
-		exprs = append(exprs, o.expr)
-	}
-	return exprs, true
 }
 
 func (f *finder) repair(n ast.Node, typ, text string) (string, bool) {
-	exprs, ok := f.orphans(n)
+	exprs, ok := f.uses.Orphans(n)
 	if !ok || len(exprs) == 0 {
 		return text, false
 	}
@@ -739,7 +619,7 @@ func (f *finder) delete(s ast.Stmt) {
 		f.add(SDL, s, s, s.Pos(), s.End(), "").Equivalent = "blank assignment that cannot panic"
 		return
 	}
-	if exprs, ok := f.orphans(s); ok && len(exprs) > 0 {
+	if exprs, ok := f.uses.Orphans(s); ok && len(exprs) > 0 {
 		m := f.add(SDL, s, s, s.Pos(), s.End(), blank(exprs))
 		m.Repaired, m.alt = true, ""
 		return

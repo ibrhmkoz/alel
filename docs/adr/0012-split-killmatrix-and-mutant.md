@@ -350,6 +350,12 @@ is small, and the item gets cheaper.
   No `src` parameter: the `alel:ignore` comments, the only reader of the
   source, stay in `mutant`. The tests use fake packages (a metrics package,
   a tracing type) because the rules read import paths and type names.
+- **Step 10.** `unused.Of(file, info) Uses` and `Uses.Orphans(n)`: no `fset`
+  (it was never read). `mutant` keeps what the equivalence rules need from
+  the same walk, now `indexFacts`: the parent of each operand and the
+  index variables of range loops. The two walks over one file are the cost
+  of two packages that each do one thing. The tests of the rule in `mutant`
+  (repair of an `if`, an `ERR`, a statement) stay as the wiring tests.
 - **Step 11, last: names.** The owner wants short, warm, one-word names in
   the style of BurntSushi's libraries (`walkdir`, `memchr`, `globset`,
   `bstr`, `jiff`, `fst`, `ignore`, `termcolor`), not `killmatrix`,

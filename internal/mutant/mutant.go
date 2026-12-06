@@ -81,23 +81,36 @@ type Mutant struct {
 	alt  string
 }
 
+// Change is the syntax node the mutant changes and what it changes it to: an
+// operator, true or false for a condition, nil for a returned error, "" for
+// a deleted statement. A program that builds many mutants in (package
+// schemata) rewrites the node from them.
+func (m Mutant) Change() (node ast.Node, to string) { return m.node, m.alt }
+
+// Relational returns the relational operators ROR swaps, in the order the
+// mutants list them.
+func Relational() []token.Token { return slices.Clone(relational) }
+
+// Arithmetic returns the arithmetic operators AOR swaps.
+func Arithmetic() []token.Token { return slices.Clone(arithmetic) }
+
 // Apply returns a copy of src with the mutant applied. src must be the
 // source Find was given.
 func (m Mutant) Apply(src []byte) []byte {
-	text := fit(src, m.start, m.text)
+	text := Fit(src, m.start, m.text)
 	out := make([]byte, 0, len(src)-(m.end-m.start)+len(text))
 	out = append(out, src[:m.start]...)
 	out = append(out, text...)
 	return append(out, src[m.end:]...)
 }
 
-// fit is text to put in place of the source from src[from], with a space in front
+// Fit is text to put in place of the source from src[from], with a space in front
 // where it would otherwise run into the word before: unformatted source can
 // write if(x>0){, and putting true in place of (x>0) must not make iftrue.
 // Only a keyword can touch a span's start that way; nothing in Go's syntax
 // follows an expression without a separator, so its end needs no check.
-func fit(src []byte, from int, text string) string {
-	if text != "" && from > 0 && word(src[from-1]) && word(text[0]) { //alel:ignore only a deleted statement is empty, and none follows a word
+func Fit(src []byte, from int, text string) string {
+	if text != "" && from > 0 && word(src[from-1]) && word(text[0]) {
 		return " " + text
 	}
 	return text
@@ -667,10 +680,10 @@ func (f *finder) binary(n *ast.BinaryExpr) {
 	case n.Op == token.LOR:
 		f.swap(COR, n, token.LAND)
 	case (n.Op == token.EQL || n.Op == token.NEQ) && (f.isErr(n.X) && f.isNil(n.Y) || f.isNil(n.X) && f.isErr(n.Y)):
-		f.swap(ERR, n, negate(n.Op))
+		f.swap(ERR, n, Negate(n.Op))
 	case n.Op == token.EQL || n.Op == token.NEQ:
 		if !f.ordered(n.X) {
-			f.swap(ROR, n, negate(n.Op))
+			f.swap(ROR, n, Negate(n.Op))
 			break
 		}
 		f.replaceOp(ROR, n, relational)
@@ -1001,7 +1014,9 @@ func (f *finder) isErr(e ast.Expr) bool {
 
 func implementsError(t types.Type) bool { return t != nil && types.Implements(t, errorType) }
 
-func negate(op token.Token) token.Token {
+// Negate is the operator that a comparison turns into when its truth is
+// flipped for == and !=: != for ==, and == for anything else.
+func Negate(op token.Token) token.Token {
 	if op == token.EQL {
 		return token.NEQ
 	}

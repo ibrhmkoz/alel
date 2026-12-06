@@ -33,6 +33,7 @@ import (
 
 	"github.com/ibrhmkoz/alel/internal/killmatrix"
 	"github.com/ibrhmkoz/alel/internal/mutant"
+	"github.com/ibrhmkoz/alel/internal/schemata"
 	"github.com/ibrhmkoz/alel/internal/verdictcache"
 	"github.com/ibrhmkoz/alel/pkg/fingerprint"
 	"github.com/ibrhmkoz/alel/pkg/gotest"
@@ -71,7 +72,7 @@ type Runner struct {
 	// to it one line at a time, so it need not be safe for concurrent use.
 	Log io.Writer
 	// Schemata builds each package once with every mutant it can embed
-	// (mutant.Embed) and picks one per run; the rest build on their own.
+	// (schemata.Embed) and picks one per run; the rest build on their own.
 	Schemata bool
 	// Select, with Schemata, runs a top-level test against a mutant only
 	// if, in the baseline, the test reached a site in the function that
@@ -393,13 +394,14 @@ func (r Runner) runPackage(ctx context.Context, m *killmatrix.Matrix, pkg *packa
 		return err
 	}
 	firstTest := len(m.Tests)
-	var reached, reachedSite map[string]map[int]bool // top-level test → functions / mutant ids it reached
+	var reached map[string]map[int]bool       // top-level test → functions it reached
+	var reachedSite map[string]schemata.Reach // top-level test → what it recorded
 	if schema != "" && r.Select {
 		reached = map[string]map[int]bool{}
-		reachedSite = map[string]map[int]bool{}
+		reachedSite = map[string]schemata.Reach{}
 	}
 	baseTests := make([][]killmatrix.Test, len(tops))
-	baseIDs := make([]map[int]bool, len(tops))
+	baseIDs := make([]schemata.Reach, len(tops))
 	baseJobs := make(chan int)
 	var baseWG sync.WaitGroup
 	for range min(r.Workers, max(len(tops), 1)) {
@@ -441,10 +443,8 @@ func (r Runner) runPackage(ctx context.Context, m *killmatrix.Matrix, pkg *packa
 		if reached != nil {
 			reached[top] = map[int]bool{}
 			reachedSite[top] = baseIDs[i]
-			for id := range baseIDs[i] {
-				if id > 0 { // -id marks an infection
-					reached[top][fn[id]] = true
-				}
+			for _, id := range baseIDs[i].Sites() {
+				reached[top][fn[id]] = true
 			}
 		}
 		for _, t := range baseTests[i] {
@@ -456,7 +456,7 @@ func (r Runner) runPackage(ctx context.Context, m *killmatrix.Matrix, pkg *packa
 	m.Candidates += len(mutants)
 	if r.Pick != nil {
 		// Only tests that pass run against mutants, so only theirs count.
-		var passing []map[int]bool
+		var passing []schemata.Reach
 		for i, ids := range baseIDs {
 			if slices.ContainsFunc(baseTests[i], func(t killmatrix.Test) bool { return t.State == killmatrix.OK }) { //alel:ignore no other state sorts at or after "ok"
 				passing = append(passing, ids)
@@ -527,19 +527,10 @@ func (r Runner) runPackage(ctx context.Context, m *killmatrix.Matrix, pkg *packa
 }
 
 // picks returns the ids of the mutants pick keeps, one per line. ids holds
-// each top-level test's baseline marks: a mutant's id when it reached the
-// mutant's site, minus it when it infected the mutant.
-func picks(pick func([]Candidate) int, mutants []killmatrix.Mutant, ids []map[int]bool, recorded bool) map[int]bool {
-	reached, infected := map[int]int{}, map[int]int{}
-	for _, top := range ids {
-		for id := range top {
-			if id > 0 { //alel:ignore no mark is 0
-				reached[id]++
-			} else {
-				infected[-id]++
-			}
-		}
-	}
+// each top-level test's baseline reach: which mutants' sites it ran and
+// which of them it infected.
+func picks(pick func([]Candidate) int, mutants []killmatrix.Mutant, ids []schemata.Reach, recorded bool) map[int]bool {
+	reached, infected := schemata.Tally(ids)
 	type line struct {
 		path string
 		n    int
@@ -630,7 +621,7 @@ func (r Runner) buildSchema(ctx context.Context, pkg *packages.Package, dir, tmp
 					ids[j] = mutants[k].ID
 				}
 			}
-			out, in := mutant.Embed(pkg.Fset, s.file, s.src, pkg.TypesInfo, ids)
+			out, in := schemata.Embed(pkg.Fset, s.file, s.src, pkg.TypesInfo, ids)
 			changed := false
 			for j, k := range s.find {
 				if k >= 0 {
@@ -642,7 +633,7 @@ func (r Runner) buildSchema(ctx context.Context, pkg *packages.Package, dir, tmp
 				continue
 			}
 			if old {
-				out = mutant.WithGo121(out, s.name)
+				out = schemata.WithGo121(out, s.name)
 			}
 			path := filepath.Join(work, filepath.Base(s.name))
 			if err := os.WriteFile(path, out, 0o600); err != nil {
@@ -651,7 +642,7 @@ func (r Runner) buildSchema(ctx context.Context, pkg *packages.Package, dir, tmp
 			replace[s.name] = path
 		}
 		rt := filepath.Join(work, "zz_mutant_runtime.go")
-		if err := os.WriteFile(rt, mutant.Runtime(pkg.Name), 0o600); err != nil { //alel:ignore the OS refusing a temp file
+		if err := os.WriteFile(rt, schemata.Runtime(pkg.Name), 0o600); err != nil { //alel:ignore the OS refusing a temp file
 			return "", err
 		}
 		replace[filepath.Join(dir, "zz_mutant_runtime.go")] = rt
@@ -752,7 +743,7 @@ func compileErrors(out []byte) []position {
 // With reached, a top-level test that never reached mu's function in the
 // baseline does not run; its leaves survive, since code that never runs
 // cannot fail them.
-func (r Runner) runTests(ctx context.Context, dir, bin string, mu *killmatrix.Mutant, tests []killmatrix.Test, reached, reachedSite map[string]map[int]bool, fn map[int]int) ([]killmatrix.Result, error) {
+func (r Runner) runTests(ctx context.Context, dir, bin string, mu *killmatrix.Mutant, tests []killmatrix.Test, reached map[string]map[int]bool, reachedSite map[string]schemata.Reach, fn map[int]int) ([]killmatrix.Result, error) {
 	if r.FailFast {
 		return r.runTestsFailFast(ctx, dir, bin, mu, tests, reached, reachedSite, fn)
 	}
@@ -817,7 +808,7 @@ type topGroup struct {
 	leaves []killmatrix.Test
 }
 
-func (r Runner) runTestsFailFast(ctx context.Context, dir, bin string, mu *killmatrix.Mutant, tests []killmatrix.Test, reached, reachedSite map[string]map[int]bool, fn map[int]int) ([]killmatrix.Result, error) {
+func (r Runner) runTestsFailFast(ctx context.Context, dir, bin string, mu *killmatrix.Mutant, tests []killmatrix.Test, reached map[string]map[int]bool, reachedSite map[string]schemata.Reach, fn map[int]int) ([]killmatrix.Result, error) {
 	fnID := -1
 	if fn != nil {
 		if id, ok := fn[mu.ID]; ok {
@@ -837,7 +828,7 @@ func (r Runner) runTestsFailFast(ctx context.Context, dir, bin string, mu *killm
 		}
 		// A test that ran the mutant's site and never saw its value differ
 		// cannot kill it: it survives without running.
-		if r.Infect && reachedSite != nil && reachedSite[top][mu.ID] && !reachedSite[top][-mu.ID] {
+		if r.Infect && reachedSite != nil && reachedSite[top].Reached(mu.ID) && !reachedSite[top].Infected(mu.ID) {
 			uninfected = append(uninfected, killmatrix.Result{MutantID: mu.ID, TestID: t.ID, Status: killmatrix.Survived})
 			continue
 		}
@@ -1096,7 +1087,7 @@ func (r Runner) recordSingle(ctx context.Context, dir, bin string, mu *killmatri
 //
 // With reach, a file for a schema binary to record into, it also returns
 // the ids of the mutants whose sites the test reached in any run.
-func (r Runner) baseline(ctx context.Context, dir, bin, pkg, top, reach string) ([]killmatrix.Test, map[int]bool) {
+func (r Runner) baseline(ctx context.Context, dir, bin, pkg, top, reach string) ([]killmatrix.Test, schemata.Reach) {
 	var times []time.Duration
 	var reports []gotest.Report
 	for range r.BaselineRuns {
@@ -1110,14 +1101,8 @@ func (r Runner) baseline(ctx context.Context, dir, bin, pkg, top, reach string) 
 		t.Pkg, t.BaselineMS = pkg, ms(times[len(times)/2])
 		tests = append(tests, t)
 	}
-	ids := map[int]bool{}
 	data, _ := os.ReadFile(reach) // absent when the test reached no site, or when not recorded
-	for f := range strings.FieldsSeq(string(data)) {
-		if id, err := strconv.Atoi(f); err == nil {
-			ids[id] = true
-		}
-	}
-	return tests, ids
+	return tests, schemata.ParseReach(data)
 }
 
 func states(top string, reports []gotest.Report) []killmatrix.Test {
@@ -1214,16 +1199,16 @@ func (r Runner) run(ctx context.Context, dir, bin, top string, limit time.Durati
 func (r Runner) runBatch(ctx context.Context, dir, bin string, tops []string, limit time.Duration, id int) gotest.Report {
 	r.acquire()
 	defer r.release()
-	env := []string{fmt.Sprintf("%s=%d", mutant.EnvVar, id)}
+	env := []string{fmt.Sprintf("%s=%d", schemata.EnvVar, id)}
 	// With one test, failfast would only skip the subtests after a failure,
 	// once the mutant is killed.
 	return gotest.Run(ctx, bin, gotest.Options{Dir: dir, Tests: tops, Limit: limit, Env: env, FailFast: len(tops) > 1}) //alel:ignore as above
 }
 
 func run(ctx context.Context, dir, bin, top string, limit time.Duration, id int, reach string) gotest.Report {
-	env := []string{fmt.Sprintf("%s=%d", mutant.EnvVar, id)}
+	env := []string{fmt.Sprintf("%s=%d", schemata.EnvVar, id)}
 	if reach != "" {
-		env = append(env, mutant.ReachEnvVar+"="+reach)
+		env = append(env, schemata.ReachEnvVar+"="+reach)
 	}
 	return gotest.Run(ctx, bin, gotest.Options{Dir: dir, Tests: []string{top}, Limit: limit, Env: env})
 }

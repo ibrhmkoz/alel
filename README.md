@@ -95,7 +95,8 @@ Defaults come from measurements on 10 libraries and 3 services (`make measuremen
 | `pkg/adequacy` | Computes dominator mutants, scores, and bug links over kill matrices |
 | `pkg/fingerprint` | Hashes a package's files, embeds, `testdata/`, and deps for caching |
 | `pkg/assert` | Text comparison helpers with readable diffs |
-| `internal/mutant` | Finds mutants (`Find`), tags equivalent/arid ones, embeds them (`Embed`) |
+| `internal/mutant` | Finds mutants (`Find`) and tags equivalent and arid ones |
+| `internal/schemata` | Builds many mutants into one source file (`Embed`) and reads what a run reached |
 | `internal/killmatrix` | The kill matrix as data: three tables, read and written as ndjson |
 | `internal/mutate` | Runs tests against mutants and builds the kill matrix (`Runner`) |
 | `cmd/alel` | CLI |

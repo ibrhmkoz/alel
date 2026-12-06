@@ -164,6 +164,8 @@ func TestAADispatchTakesRepsAndKeepsRows(t *testing.T) {
 		`-reps ${{ inputs.reps }}`,
 		"uses: actions/upload-artifact@",
 		"path: .bench/aa-*.ndjson",
+		// .bench is a hidden directory, which upload-artifact skips by default.
+		"include-hidden-files: true",
 		// Dispatches on one ref run side by side, on different runners.
 		"github.run_id || ''",
 	} {

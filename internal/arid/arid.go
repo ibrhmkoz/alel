@@ -12,59 +12,66 @@ import (
 	"go/ast"
 	"go/token"
 	"go/types"
-	"slices"
 	"strings"
 )
 
-// Span is a stretch of source, as byte offsets, and why it is arid.
-type Span struct {
-	From, To int
-	Why      string
+// span is a stretch of source, as byte offsets, and why it is arid.
+type span struct {
+	from, to int
+	why      string
 }
 
 // Spans are the arid spans of one file.
-type Spans []Span
+type Spans struct {
+	spans []span
+}
 
 // Why returns the reason of the smallest span that holds the source from
 // offset from to offset to, or "" when none does.
 func (s Spans) Why(from, to int) string {
 	best := -1
-	for i, sp := range s {
-		if sp.From <= from && to <= sp.To && (best < 0 || sp.To-sp.From < s[best].To-s[best].From) {
+	for i, candidate := range s.spans {
+		if candidate.from > from || to > candidate.to {
+			continue
+		}
+		// Spans nest as the syntax does, so a span that holds the range and is
+		// not the same as the best so far lies inside it. The first of two
+		// equal spans wins.
+		if best < 0 || candidate.from > s.spans[best].from || candidate.to < s.spans[best].to {
 			best = i
 		}
 	}
 	if best < 0 {
 		return ""
 	}
-	return s[best].Why
+	return s.spans[best].why
 }
 
 // Find returns the arid spans of file. info must hold the Uses and Types of
 // file.
 func Find(fset *token.FileSet, file *ast.File, info *types.Info) Spans {
 	f := &finder{fset: fset, info: info}
-	var spans Spans
+	var found []span
 	ast.Inspect(file, func(n ast.Node) bool {
 		switch n := n.(type) {
 		case *ast.FuncDecl:
 			// A test cannot call main without ending the process. The
 			// logic worth testing sits in a function main calls.
 			if n.Name.Name == "main" && n.Recv == nil && n.Body != nil && file.Name.Name == "main" {
-				spans = append(spans, Span{f.offset(n.Body.Pos()), f.offset(n.Body.End()), "process wiring"})
+				found = append(found, span{f.offset(n.Body.Pos()), f.offset(n.Body.End()), "process wiring"})
 			}
 		case ast.Stmt:
 			if why := f.stmt(n); why != "" {
-				spans = append(spans, Span{f.offset(n.Pos()), f.offset(n.End()), why})
+				found = append(found, span{f.offset(n.Pos()), f.offset(n.End()), why})
 			}
 		case *ast.CallExpr:
 			if arg := f.capacityArg(n); arg != nil {
-				spans = append(spans, Span{f.offset(arg.Pos()), f.offset(arg.End()), "capacity hint"})
+				found = append(found, span{f.offset(arg.Pos()), f.offset(arg.End()), "capacity hint"})
 			}
 		}
 		return true
 	})
-	return slices.Clip(spans)
+	return Spans{found}
 }
 
 type finder struct {
@@ -84,8 +91,8 @@ func (f *finder) stmt(s ast.Stmt) string {
 		if len(s.List) == 0 {
 			return ""
 		}
-		for _, st := range s.List {
-			if f.stmt(st) == "" {
+		for _, inner := range s.List {
+			if f.stmt(inner) == "" {
 				return ""
 			}
 		}
@@ -105,8 +112,8 @@ func (f *finder) stmt(s ast.Stmt) string {
 func (f *finder) cases(body *ast.BlockStmt) string {
 	n := 0
 	for _, c := range body.List {
-		for _, st := range c.(*ast.CaseClause).Body {
-			if f.stmt(st) == "" {
+		for _, inner := range c.(*ast.CaseClause).Body {
+			if f.stmt(inner) == "" {
 				return ""
 			}
 			n++
@@ -142,22 +149,23 @@ func (f *finder) call(call *ast.CallExpr) string {
 		return ""
 	}
 	name := sel.Sel.Name
-	if x, ok := sel.X.(*ast.Ident); ok { //alel:ignore a selector of no identifier has no use to look up, so it falls through alike
-		if pkg, ok := f.info.Uses[x].(*types.PkgName); ok {
-			path := pkg.Imported().Path()
-			last := path[strings.LastIndex(path, "/")+1:]
-			switch {
-			case path == "fmt":
-				if strings.HasPrefix(name, "Print") || strings.HasPrefix(name, "Fprint") && len(call.Args) > 0 && f.isStdStream(call.Args[0]) {
-					return "logging"
-				}
-			case strings.Contains(last, "log") && logMethods[name]:
+	// A selector of something that is no name (a call, an index) has no use to
+	// look up: x is nil, and the lookup finds no package.
+	x, _ := sel.X.(*ast.Ident)
+	if pkg, ok := f.info.Uses[x].(*types.PkgName); ok {
+		path := pkg.Imported().Path()
+		last := path[strings.LastIndex(path, "/")+1:]
+		switch {
+		case path == "fmt":
+			if strings.HasPrefix(name, "Print") || strings.HasPrefix(name, "Fprint") && len(call.Args) > 0 && f.isStdStream(call.Args[0]) {
 				return "logging"
-			case strings.Contains(path, "metrics") || strings.Contains(path, "prometheus"):
-				return "metrics"
 			}
-			return ""
+		case strings.Contains(last, "log") && logMethods[name]:
+			return "logging"
+		case strings.Contains(path, "metrics") || strings.Contains(path, "prometheus"):
+			return "metrics"
 		}
+		return ""
 	}
 	t := f.info.TypeOf(sel.X)
 	if t == nil {
@@ -170,14 +178,14 @@ func (f *finder) call(call *ast.CallExpr) string {
 	if !ok || named.Obj().Pkg() == nil {
 		return ""
 	}
-	tname, path := strings.ToLower(named.Obj().Name()), named.Obj().Pkg().Path()
+	typeName, path := strings.ToLower(named.Obj().Name()), named.Obj().Pkg().Path()
 	last := path[strings.LastIndex(path, "/")+1:]
 	switch {
-	case logMethods[name] && (strings.Contains(tname, "logger") || strings.Contains(last, "log")):
+	case logMethods[name] && (strings.Contains(typeName, "logger") || strings.Contains(last, "log")):
 		return "logging"
 	case metricMethods[name] && (strings.Contains(path, "metric") || strings.Contains(path, "prometheus")):
 		return "metrics"
-	case traceMethods[name] && (strings.Contains(path, "trace") || strings.Contains(path, "otel") || strings.Contains(tname, "span")):
+	case traceMethods[name] && (strings.Contains(path, "trace") || strings.Contains(path, "otel") || strings.Contains(typeName, "span")):
 		return "tracing"
 	}
 	return ""
@@ -188,10 +196,7 @@ func (f *finder) isStdStream(e ast.Expr) bool {
 	if !ok {
 		return false
 	}
-	x, ok := sel.X.(*ast.Ident)
-	if !ok { //alel:ignore a selector of no identifier has no use to look up, so it returns false alike
-		return false
-	}
+	x, _ := sel.X.(*ast.Ident) // nil for a call or an index: no package
 	pkg, ok := f.info.Uses[x].(*types.PkgName)
 	return ok && pkg.Imported().Path() == "os" && (sel.Sel.Name == "Stdout" || sel.Sel.Name == "Stderr")
 }

@@ -184,14 +184,17 @@ func TestAPackageWithLogInItsNameLogs(t *testing.T) {
 	t.Parallel()
 	mylog := fake("example.com/mylog", "mylog", []string{"Debug", "Open"}, map[string][]string{"Sink": {"Info"}})
 	foo := fake("example.com/catalog/foo", "foo", []string{"Info"}, map[string][]string{"Client": {"Info"}})
+	bare := fake("barelog", "barelog", nil, map[string][]string{"Sink": {"Info"}})
 	src := `package p
 
 import (
+	"barelog"
 	"example.com/catalog/foo"
 	"example.com/mylog"
 )
 
-func f(s mylog.Sink, c foo.Client) {
+func f(b barelog.Sink, s mylog.Sink, c foo.Client) {
+	b.Info()
 	mylog.Debug()
 	mylog.Open()
 	s.Info()
@@ -200,7 +203,8 @@ func f(s mylog.Sink, c foo.Client) {
 }
 `
 	// "log" in a parent segment of the path does not make foo a logging package.
-	check(t, whys(find(t, src, mylog, foo), src, "mylog.Debug()", "mylog.Open()", "s.Info()", "foo.Info()", "c.Info()"), `mylog.Debug(): logging
+	check(t, whys(find(t, src, mylog, foo, bare), src, "b.Info()", "mylog.Debug()", "mylog.Open()", "s.Info()", "foo.Info()", "c.Info()"), `b.Info(): logging
+mylog.Debug(): logging
 mylog.Open(): -
 s.Info(): logging
 foo.Info(): -
@@ -488,33 +492,222 @@ println(len(log.Prefix())): process wiring
 `)
 }
 
-// The smallest span wins even when a wider one comes after it.
-func TestWhyPicksTheSmallestOfThreeSpans(t *testing.T) {
+// The smallest span wins whatever the order of the spans in the file.
+func TestWhyPicksTheSmallestOfNestedSpans(t *testing.T) {
 	t.Parallel()
-	spans := arid.Spans{{From: 0, To: 100, Why: "wide"}, {From: 10, To: 20, Why: "small"}, {From: 0, To: 50, Why: "middle"}}
-	if got := spans.Why(12, 15); got != "small" {
-		t.Errorf("Why(12, 15) = %q, want small", got)
+	src := `package p
+
+import "log"
+
+func f(x int) {
+	if x > 1 {
+		if x > 2 {
+			log.Println("deep")
+		}
+		log.Println("shallow")
 	}
-	if got := spans.Why(30, 40); got != "middle" {
-		t.Errorf("Why(30, 40) = %q, want middle", got)
+	switch x {
+	case 1:
+		log.Println("a")
+	}
+}
+`
+	check(t, whys(find(t, src), src,
+		`log.Println("deep")`,
+		"if x > 2 {\n\t\t\tlog.Println(\"deep\")\n\t\t}",
+		"if x > 1 {\n\t\tif x > 2 {\n\t\t\tlog.Println(\"deep\")\n\t\t}\n\t\tlog.Println(\"shallow\")\n\t}",
+		"x > 1"),
+		`log.Println("deep"): logging
+if x > 2 {
+			log.Println("deep")
+		}: only arid statements
+if x > 1 {
+		if x > 2 {
+			log.Println("deep")
+		}
+		log.Println("shallow")
+	}: only arid statements
+x > 1: only arid statements
+`)
+}
+
+func TestWhyOfAFileWithNothingAridIsEmpty(t *testing.T) {
+	t.Parallel()
+	src := "package p\n\nfunc f(x int) int { return x + 1 }\n"
+	var none arid.Spans
+	for name, spans := range map[string]arid.Spans{"zero value": none, "found nothing": find(t, src)} {
+		if got := spans.Why(0, len(src)); got != "" {
+			t.Errorf("%s: Why = %q, want empty", name, got)
+		}
 	}
 }
 
-func TestWhyOfNothingIsEmpty(t *testing.T) {
+func TestAnErrorValueIsNoLogger(t *testing.T) {
 	t.Parallel()
-	var none arid.Spans
-	if got := none.Why(0, 10); got != "" {
-		t.Errorf("Why on no spans = %q", got)
-	}
-	spans := arid.Spans{{From: 10, To: 20, Why: "a"}, {From: 12, To: 15, Why: "b"}}
-	for _, c := range []struct {
-		from, to int
-		want     string
-	}{
-		{10, 20, "a"}, {12, 15, "b"}, {11, 14, "a"}, {9, 12, ""}, {18, 21, ""}, {13, 13, "b"},
+	src := `package p
+
+func f(err error) {
+	err.Error()
+}
+`
+	check(t, whys(find(t, src), src, "err.Error()"), "err.Error(): -\n")
+}
+
+func TestOtherStandardCallsAreNotArid(t *testing.T) {
+	t.Parallel()
+	pr := fake("example.com/pr", "pr", []string{"Print"}, map[string][]string{"Printer": {"Print"}})
+	src := `package p
+
+import (
+	"example.com/pr"
+	"fmt"
+)
+
+func f(m map[int]int, s []int, p pr.Printer, c chan int) {
+	pr.Print()
+	p.Print()
+	delete(m, 1)
+	s = append(s, 1, 2)
+	(fmt.Println)("parenthesized")
+	<-c
+}
+`
+	check(t, whys(find(t, src, pr), src, "pr.Print()", "p.Print()", "delete(m, 1)", "append(s, 1, 2)", `(fmt.Println)("parenthesized")`, "<-c"), `pr.Print(): -
+p.Print(): -
+delete(m, 1): -
+append(s, 1, 2): -
+(fmt.Println)("parenthesized"): logging
+<-c: -
+`)
+}
+
+func TestMetricsOfAPrometheusTypeAndTracingByPath(t *testing.T) {
+	t.Parallel()
+	prom := fake("example.com/x/prometheus", "prometheus", nil, map[string][]string{"Gauge": {"Set", "Reset"}})
+	otel := fake("example.com/otel", "otel", nil, map[string][]string{"Tracer": {"AddEvent"}})
+	trace := fake("example.com/x/trace", "trace", nil, map[string][]string{"Tracer": {"AddEvent"}})
+	plain := fake("example.com/plain", "plain", nil, map[string][]string{"Tracer": {"AddEvent"}})
+	src := `package p
+
+import (
+	"example.com/otel"
+	"example.com/plain"
+	"example.com/x/prometheus"
+	"example.com/x/trace"
+)
+
+func f(g prometheus.Gauge, o otel.Tracer, t trace.Tracer, p plain.Tracer) {
+	g.Set()
+	g.Reset()
+	o.AddEvent()
+	t.AddEvent()
+	p.AddEvent()
+}
+`
+	check(t, whys(find(t, src, prom, otel, trace, plain), src, "g.Set()", "g.Reset()", "o.AddEvent()", "t.AddEvent()", "p.AddEvent()"), `g.Set(): metrics
+g.Reset(): -
+o.AddEvent(): tracing
+t.AddEvent(): tracing
+p.AddEvent(): -
+`)
+}
+
+func TestOnlyFuncMainOfPackageMainIsProcessWiring(t *testing.T) {
+	t.Parallel()
+	for name, c := range map[string]struct{ src, snippet, want string }{
+		"a func sorting before main":    {"package main\n\nfunc aaa() {\n\tprintln(1)\n}\n", "{\n\tprintln(1)\n}", "-"},
+		"a func sorting after main":     {"package main\n\nfunc zzz() {\n\tprintln(1)\n}\n", "{\n\tprintln(1)\n}", "-"},
+		"main of a package before main": {"package aaa\n\nfunc main() {\n\tprintln(1)\n}\n", "{\n\tprintln(1)\n}", "-"},
+		"main of a package after main":  {"package zzz\n\nfunc main() {\n\tprintln(1)\n}\n", "{\n\tprintln(1)\n}", "-"},
+		"main of package main":          {"package main\n\nfunc main() {\n\tprintln(1)\n}\n", "{\n\tprintln(1)\n}", "process wiring"},
 	} {
-		if got := spans.Why(c.from, c.to); got != c.want {
-			t.Errorf("Why(%d, %d) = %q, want %q", c.from, c.to, got, c.want)
+		got := strings.TrimSuffix(whys(find(t, c.src), c.src, c.snippet), "\n")
+		if want := c.snippet + ": " + c.want; got != want {
+			t.Errorf("%s: got %q, want %q", name, got, want)
 		}
 	}
+}
+
+func TestAnElseIfChainAndAnEmptySwitch(t *testing.T) {
+	t.Parallel()
+	src := `package p
+
+import "log"
+
+func f(x int) {
+	if x > 1 {
+		log.Println("a")
+	} else if x > 2 {
+		log.Println("b")
+	} else {
+		log.Println("c")
+	}
+	switch x {
+	}
+	switch {
+	case x > 0:
+		log.Println("d")
+		log.Println("e")
+	}
+}
+`
+	check(t, whys(find(t, src), src,
+		"if x > 1 {\n\t\tlog.Println(\"a\")\n\t} else if x > 2 {\n\t\tlog.Println(\"b\")\n\t} else {\n\t\tlog.Println(\"c\")\n\t}",
+		"switch x {\n\t}",
+		"switch {\n\tcase x > 0:\n\t\tlog.Println(\"d\")\n\t\tlog.Println(\"e\")\n\t}"),
+		`if x > 1 {
+		log.Println("a")
+	} else if x > 2 {
+		log.Println("b")
+	} else {
+		log.Println("c")
+	}: only arid statements
+switch x {
+	}: -
+switch {
+	case x > 0:
+		log.Println("d")
+		log.Println("e")
+	}: only arid statements
+`)
+}
+
+// func main whose body only logs is both process wiring and only arid
+// statements, in one and the same span: the first reason wins.
+func TestOfTwoReasonsForOneSpanTheFirstWins(t *testing.T) {
+	t.Parallel()
+	src := `package main
+
+import "log"
+
+func main() {
+	log.Println("only")
+}
+`
+	check(t, whys(find(t, src), src, "{\n\tlog.Println(\"only\")\n}", `log.Println("only")`), `{
+	log.Println("only")
+}: process wiring
+log.Println("only"): logging
+`)
+}
+
+func TestFprintToAFieldNamedStderrIsNotLogging(t *testing.T) {
+	t.Parallel()
+	src := `package p
+
+import (
+	"fmt"
+	"io"
+)
+
+type config struct{ Stderr io.Writer }
+
+func f(cfg config, ptr *config) {
+	fmt.Fprintln(cfg.Stderr, "a")
+	fmt.Fprintln(ptr.Stderr, "b")
+}
+`
+	check(t, whys(find(t, src), src, `fmt.Fprintln(cfg.Stderr, "a")`, `fmt.Fprintln(ptr.Stderr, "b")`), `fmt.Fprintln(cfg.Stderr, "a"): -
+fmt.Fprintln(ptr.Stderr, "b"): -
+`)
 }

@@ -52,10 +52,10 @@ func TestReport(t *testing.T) {
 	}
 	m := &killmatrix.Matrix{
 		Mutants: []killmatrix.Mutant{
-			{ID: 1, Path: "/src/p/version.go", File: "version.go", Line: 4, Col: 12, Operator: mutant.ROR, Original: "len(v) > 128", Mutated: "len(v) >= 128", Compiled: true},
-			{ID: 2, Path: "/src/p/version.go", File: "version.go", Line: 4, Col: 12, Operator: mutant.ROR, Original: "len(v) > 128", Mutated: "len(v) < 128", Compiled: true},
-			{ID: 3, Path: "/src/p/version.go", File: "version.go", Line: 5, Col: 3, Operator: mutant.SDL, Original: "return true", Mutated: "", Compiled: true},
-			{ID: 4, Path: "/src/p/version.go", File: "version.go", Line: 7, Col: 9, Operator: mutant.COR, Original: "false", Mutated: "true", Compiled: false},
+			{ID: 1, Path: "/src/p/version.go", File: "version.go", Line: 4, Col: 12, Operator: "ROR", Original: "len(v) > 128", Mutated: "len(v) >= 128", Compiled: true},
+			{ID: 2, Path: "/src/p/version.go", File: "version.go", Line: 4, Col: 12, Operator: "ROR", Original: "len(v) > 128", Mutated: "len(v) < 128", Compiled: true},
+			{ID: 3, Path: "/src/p/version.go", File: "version.go", Line: 5, Col: 3, Operator: "SDL", Original: "return true", Mutated: "", Compiled: true},
+			{ID: 4, Path: "/src/p/version.go", File: "version.go", Line: 7, Col: 9, Operator: "COR", Original: "false", Mutated: "true", Compiled: false},
 		},
 		Results: []killmatrix.Result{
 			{MutantID: 1, TestID: 1, Status: killmatrix.Survived},
@@ -84,7 +84,7 @@ func TestReportSaysHowManyCandidatesDefaultModeLeftOut(t *testing.T) {
 	m := &killmatrix.Matrix{
 		Candidates: 94,
 		Mutants: []killmatrix.Mutant{
-			{ID: 1, Path: "/src/p.go", Line: 4, Operator: mutant.ROR, Compiled: true},
+			{ID: 1, Path: "/src/p.go", Line: 4, Operator: "ROR", Compiled: true},
 		},
 		Results: []killmatrix.Result{{MutantID: 1, TestID: 1, Status: killmatrix.Killed}},
 	}
@@ -103,8 +103,8 @@ func TestReportShowsRepairedMutantsPlainly(t *testing.T) {
 	src := "package p\n\nfunc f() error {\n\tderr := g()\n\tif derr != nil {\n\t\treturn derr\n\t}\n\treturn nil\n}\n"
 	m := &killmatrix.Matrix{
 		Mutants: []killmatrix.Mutant{
-			{ID: 1, Path: "/src/p.go", Line: 5, Col: 5, Operator: mutant.COR, Original: "derr != nil", Mutated: "func() bool { _ = derr; return false }()", Repaired: true, Compiled: true},
-			{ID: 2, Path: "/src/p.go", Line: 6, Col: 3, Operator: mutant.ERR, Original: "return derr", Mutated: "return func() error { _ = derr; return nil }()", Repaired: true, Compiled: true},
+			{ID: 1, Path: "/src/p.go", Line: 5, Col: 5, Operator: "COR", Original: "derr != nil", Mutated: "func() bool { _ = derr; return false }()", Repaired: true, Compiled: true},
+			{ID: 2, Path: "/src/p.go", Line: 6, Col: 3, Operator: "ERR", Original: "return derr", Mutated: "return func() error { _ = derr; return nil }()", Repaired: true, Compiled: true},
 		},
 		Results: []killmatrix.Result{
 			{MutantID: 1, TestID: 1, Status: killmatrix.Survived},
@@ -139,7 +139,7 @@ func TestReportShowsRepairedMutantsPlainly(t *testing.T) {
 func TestReportCountsCachedSurvivor(t *testing.T) {
 	m := &killmatrix.Matrix{
 		Mutants: []killmatrix.Mutant{
-			{ID: 1, Path: "/src/a.go", Line: 1, Col: 4, Operator: mutant.ROR, Original: "b > 0", Mutated: "b >= 0", Compiled: true, Passed: 17},
+			{ID: 1, Path: "/src/a.go", Line: 1, Col: 4, Operator: "ROR", Original: "b > 0", Mutated: "b >= 0", Compiled: true, Passed: 17},
 		},
 		Results: []killmatrix.Result{
 			{MutantID: 1, TestID: 0, Status: killmatrix.Survived},
@@ -160,7 +160,7 @@ func TestReportCountsCachedSurvivor(t *testing.T) {
 func TestReportCountsOnlyPassingTests(t *testing.T) {
 	m := &killmatrix.Matrix{
 		Mutants: []killmatrix.Mutant{
-			{ID: 1, Path: "/src/a.go", Line: 1, Col: 4, Operator: mutant.ROR, Original: "b > 0", Mutated: "b >= 0", Compiled: true},
+			{ID: 1, Path: "/src/a.go", Line: 1, Col: 4, Operator: "ROR", Original: "b > 0", Mutated: "b >= 0", Compiled: true},
 		},
 		Results: []killmatrix.Result{
 			{MutantID: 1, TestID: 1, Status: killmatrix.FlakyKill},
@@ -179,8 +179,8 @@ func TestReportCountsOnlyPassingTests(t *testing.T) {
 func TestReportJSON(t *testing.T) {
 	m := &killmatrix.Matrix{
 		Mutants: []killmatrix.Mutant{
-			{ID: 1, Path: "/src/p/version.go", Line: 4, Col: 12, Operator: mutant.ROR, Original: "len(v) > 128", Mutated: "len(v) >= 128", Compiled: true},
-			{ID: 2, Path: "/src/p/version.go", Line: 4, Col: 12, Operator: mutant.ROR, Original: "len(v) > 128", Mutated: "len(v) < 128", Compiled: true},
+			{ID: 1, Path: "/src/p/version.go", Line: 4, Col: 12, Operator: "ROR", Original: "len(v) > 128", Mutated: "len(v) >= 128", Compiled: true},
+			{ID: 2, Path: "/src/p/version.go", Line: 4, Col: 12, Operator: "ROR", Original: "len(v) > 128", Mutated: "len(v) < 128", Compiled: true},
 		},
 		Results: []killmatrix.Result{
 			{MutantID: 1, TestID: 1, Status: killmatrix.Survived},
@@ -197,11 +197,11 @@ func TestReportGitHub(t *testing.T) {
 	// Deliberately unsorted: annotations follow report's order.
 	m := &killmatrix.Matrix{
 		Mutants: []killmatrix.Mutant{
-			{ID: 1, Path: "/src/b.go", Line: 1, Col: 6, Operator: mutant.ROR, Original: "c > 0", Mutated: "c >= 0", Compiled: true},
-			{ID: 2, Path: "/src/a.go", Line: 4, Col: 6, Operator: mutant.ROR, Original: "b > 0", Mutated: "b >= 0", Compiled: true},
-			{ID: 3, Path: "/src/p/version.go", Line: 5, Col: 3, Operator: mutant.SDL, Original: "return true", Mutated: "", Compiled: true},
-			{ID: 4, Path: "/src/a.go", Line: 2, Col: 2, Operator: mutant.SDL, Original: "return 1", Mutated: "", Compiled: true},
-			{ID: 5, Path: "/src/a.go", Line: 7, Col: 9, Operator: mutant.COR, Original: "false", Mutated: "true", Compiled: false},
+			{ID: 1, Path: "/src/b.go", Line: 1, Col: 6, Operator: "ROR", Original: "c > 0", Mutated: "c >= 0", Compiled: true},
+			{ID: 2, Path: "/src/a.go", Line: 4, Col: 6, Operator: "ROR", Original: "b > 0", Mutated: "b >= 0", Compiled: true},
+			{ID: 3, Path: "/src/p/version.go", Line: 5, Col: 3, Operator: "SDL", Original: "return true", Mutated: "", Compiled: true},
+			{ID: 4, Path: "/src/a.go", Line: 2, Col: 2, Operator: "SDL", Original: "return 1", Mutated: "", Compiled: true},
+			{ID: 5, Path: "/src/a.go", Line: 7, Col: 9, Operator: "COR", Original: "false", Mutated: "true", Compiled: false},
 		},
 		Results: []killmatrix.Result{
 			{MutantID: 1, TestID: 1, Status: killmatrix.Timeout},
@@ -220,7 +220,7 @@ func TestReportGitHub(t *testing.T) {
 func TestReportGitHubEscapes(t *testing.T) {
 	m := &killmatrix.Matrix{
 		Mutants: []killmatrix.Mutant{
-			{ID: 1, Path: "/src/a,b:c%d.go", Line: 3, Col: 2, Operator: mutant.AOR, Original: "x % 100\r\n+ y", Mutated: "x * 100\n+ y", Compiled: true},
+			{ID: 1, Path: "/src/a,b:c%d.go", Line: 3, Col: 2, Operator: "AOR", Original: "x % 100\r\n+ y", Mutated: "x * 100\n+ y", Compiled: true},
 		},
 		Results: []killmatrix.Result{
 			{MutantID: 1, TestID: 1, Status: killmatrix.Survived},
@@ -234,8 +234,8 @@ func TestReportGitHubEscapes(t *testing.T) {
 func TestReportGitHubEmpty(t *testing.T) {
 	m := &killmatrix.Matrix{
 		Mutants: []killmatrix.Mutant{
-			{ID: 1, Path: "/src/a.go", Line: 4, Col: 6, Operator: mutant.ROR, Original: "b > 0", Mutated: "b >= 0", Compiled: true},
-			{ID: 2, Path: "/src/a.go", Line: 7, Col: 9, Operator: mutant.COR, Original: "false", Mutated: "true", Compiled: false},
+			{ID: 1, Path: "/src/a.go", Line: 4, Col: 6, Operator: "ROR", Original: "b > 0", Mutated: "b >= 0", Compiled: true},
+			{ID: 2, Path: "/src/a.go", Line: 7, Col: 9, Operator: "COR", Original: "false", Mutated: "true", Compiled: false},
 		},
 		Results: []killmatrix.Result{
 			{MutantID: 1, TestID: 1, Status: killmatrix.Killed},
@@ -247,7 +247,7 @@ func TestReportGitHubEmpty(t *testing.T) {
 }
 
 func TestPick(t *testing.T) {
-	c := func(op mutant.Operator, original, mutated string, reached, infected int) killmatrix.Candidate {
+	c := func(op string, original, mutated string, reached, infected int) killmatrix.Candidate {
 		return killmatrix.Candidate{Path: "/src/p.go", Line: 7, Operator: op, Original: original, Mutated: mutated, Reached: reached, Infected: infected}
 	}
 	show := func(cs []killmatrix.Candidate) string {
@@ -256,10 +256,10 @@ func TestPick(t *testing.T) {
 	}
 	// Every test that reaches the line infects every mutant: the fewest win.
 	cs := []killmatrix.Candidate{
-		c(mutant.ROR, "n > 0", "n >= 0", 4, 3),
-		c(mutant.ROR, "n > 0", "n < 0", 4, 1),
-		c(mutant.COR, "n > 0 && ok", "true", 4, 2),
-		c(mutant.COR, "ok", "false", 4, 4),
+		c("ROR", "n > 0", "n >= 0", 4, 3),
+		c("ROR", "n > 0", "n < 0", 4, 1),
+		c("COR", "n > 0 && ok", "true", 4, 2),
+		c("COR", "ok", "false", 4, 4),
 	}
 	assert.EqualText(t, show(cs), "ROR n > 0→n < 0")
 	// A mutant no test infects shows only when it is an untaken branch.
@@ -271,9 +271,11 @@ func TestPick(t *testing.T) {
 	cs[3].Infected, cs[3].Reached = 0, 2
 	assert.EqualText(t, show(cs), "COR ok→false")
 	// Only a condition forced true or false counts as an untaken branch.
-	cs[3].Operator = mutant.ROR
+	cs[3].Operator = "ROR"
 	assert.EqualText(t, show(cs), "COR n > 0 && ok→true")
-	cs[3].Operator = mutant.COR
+	cs[3].Operator = "AOR"
+	assert.EqualText(t, show(cs), "COR n > 0 && ok→true")
+	cs[3].Operator = "COR"
 	// A nil check forced either way is mostly a defensive path.
 	cs[2].Original, cs[3].Original = "err != nil", "p == nil"
 	assert.EqualText(t, show(cs), "ROR n > 0→n < 0")
@@ -312,12 +314,12 @@ func TestReportOrderingAndFallbacks(t *testing.T) {
 	// Deliberately unsorted by verdict rank, path, and line.
 	m := &killmatrix.Matrix{
 		Mutants: []killmatrix.Mutant{
-			{ID: 1, Path: "/src/b.go", Line: 1, Col: 6, Operator: mutant.ROR, Original: "c > 0", Mutated: "c >= 0", Compiled: true},
-			{ID: 2, Path: "/src/a.go", Line: 4, Col: 6, Operator: mutant.ROR, Original: "b > 0", Mutated: "b >= 0", Compiled: true},
-			{ID: 3, Path: "/src/a.go", Line: 1, Col: 6, Operator: mutant.ROR, Original: "a > 0", Mutated: "a >= 0", Compiled: true},
-			{ID: 4, Path: "/src/missing.go", Line: 1, Col: 1, Operator: mutant.SDL, Original: "x++", Mutated: "", Compiled: true},
-			{ID: 5, Path: "/src/b.go", Line: 2, Col: 2, Operator: mutant.SDL, Original: "return 3", Mutated: "", Compiled: true},
-			{ID: 6, Path: "/src/a.go", Line: 2, Col: 2, Operator: mutant.SDL, Original: "return 1", Mutated: "", Compiled: false},
+			{ID: 1, Path: "/src/b.go", Line: 1, Col: 6, Operator: "ROR", Original: "c > 0", Mutated: "c >= 0", Compiled: true},
+			{ID: 2, Path: "/src/a.go", Line: 4, Col: 6, Operator: "ROR", Original: "b > 0", Mutated: "b >= 0", Compiled: true},
+			{ID: 3, Path: "/src/a.go", Line: 1, Col: 6, Operator: "ROR", Original: "a > 0", Mutated: "a >= 0", Compiled: true},
+			{ID: 4, Path: "/src/missing.go", Line: 1, Col: 1, Operator: "SDL", Original: "x++", Mutated: "", Compiled: true},
+			{ID: 5, Path: "/src/b.go", Line: 2, Col: 2, Operator: "SDL", Original: "return 3", Mutated: "", Compiled: true},
+			{ID: 6, Path: "/src/a.go", Line: 2, Col: 2, Operator: "SDL", Original: "return 1", Mutated: "", Compiled: false},
 		},
 		Results: []killmatrix.Result{
 			{MutantID: 1, TestID: 1, Status: killmatrix.Timeout},
@@ -450,7 +452,7 @@ func TestLineChange(t *testing.T) {
 func TestReportGitHubPathOutsideRoot(t *testing.T) {
 	m := &killmatrix.Matrix{
 		Mutants: []killmatrix.Mutant{
-			{ID: 1, Path: "/src/a.go", Line: 4, Col: 6, Operator: mutant.ROR, Original: "b > 0", Mutated: "b >= 0", Compiled: true},
+			{ID: 1, Path: "/src/a.go", Line: 4, Col: 6, Operator: "ROR", Original: "b > 0", Mutated: "b >= 0", Compiled: true},
 		},
 		Results: []killmatrix.Result{
 			{MutantID: 1, TestID: 1, Status: killmatrix.Survived},
@@ -465,7 +467,7 @@ func TestReportGitHubPathOutsideRoot(t *testing.T) {
 func TestRender(t *testing.T) {
 	m := &killmatrix.Matrix{
 		Mutants: []killmatrix.Mutant{
-			{ID: 1, Path: "/src/a.go", Line: 1, Col: 4, Operator: mutant.ROR, Original: "b > 0", Mutated: "b >= 0", Compiled: true},
+			{ID: 1, Path: "/src/a.go", Line: 1, Col: 4, Operator: "ROR", Original: "b > 0", Mutated: "b >= 0", Compiled: true},
 		},
 		Results: []killmatrix.Result{
 			{MutantID: 1, TestID: 1, Status: killmatrix.Survived},
@@ -584,7 +586,7 @@ func TestRenderSkippedAndPerFile(t *testing.T) {
 func TestRenderSkippedOtherOutputs(t *testing.T) {
 	m := &killmatrix.Matrix{
 		Mutants: []killmatrix.Mutant{
-			{ID: 1, Path: "/src/a.go", Line: 1, Col: 4, Operator: mutant.ROR, Original: "b > 0", Mutated: "b >= 0", Compiled: true},
+			{ID: 1, Path: "/src/a.go", Line: 1, Col: 4, Operator: "ROR", Original: "b > 0", Mutated: "b >= 0", Compiled: true},
 		},
 		Results: []killmatrix.Result{
 			{MutantID: 1, TestID: 1, Status: killmatrix.Killed},
@@ -614,8 +616,8 @@ func TestRenderSkippedOtherOutputs(t *testing.T) {
 func TestReportNamesTestsReachingASurvivor(t *testing.T) {
 	m := &killmatrix.Matrix{
 		Mutants: []killmatrix.Mutant{
-			{ID: 1, Path: "/src/p.go", Line: 2, Col: 3, Operator: mutant.ROR, Original: "a > b", Mutated: "a >= b", Compiled: true},
-			{ID: 2, Path: "/src/p.go", Line: 3, Col: 3, Operator: mutant.ROR, Original: "a < b", Mutated: "a <= b", Compiled: true},
+			{ID: 1, Path: "/src/p.go", Line: 2, Col: 3, Operator: "ROR", Original: "a > b", Mutated: "a >= b", Compiled: true},
+			{ID: 2, Path: "/src/p.go", Line: 3, Col: 3, Operator: "ROR", Original: "a < b", Mutated: "a <= b", Compiled: true},
 		},
 		Tests: []killmatrix.Test{{ID: 1, Name: "TestA"}, {ID: 2, Name: "TestB"}, {ID: 3, Name: "TestC"}, {ID: 4, Name: "TestD"}},
 		Results: []killmatrix.Result{
@@ -644,7 +646,7 @@ func TestReportNamesTestsReachingASurvivor(t *testing.T) {
 func TestReportGroupsSubtestsOfOneTable(t *testing.T) {
 	m := &killmatrix.Matrix{
 		Mutants: []killmatrix.Mutant{
-			{ID: 1, Path: "/src/p.go", Line: 2, Col: 3, Operator: mutant.ROR, Original: "a > b", Mutated: "a >= b", Compiled: true},
+			{ID: 1, Path: "/src/p.go", Line: 2, Col: 3, Operator: "ROR", Original: "a > b", Mutated: "a >= b", Compiled: true},
 		},
 		Tests: []killmatrix.Test{
 			{ID: 1, Name: "TestCommands/up_feat-a"},
@@ -678,7 +680,7 @@ func TestReportGroupsSubtestsOfOneTable(t *testing.T) {
 func TestReportNamesOnlyTestsThatPassed(t *testing.T) {
 	m := &killmatrix.Matrix{
 		Mutants: []killmatrix.Mutant{
-			{ID: 1, Path: "/src/p.go", Line: 2, Col: 3, Operator: mutant.ROR, Original: "a > b", Mutated: "a >= b", Compiled: true},
+			{ID: 1, Path: "/src/p.go", Line: 2, Col: 3, Operator: "ROR", Original: "a > b", Mutated: "a >= b", Compiled: true},
 		},
 		Tests: []killmatrix.Test{{ID: 1, Name: "TestA"}, {ID: 2, Name: "TestFlaky"}},
 		Results: []killmatrix.Result{
@@ -719,7 +721,7 @@ func TestChooseReturnsIgnoredLines(t *testing.T) {
 func TestRenderIgnored(t *testing.T) {
 	m := &killmatrix.Matrix{
 		Mutants: []killmatrix.Mutant{
-			{ID: 1, Path: "/src/a.go", Line: 1, Col: 4, Operator: mutant.ROR, Original: "b > 0", Mutated: "b >= 0", Compiled: true},
+			{ID: 1, Path: "/src/a.go", Line: 1, Col: 4, Operator: "ROR", Original: "b > 0", Mutated: "b >= 0", Compiled: true},
 		},
 		Results: []killmatrix.Result{{MutantID: 1, TestID: 1, Status: killmatrix.Killed}},
 		Ignored: []killmatrix.Ignored{
@@ -763,9 +765,9 @@ func TestReportSaysWhenASurvivorMakesAComparisonConstant(t *testing.T) {
 	m := &killmatrix.Matrix{
 		Tests: []killmatrix.Test{{ID: 1, Name: "TestLabel"}},
 		Mutants: []killmatrix.Mutant{
-			{ID: 1, Path: "/src/p.go", Line: 4, Col: 12, Operator: mutant.ROR, Original: `name != ""`, Mutated: `name >= ""`, Always: "true", Compiled: true},
-			{ID: 2, Path: "/src/p.go", Line: 7, Col: 7, Operator: mutant.ROR, Original: "n > 0", Mutated: "n < 0", Always: "false", Compiled: true},
-			{ID: 3, Path: "/src/p.go", Line: 7, Col: 7, Operator: mutant.ROR, Original: "n > 0", Mutated: "n <= 0", Compiled: true},
+			{ID: 1, Path: "/src/p.go", Line: 4, Col: 12, Operator: "ROR", Original: `name != ""`, Mutated: `name >= ""`, Always: "true", Compiled: true},
+			{ID: 2, Path: "/src/p.go", Line: 7, Col: 7, Operator: "ROR", Original: "n > 0", Mutated: "n < 0", Always: "false", Compiled: true},
+			{ID: 3, Path: "/src/p.go", Line: 7, Col: 7, Operator: "ROR", Original: "n > 0", Mutated: "n <= 0", Compiled: true},
 		},
 		Results: []killmatrix.Result{
 			{MutantID: 1, TestID: 1, Status: killmatrix.Survived},
@@ -804,8 +806,8 @@ func TestReportSaysWhenASurvivorIsOnAnErrorPath(t *testing.T) {
 	m := &killmatrix.Matrix{
 		Tests: []killmatrix.Test{{ID: 1, Name: "TestLoad"}},
 		Mutants: []killmatrix.Mutant{
-			{ID: 1, Path: "/src/p.go", Line: 8, Col: 15, Operator: mutant.ERR, Original: "return nil, err", Mutated: "return nil, nil", ErrorPath: true, Compiled: true},
-			{ID: 2, Path: "/src/p.go", Line: 10, Col: 9, Operator: mutant.ERR, Original: "return data, nil", Mutated: "return nil, nil", Compiled: true},
+			{ID: 1, Path: "/src/p.go", Line: 8, Col: 15, Operator: "ERR", Original: "return nil, err", Mutated: "return nil, nil", ErrorPath: true, Compiled: true},
+			{ID: 2, Path: "/src/p.go", Line: 10, Col: 9, Operator: "ERR", Original: "return data, nil", Mutated: "return nil, nil", Compiled: true},
 		},
 		Results: []killmatrix.Result{
 			{MutantID: 1, TestID: 1, Status: killmatrix.Survived},
@@ -836,8 +838,8 @@ func TestReportKeepsTheConstantNoteToSurvivors(t *testing.T) {
 	src := "package p\n\nfunc f(s string) bool {\n\treturn s != \"\"\n}\n"
 	m := &killmatrix.Matrix{
 		Mutants: []killmatrix.Mutant{
-			{ID: 1, Path: "/src/p.go", Line: 4, Col: 11, Operator: mutant.ROR, Original: `s != ""`, Mutated: `s >= ""`, Always: "true", Compiled: true},
-			{ID: 2, Path: "/src/p.go", Line: 4, Col: 11, Operator: mutant.ROR, Original: `s != ""`, Mutated: `s < ""`, Always: "false", Compiled: true},
+			{ID: 1, Path: "/src/p.go", Line: 4, Col: 11, Operator: "ROR", Original: `s != ""`, Mutated: `s >= ""`, Always: "true", Compiled: true},
+			{ID: 2, Path: "/src/p.go", Line: 4, Col: 11, Operator: "ROR", Original: `s != ""`, Mutated: `s < ""`, Always: "false", Compiled: true},
 		},
 		Results: []killmatrix.Result{
 			{MutantID: 1, TestID: 1, Status: killmatrix.Timeout},
@@ -860,7 +862,7 @@ func TestReportKeepsTheConstantNoteToSurvivors(t *testing.T) {
 func TestReportTimeoutBudget(t *testing.T) {
 	m := &killmatrix.Matrix{
 		Mutants: []killmatrix.Mutant{
-			{ID: 1, Path: "/src/a.go", Line: 4, Col: 6, Operator: mutant.ROR, Original: "b > 0", Mutated: "b >= 0", Compiled: true},
+			{ID: 1, Path: "/src/a.go", Line: 4, Col: 6, Operator: "ROR", Original: "b > 0", Mutated: "b >= 0", Compiled: true},
 		},
 		Results: []killmatrix.Result{
 			{MutantID: 1, TestID: 1, Status: killmatrix.Timeout},
@@ -883,7 +885,7 @@ func TestReportTimeoutBudget(t *testing.T) {
 func TestReportTimeoutBudgetPlural(t *testing.T) {
 	m := &killmatrix.Matrix{
 		Mutants: []killmatrix.Mutant{
-			{ID: 1, Path: "/src/a.go", Line: 4, Col: 6, Operator: mutant.ROR, Original: "b > 0", Mutated: "b >= 0", Compiled: true},
+			{ID: 1, Path: "/src/a.go", Line: 4, Col: 6, Operator: "ROR", Original: "b > 0", Mutated: "b >= 0", Compiled: true},
 		},
 		Results:       []killmatrix.Result{{MutantID: 1, TestID: 1, Status: killmatrix.Killed}},
 		TimeoutBudget: 5 * time.Second,
@@ -899,7 +901,7 @@ func TestReportTimeoutBudgetPlural(t *testing.T) {
 func TestReportNoTimeoutBudgetLine(t *testing.T) {
 	m := &killmatrix.Matrix{
 		Mutants: []killmatrix.Mutant{
-			{ID: 1, Path: "/src/a.go", Line: 4, Col: 6, Operator: mutant.ROR, Original: "b > 0", Mutated: "b >= 0", Compiled: true},
+			{ID: 1, Path: "/src/a.go", Line: 4, Col: 6, Operator: "ROR", Original: "b > 0", Mutated: "b >= 0", Compiled: true},
 		},
 		Results:       []killmatrix.Result{{MutantID: 1, TestID: 1, Status: killmatrix.Killed}},
 		TimeoutBudget: 5 * time.Second,

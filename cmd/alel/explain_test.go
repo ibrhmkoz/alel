@@ -18,9 +18,9 @@ func TestExplain(t *testing.T) {
 	read := func(string) ([]byte, error) { return []byte(src), nil }
 	m := &killmatrix.Matrix{
 		Mutants: []killmatrix.Mutant{
-			{ID: 1, Path: "/src/p/version.go", Line: 4, Col: 5, Operator: mutant.ROR, Original: "len(v) > 128", Mutated: "len(v) >= 128", Compiled: true, Schema: true},
-			{ID: 2, Path: "/src/p/version.go", Line: 4, Col: 5, Operator: mutant.ROR, Original: "len(v) > 128", Mutated: "len(v) < 128", Compiled: true, Schema: true},
-			{ID: 3, Path: "/src/p/other.go", Line: 4, Col: 5, Operator: mutant.ROR, Original: "x", Mutated: "y", Compiled: true, Schema: true},
+			{ID: 1, Path: "/src/p/version.go", Line: 4, Col: 5, Operator: "ROR", Original: "len(v) > 128", Mutated: "len(v) >= 128", Compiled: true, Schema: true},
+			{ID: 2, Path: "/src/p/version.go", Line: 4, Col: 5, Operator: "ROR", Original: "len(v) > 128", Mutated: "len(v) < 128", Compiled: true, Schema: true},
+			{ID: 3, Path: "/src/p/other.go", Line: 4, Col: 5, Operator: "ROR", Original: "x", Mutated: "y", Compiled: true, Schema: true},
 		},
 		Tests: []killmatrix.Test{{ID: 1, Name: "TestShort"}, {ID: 2, Name: "TestLong"}, {ID: 3, Name: "TestWithAVeryLongName"}},
 		Results: []killmatrix.Result{
@@ -53,7 +53,7 @@ func TestExplain(t *testing.T) {
 func TestExplainLineReachedByOneTest(t *testing.T) {
 	m := &killmatrix.Matrix{
 		Mutants: []killmatrix.Mutant{
-			{ID: 1, Path: "/src/p.go", Line: 2, Col: 3, Operator: mutant.SDL, Original: "return true", Compiled: true, Schema: true},
+			{ID: 1, Path: "/src/p.go", Line: 2, Col: 3, Operator: "SDL", Original: "return true", Compiled: true, Schema: true},
 		},
 		Tests: []killmatrix.Test{{ID: 1, Name: "TestA"}, {ID: 2, Name: "TestB"}},
 		Results: []killmatrix.Result{
@@ -75,7 +75,7 @@ func TestExplainLineReachedByOneTest(t *testing.T) {
 func TestExplainNoTestReachesLine(t *testing.T) {
 	m := &killmatrix.Matrix{
 		Mutants: []killmatrix.Mutant{
-			{ID: 1, Path: "/src/p.go", Line: 2, Col: 2, Operator: mutant.COR, Original: "false", Mutated: "true", Compiled: true, Schema: true},
+			{ID: 1, Path: "/src/p.go", Line: 2, Col: 2, Operator: "COR", Original: "false", Mutated: "true", Compiled: true, Schema: true},
 		},
 		Tests:   []killmatrix.Test{{ID: 1, Name: "TestA"}},
 		Results: []killmatrix.Result{{MutantID: 1, TestID: 1, Status: killmatrix.Survived, Skipped: true}},
@@ -95,7 +95,7 @@ func TestExplainNoTestReachesLine(t *testing.T) {
 func TestExplainMutantBuiltOnItsOwn(t *testing.T) {
 	m := &killmatrix.Matrix{
 		Mutants: []killmatrix.Mutant{
-			{ID: 1, Path: "/src/p.go", Line: 2, Col: 2, Operator: mutant.SDL, Original: "panic(x)", Compiled: true},
+			{ID: 1, Path: "/src/p.go", Line: 2, Col: 2, Operator: "SDL", Original: "panic(x)", Compiled: true},
 		},
 		Tests: []killmatrix.Test{{ID: 1, Name: "TestA"}, {ID: 2, Name: "TestB"}},
 		Results: []killmatrix.Result{

@@ -194,10 +194,10 @@ func (rp *repo) strategies() []strategy {
 	}
 	ss := []strategy{{name: "all", pick: where(func(killmatrix.Mutant) bool { return true })}}
 	for _, op := range ops {
-		ss = append(ss, strategy{name: string(op) + " only", pick: where(func(m killmatrix.Mutant) bool { return m.Operator == op })})
+		ss = append(ss, strategy{name: string(op) + " only", pick: where(func(m killmatrix.Mutant) bool { return m.Operator == string(op) })})
 	}
 	for _, op := range ops {
-		ss = append(ss, strategy{name: "all but " + string(op), pick: where(func(m killmatrix.Mutant) bool { return m.Operator != op })})
+		ss = append(ss, strategy{name: "all but " + string(op), pick: where(func(m killmatrix.Mutant) bool { return m.Operator != string(op) })})
 	}
 	ss = append(ss,
 		strategy{name: "all but repaired", pick: where(func(m killmatrix.Mutant) bool { return !m.Repaired })},

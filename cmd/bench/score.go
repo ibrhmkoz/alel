@@ -62,7 +62,7 @@ type reference struct {
 func newReference(module string, m, rerun *killmatrix.Matrix) *reference {
 	ref := &reference{keys: map[string]int{}, stable: map[int]bool{}}
 	refKey := func(mu killmatrix.Mutant) string {
-		return key(strings.TrimPrefix(mu.Pkg, module), mu.File, mu.Line, mu.Col, string(mu.Operator), mu.Original, mu.Mutated)
+		return key(strings.TrimPrefix(mu.Pkg, module), mu.File, mu.Line, mu.Col, mu.Operator, mu.Original, mu.Mutated)
 	}
 	vs := m.Verdicts()
 	again := map[string]killmatrix.Verdict{}

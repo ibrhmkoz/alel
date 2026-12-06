@@ -95,7 +95,7 @@ func pick(cs []killmatrix.Candidate) int {
 
 func untakenBranch(mu killmatrix.Mutant) bool {
 	forced := mu.Mutated == "true" || mu.Mutated == "false" || strings.HasSuffix(mu.Mutated, "return true }()") || strings.HasSuffix(mu.Mutated, "return false }()")
-	return mu.Operator == mutant.COR && forced && !strings.Contains(mu.Original, "nil")
+	return mu.Operator == string(mutant.COR) && forced && !strings.Contains(mu.Original, "nil")
 }
 
 // listed returns the mutants a report lists, survived first, then not
@@ -266,7 +266,7 @@ type jsonMutant struct {
 	File     string             `json:"file"`
 	Line     int                `json:"line"`
 	Col      int                `json:"col"`
-	Operator mutant.Operator    `json:"operator"`
+	Operator string             `json:"operator"`
 	Original string             `json:"original"`
 	Mutated  string             `json:"mutated"`
 	Verdict  killmatrix.Verdict `json:"verdict"`

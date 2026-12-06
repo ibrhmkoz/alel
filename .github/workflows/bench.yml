@@ -62,6 +62,7 @@ jobs:
             mise.lock
             mise.toml
             internal/baseline/**
+            internal/kill/**
             internal/killmatrix/**
             internal/mutant/**
             internal/mutate/**

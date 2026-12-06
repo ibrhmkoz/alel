@@ -334,6 +334,18 @@ is small, and the item gets cheaper.
   compiler's output. The package imports `overlay` and `schemata` only
   (not `mutant`: it takes ids, files and lines). `mutate` keeps the log
   lines and the `BuildMS` share.
+- **Step 8.** `kill.Runner` holds the settings and two role funcs, `Run` and
+  `RunBatch`, which carry the binary, the directory, the environment and
+  the caller's gate. `Tests` and `Settle` are plain methods: `Settle` takes
+  the results in place and the mutant ids, as the old code did, and the
+  `recheck` status stays unexported (no `Pending` type: nothing needed it).
+  `Budget` is a type with `NewBudget` and `Unrechecked`. The runner-level
+  tests of the old code stay in `mutate` for behavior; `kill` has tests of
+  its own against one fixture binary driven by a plan file (what each test
+  does for each mutant id), because alel runs only a package's own tests.
+  The cancellation tests moved from `mutate`. Lesson: a test helper that
+  builds in `os.MkdirTemp` must clean up. 9600 fixture dirs filled `/tmp`
+  during the mutation run and made the verdicts wrong.
 - **Step 11, last: names.** The owner wants short, warm, one-word names in
   the style of BurntSushi's libraries (`walkdir`, `memchr`, `globset`,
   `bstr`, `jiff`, `fst`, `ignore`, `termcolor`), not `killmatrix`,

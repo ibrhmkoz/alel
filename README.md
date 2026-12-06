@@ -101,6 +101,7 @@ Defaults come from measurements on 10 libraries and 3 services (`make measuremen
 | `internal/mutate` | Runs tests against mutants and builds the kill matrix (`Runner`) |
 | `internal/verdictcache` | Keeps verdicts of a package between runs and says which still hold |
 | `internal/baseline` | Finds which tests are stable, how long they take, what they reach (`Measure`) |
+| `internal/kill` | Finds which tests kill one mutant in one test binary (`Runner.Tests`, `Settle`) |
 | `internal/overlay` | Writes the files `go build -overlay` reads, to build with some files replaced |
 | `internal/schemabuild` | Builds a test binary with many mutants embedded, dropping the ones the compiler rejects |
 | `cmd/alel` | CLI |

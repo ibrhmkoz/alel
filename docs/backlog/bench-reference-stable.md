@@ -1,6 +1,7 @@
 ---
 title: A stable reference so the metric can see small wins
-status: open
+status: in-progress
+assignee: bench-reference-stable
 labels: [metric]
 ---
 

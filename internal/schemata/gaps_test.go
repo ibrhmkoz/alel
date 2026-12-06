@@ -1,4 +1,4 @@
-package mutant_test
+package schemata_test
 
 import (
 	"fmt"
@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/ibrhmkoz/alel/internal/mutant"
+	"github.com/ibrhmkoz/alel/internal/schemata"
 	"github.com/ibrhmkoz/alel/pkg/assert"
 )
 
@@ -29,7 +30,7 @@ func embedCheck(t testing.TB, src string, makeIDs func(ms []mutant.Mutant) []int
 		t.Fatal(err)
 	}
 	ms := mutant.Find(fset, f, []byte(src), info)
-	out, emb := mutant.Embed(fset, f, []byte(src), info, makeIDs(ms))
+	out, emb := schemata.Embed(fset, f, []byte(src), info, makeIDs(ms))
 	return ms, out, emb
 }
 
@@ -105,7 +106,7 @@ func emptyRes() () { return }
 	t.Run("WithGo121 comment before build tag", func(t *testing.T) {
 		t.Parallel()
 		in := "// Copyright notice\n\n//go:build linux\n\npackage p\n"
-		got := mutant.WithGo121([]byte(in), "/abs/p.go")
+		got := schemata.WithGo121([]byte(in), "/abs/p.go")
 		assert.EqualText(t, string(got), `
 			// Copyright notice
 

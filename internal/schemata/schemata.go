@@ -1,4 +1,10 @@
-package mutant
+// Package schemata builds many mutants into one Go source file, each
+// switched on at run time by its id (mutant schemata: Untch, Offutt and
+// Harrold, ISSTA 1993). One build then serves every mutant.
+//
+// Embed rewrites a file, and Runtime is the Go source the rewritten files
+// call.
+package schemata
 
 import (
 	"bytes"
@@ -9,6 +15,8 @@ import (
 	"math"
 	"slices"
 	"strings"
+
+	"github.com/ibrhmkoz/alel/internal/mutant"
 )
 
 // EnvVar names the environment variable that picks, by id, the mutant a
@@ -33,7 +41,7 @@ const ReachEnvVar = "ALEL_REACH"
 // panics and test output do not move. It calls helpers that Runtime
 // defines.
 func Embed(fset *token.FileSet, file *ast.File, src []byte, info *types.Info, ids []int) (out []byte, embedded []bool) {
-	ms := Find(fset, file, src, info)
+	ms := mutant.Find(fset, file, src, info)
 	e := &embedder{fset: fset, src: src, info: info, groups: map[span][]*site{}, results: resultTypes(file, info), listed: listed(file)}
 	embedded = make([]bool, len(ms))
 	// x += y has two sites: the statement, deleted, and its operator.
@@ -46,15 +54,16 @@ func Embed(fset *token.FileSet, file *ast.File, src []byte, info *types.Info, id
 		if i >= len(ids) || ids[i] == 0 || !e.embeddable(m) {
 			continue
 		}
-		k := key{m.node, m.Operator == SDL}
+		node, to := m.Change()
+		k := key{node, m.Operator == mutant.SDL} //alel:ignore >= is the same: no operator sorts after "SDL"
 		s, ok := sites[k]
 		if !ok {
-			s = &site{node: m.node, op: m.Operator}
+			s = &site{node: node, op: m.Operator}
 			sites[k] = s
 			sp := e.span(s)
 			e.groups[sp] = append(e.groups[sp], s)
 		}
-		s.alts = append(s.alts, alt{m.alt, ids[i]})
+		s.alts = append(s.alts, alt{to, ids[i]})
 		embedded[i] = true
 	}
 	for sp, g := range e.groups {
@@ -160,7 +169,7 @@ type span struct{ from, to int }
 
 type site struct {
 	node ast.Node
-	op   Operator
+	op   mutant.Operator
 	alts []alt
 }
 
@@ -174,7 +183,7 @@ type alt struct {
 // expression it is.
 func (s *site) rank() int {
 	switch {
-	case s.op == SDL:
+	case s.op == mutant.SDL: //alel:ignore >= is the same: no operator sorts after "SDL"
 		return 0
 	case isNode[*ast.IfStmt](s.node):
 		return 1
@@ -214,7 +223,7 @@ func (e *embedder) span(s *site) span {
 	case *ast.IfStmt:
 		return e.spanOf(n.Cond)
 	case *ast.ReturnStmt:
-		if s.op == ERR {
+		if s.op == mutant.ERR { //alel:ignore <= is the same: a return site is ERR or SDL, and "SDL" sorts after "ERR"
 			return e.spanOf(n.Results[len(n.Results)-1])
 		}
 	}
@@ -223,7 +232,7 @@ func (e *embedder) span(s *site) span {
 
 func (e *embedder) text(sp span) string {
 	if g, ok := e.groups[sp]; ok {
-		return fit(e.src, sp.from, e.wrap(sp, g))
+		return mutant.Fit(e.src, sp.from, e.wrap(sp, g))
 	}
 	return e.inside(sp)
 }
@@ -236,7 +245,7 @@ func (e *embedder) inside(sp span) string {
 			continue
 		}
 		b.Write(e.src[at:g.from])
-		b.WriteString(fit(e.src, g.from, e.wrap(g, e.groups[g])))
+		b.WriteString(mutant.Fit(e.src, g.from, e.wrap(g, e.groups[g])))
 		at = g.to
 	}
 	b.Write(e.src[at:sp.to])
@@ -251,7 +260,7 @@ func (e *embedder) wrap(sp span, g []*site) string {
 		s = e.binary(n, inner)
 		g = g[:len(g)-1]
 	case *ast.AssignStmt:
-		if inner.op == AOR {
+		if inner.op == mutant.AOR { //alel:ignore <= is the same: only an AOR site sorts at or before "AOR"
 			s = e.opAssign(n, inner)
 			g = g[:len(g)-1]
 			break
@@ -262,7 +271,7 @@ func (e *embedder) wrap(sp span, g []*site) string {
 	}
 	for _, site := range slices.Backward(g) {
 		switch {
-		case site.op == SDL:
+		case site.op == mutant.SDL: //alel:ignore >= is the same: no operator sorts after "SDL"
 			s = fmt.Sprintf("if !_mutOn(%d) { %s }", site.alts[0].id, s)
 		case isNode[*ast.IfStmt](site.node):
 			s = fmt.Sprintf("_mutCond(func() bool { return %s }, %d, %d, %v)", s, site.id("true"), site.id("false"), e.pure(site.node.(*ast.IfStmt).Cond))
@@ -277,6 +286,8 @@ func (e *embedder) wrap(sp span, g []*site) string {
 }
 
 var (
+	relational      = mutant.Relational()
+	arithmetic      = mutant.Arithmetic()
 	relationalNames = []string{"_mutLSS", "_mutLEQ", "_mutGTR", "_mutGEQ", "_mutEQL", "_mutNEQ"}
 	arithmeticNames = []string{"_mutADD", "_mutSUB", "_mutMUL", "_mutQUO", "_mutREM"}
 )
@@ -320,7 +331,7 @@ func (e *embedder) binary(n *ast.BinaryExpr, s *site) string {
 	case slices.Contains(relational, n.Op) && !e.ordered(n.X) && !e.ordered(n.Y):
 		// Values without an order only swap == and !=, and maps, slices
 		// and funcs are not comparable: negate the comparison as written.
-		return fmt.Sprintf("_mutNot(%s %s %s, %d)", x, n.Op, y, s.id(negate(n.Op).String()))
+		return fmt.Sprintf("_mutNot(%s %s %s, %d)", x, n.Op, y, s.id(mutant.Negate(n.Op).String()))
 	case slices.Contains(relational, n.Op):
 		return fmt.Sprintf("_mutOrd(%s, %s, %s, %s)", x, y, relationalNames[slices.Index(relational, n.Op)], e.idArray(s, relational))
 	default:
@@ -355,20 +366,18 @@ func (e *embedder) opAssign(n *ast.AssignStmt, s *site) string {
 	return b.String()
 }
 
-func (e *embedder) embeddable(m Mutant) bool {
-	switch n := m.node.(type) {
+func (e *embedder) embeddable(m mutant.Mutant) bool {
+	node, _ := m.Change()
+	switch n := node.(type) {
 	case *ast.IfStmt:
 		return e.isBool(n.Cond)
 	case *ast.ReturnStmt:
-		if m.Operator == SDL {
-			return true
-		}
-		// _mutErr returns error; only a function returning error takes it as is.
+		// Find never deletes a return, so this is an ERR site. _mutErr returns error; only a function returning error takes it as is.
 		return types.Identical(e.results[n], types.Universe.Lookup("error").Type())
 	case *ast.AssignStmt:
 		// A switch is a statement: x += y in a for loop's post or an if's
 		// init cannot become one.
-		return m.Operator == SDL || e.listed[n]
+		return m.Operator == mutant.SDL || e.listed[n] //alel:ignore >= is the same: no operator sorts after "SDL"
 	case *ast.BinaryExpr:
 		if e.info.Types[n].Value != nil || e.typeParam(n.X) || e.typeParam(n.Y) || !e.unify(n.X, n.Y) {
 			return false

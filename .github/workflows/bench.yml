@@ -64,6 +64,7 @@ jobs:
             internal/killmatrix/**
             internal/mutant/**
             internal/mutate/**
+            internal/schemata/**
             internal/verdictcache/**
             pkg/adequacy/**
             pkg/fingerprint/**

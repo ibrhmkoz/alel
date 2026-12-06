@@ -1,6 +1,6 @@
 # Metrik tasarım rehberi
 
-Ibrahim Koz'un rehberi. M v3 bundan geçerek tasarlanır (`docs/backlog/m-v3-review.md`).
+Ibrahim Koz'un rehberi. M v3 bundan geçerek tasarlanır (`docs/backlog/done/m-v3-review.md`).
 
 Kural: her adımda sezgisel hamleyi savun, sonra 2-3 satırlık bir sayı tablosuyla kendin çökert, en küçük düzeltmeyi yaz. Çöküşü göstermeden sonraki adıma geçme.
 

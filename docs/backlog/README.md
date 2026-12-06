@@ -43,10 +43,12 @@ git fetch -q origin && git grep -l 'status: in-progress' $(git for-each-ref --fo
 
 ## Close
 
-In the PR that does the work, set `status: done`. Leave the file for a while for context, delete it when stale; git history keeps it. Items that are rejected after evaluation: `done`, with the decision in `ROADMAP.md` as the item's "Done when" asks.
+In the PR that does the work, set `status: done` and move the file to `docs/backlog/done/` (`git mv`, same name: the id does not change). So `docs/backlog/` lists only work that is open or in progress. Items that are rejected after evaluation: `done`, with the decision in `ROADMAP.md` as the item's "Done when" asks.
 
 ## List
 
 ```sh
 grep -H --exclude=README.md '^status:' docs/backlog/*.md
 ```
+
+Done items: `ls docs/backlog/done/`.

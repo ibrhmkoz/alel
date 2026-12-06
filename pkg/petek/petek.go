@@ -46,15 +46,21 @@ type File struct {
 	Path, Content string
 }
 
-// A name becomes a hostname and an argument to boxd, rex and ssh, so it
-// may not start with a dash or hold anything a shell or DNS would mind.
-var validName = regexp.MustCompile(`^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$`)
+// A name becomes a hostname and an argument to boxd, rex and ssh. This
+// is boxd's own rule, checked here so a bad name fails before boxd runs:
+// a lowercase first letter, then letters, digits and dashes, no dash
+// last, 2 to 63 characters. boxd also reserves every one-letter name.
+var validName = regexp.MustCompile(`^[a-z][a-z0-9-]{0,61}[a-z0-9]$`)
 
 func checkName(name string) error {
-	if !validName.MatchString(name) {
-		return fmt.Errorf("bad VM name %q: lowercase letters, digits and inner dashes, at most 63", name)
+	if validName.MatchString(name) {
+		return nil
 	}
-	return nil
+	msg := fmt.Sprintf("bad VM name %q: start with a lowercase letter, then lowercase letters, digits and dashes; do not end with a dash; 2 to 63 characters", name)
+	if name != "" && name[0] >= '0' && name[0] <= '9' {
+		msg += fmt.Sprintf("; try %q", "item-"+name)
+	}
+	return errors.New(msg)
 }
 
 // rexHost returns the Rex host label for a VM (e.g. "feat-a" -> "feat-a.petek").

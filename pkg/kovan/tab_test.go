@@ -37,9 +37,9 @@ func TestOnlyAgentWithTwoAgents(t *testing.T) {
 
 func TestFindTabOfABadNameFailsBeforeAnythingRuns(t *testing.T) {
 	_, err := FindTab(t.Context(), "Feat", "")
-	assert.EqualText(t, fmt.Sprint(err), `bad VM name "Feat": lowercase letters, digits and inner dashes, at most 63`)
+	assert.EqualText(t, fmt.Sprint(err), `bad VM name "Feat": start with a lowercase letter, then lowercase letters, digits and dashes; do not end with a dash; 2 to 63 characters`)
 	_, err = FindTab(t.Context(), "Feat", "claude")
-	assert.EqualText(t, fmt.Sprint(err), `bad VM name "Feat": lowercase letters, digits and inner dashes, at most 63`)
+	assert.EqualText(t, fmt.Sprint(err), `bad VM name "Feat": start with a lowercase letter, then lowercase letters, digits and dashes; do not end with a dash; 2 to 63 characters`)
 }
 
 func TestHintSaysHowToStartAStoppedVM(t *testing.T) {

@@ -536,5 +536,11 @@ func TestIgnoredSurvivesCacheHit(t *testing.T) {
 	if len(cold.Ignored) == 0 {
 		t.Fatal("cold run ignored nothing")
 	}
+	if cold.Mutants[0].BuildMS == 0 {
+		t.Error("the cold run did not build")
+	}
+	if warm.Mutants[0].BuildMS != 0 {
+		t.Error("the warm run built: it was not a cache hit")
+	}
 	assert.EqualText(t, fmt.Sprint(warm.Ignored), fmt.Sprint(cold.Ignored))
 }

@@ -1,6 +1,6 @@
 ---
 title: "Say when a survivor is likely equivalent, so -strict needs fewer ignores"
-status: open
+status: done
 labels: [cli, metric]
 ---
 

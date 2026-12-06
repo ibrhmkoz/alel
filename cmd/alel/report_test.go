@@ -796,6 +796,40 @@ func TestReportSaysWhenASurvivorMakesAComparisonConstant(t *testing.T) {
 	`)
 }
 
+// A survivor in the body of `if err != nil { return }` is not a sign of
+// redundant code. The note tells the reader which test it needs: one that
+// makes the call fail.
+func TestReportSaysWhenASurvivorIsOnAnErrorPath(t *testing.T) {
+	src := "package p\n\nimport \"os\"\n\nfunc load(name string) ([]byte, error) {\n\tdata, err := os.ReadFile(name)\n\tif err != nil {\n\t\treturn nil, err\n\t}\n\treturn data, nil\n}\n"
+	m := &killmatrix.Matrix{
+		Tests: []killmatrix.Test{{ID: 1, Name: "TestLoad"}},
+		Mutants: []killmatrix.Mutant{
+			{ID: 1, Path: "/src/p.go", Line: 8, Col: 15, Operator: mutant.ERR, Original: "return nil, err", Mutated: "return nil, nil", ErrorPath: true, Compiled: true},
+			{ID: 2, Path: "/src/p.go", Line: 10, Col: 9, Operator: mutant.ERR, Original: "return data, nil", Mutated: "return nil, nil", Compiled: true},
+		},
+		Results: []killmatrix.Result{
+			{MutantID: 1, TestID: 1, Status: killmatrix.Survived},
+			{MutantID: 2, TestID: 1, Status: killmatrix.Survived},
+		},
+	}
+	read := func(path string) ([]byte, error) { return []byte(src), nil }
+	assert.EqualText(t, report(m, "/src", read), `
+		survived  p.go:8  ERR  (error path: needs a test where the call fails)  (1 test passes with it: TestLoad)
+		  -		return nil, err
+		  +		return nil, nil
+
+		survived  p.go:10  ERR  (1 test passes with it: TestLoad)
+		  -	return data, nil
+		  +	return nil, nil
+
+		2 mutants: 0 killed, 2 survived, 0 not covered, 0 timed out, 0 did not build
+	`)
+	assert.EqualText(t, reportGitHub(m, "/src"), `
+		::warning file=p.go,line=8,col=15,title=survived (ERR)::return nil, err -> return nil, nil (error path: needs a test where the call fails)
+		::warning file=p.go,line=10,col=9,title=survived (ERR)::return data, nil -> return nil, nil
+	`)
+}
+
 // Only a survivor gets the note: a mutant no test runs or none failed in
 // time says something else.
 func TestReportKeepsTheConstantNoteToSurvivors(t *testing.T) {

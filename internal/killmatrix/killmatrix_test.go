@@ -619,3 +619,24 @@ func TestRunKeepsAlways(t *testing.T) {
 		name != "" → name >= "": always true
 	`)
 }
+
+// A mutant in an error path keeps the tag the mutant package gave it, so
+// the report can say so.
+func TestRunKeepsErrorPath(t *testing.T) {
+	t.Parallel()
+	r := killmatrix.Runner{Workers: 2, BaselineRuns: 1, TimeoutPad: 500 * time.Millisecond}
+	m, err := r.Run(t.Context(), "testdata", "./readfile")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var paths []string
+	for _, found := range m.Mutants {
+		if found.ErrorPath {
+			paths = append(paths, fmt.Sprintf("%s → %s", found.Original, found.Mutated))
+		}
+	}
+	assert.EqualText(t, strings.Join(paths, "\n"), `
+		err != nil → false
+		return nil, err → return nil, nil
+	`)
+}

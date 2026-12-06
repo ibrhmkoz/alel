@@ -52,6 +52,13 @@ type Mutant struct {
 	// unsigned x. Such a mutant tells only whether a test runs the branch
 	// both ways.
 	Always string
+	// ErrorPath is set when the mutant sits in the body of
+	// `if err != nil { ...; return }`, or turns its condition to false.
+	// Only a test that makes the call fail can kill it. The other
+	// changes to the condition, true and err == nil, any test that
+	// passes the check kills. It is not a sign of equivalence: on the
+	// labeled survivors most of these were a missing test.
+	ErrorPath bool
 	// Arid names why a mutant is in code no one writes a test for, if it
 	// is: logging, metrics, tracing, a capacity hint, a alel:ignore comment
 	// or an if that does only such things (Google's arid nodes). Find keeps
@@ -109,6 +116,9 @@ func (m Mutant) String() string {
 	if m.Equivalent != "" {
 		s += " [equivalent: " + m.Equivalent + "]"
 	}
+	if m.ErrorPath {
+		s += " [error path]"
+	}
 	if m.Always != "" {
 		s += " [always " + m.Always + "]"
 	}
@@ -133,7 +143,44 @@ func Find(fset *token.FileSet, file *ast.File, src []byte, info *types.Info) []M
 	ast.Inspect(file, f.visit)
 	slices.SortStableFunc(f.found, func(a, b Mutant) int { return a.Pos.Offset - b.Pos.Offset })
 	f.markArid(file)
+	f.markErrorPaths(file)
 	return f.found
+}
+
+// markErrorPaths sets ErrorPath on each mutant inside the body of an error
+// path, and on the one that turns its condition to false. An if with an
+// else is not an error path: both branches are normal flow there.
+func (f *finder) markErrorPaths(file *ast.File) {
+	ast.Inspect(file, func(n ast.Node) bool {
+		stmt, ok := n.(*ast.IfStmt)
+		if !ok || stmt.Else != nil {
+			return true
+		}
+		cond, ok := stmt.Cond.(*ast.BinaryExpr)
+		if !ok || cond.Op == token.EQL { //alel:ignore no other operator compares an error with nil
+			return true
+		}
+		checksErr := f.isErr(cond.X) && f.isNil(cond.Y) || f.isNil(cond.X) && f.isErr(cond.Y)
+		if !checksErr {
+			return true
+		}
+		returns := false
+		for _, s := range stmt.Body.List {
+			_, returns = s.(*ast.ReturnStmt)
+		}
+		if !returns {
+			return true
+		}
+		from, to := f.offset(stmt.Body.Pos()), f.offset(stmt.Body.End())
+		for i := range f.found {
+			m := &f.found[i]
+			inBody := from <= m.start && m.end <= to                    //alel:ignore no mutant ends at the closing brace of an if body
+			if inBody || m.node == ast.Node(stmt) && m.alt == "false" { //alel:ignore alt is true or false here, so <= is ==
+				m.ErrorPath = true
+			}
+		}
+		return true
+	})
 }
 
 type aridSpan struct {

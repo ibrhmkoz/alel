@@ -140,7 +140,7 @@ func report(m *killmatrix.Matrix, root string, read func(path string) ([]byte, e
 		v := verdicts[mu.ID]
 		fmt.Fprintf(&b, "%s  %s:%d  %s", v, rel, mu.Line, mu.Operator)
 		if v == killmatrix.VerdictSurvived {
-			b.WriteString(alwaysNote(mu.Always, "  (", ")"))
+			b.WriteString(survivorNote(mu, "  (", ")"))
 		}
 		n, tests := passed[mu.ID], "tests pass"
 		if n == 1 {
@@ -172,6 +172,15 @@ func report(m *killmatrix.Matrix, root string, read func(path string) ([]byte, e
 		fmt.Fprintf(&b, "timeout budget %s spent: %d timeouts were not run again. Raise -timeout-budget to check them.\n", m.TimeoutBudget, m.Unrechecked)
 	}
 	return b.String()
+}
+
+// survivorNote joins the notes a survivor gets, each in before and after.
+func survivorNote(survivor killmatrix.Mutant, before, after string) string {
+	note := alwaysNote(survivor.Always, before, after)
+	if survivor.ErrorPath {
+		note += before + "error path: needs a test where the call fails" + after
+	}
+	return note
 }
 
 // alwaysNote says a survivor made a comparison constant, or nothing. It
@@ -352,7 +361,7 @@ func reportGitHub(m *killmatrix.Matrix, root string) string {
 		msg := mu.Original + " -> " + mutated
 		switch v {
 		case killmatrix.VerdictSurvived:
-			msg += alwaysNote(mu.Always, " (", ")")
+			msg += survivorNote(mu, " (", ")")
 		case killmatrix.VerdictNotCovered:
 			msg += " (no test runs this function)"
 		case killmatrix.VerdictTimeout:

@@ -94,3 +94,14 @@ func TestAppendNilChangesNothing(t *testing.T) {
 		t.Errorf("candidates = %d, want 3", total.Candidates)
 	}
 }
+
+func TestStringWithTestsAndNoMutants(t *testing.T) {
+	t.Parallel()
+	m := &killmatrix.Matrix{
+		Tests: []killmatrix.Test{{ID: 1, Pkg: "p", Name: "TestA", State: killmatrix.OK}},
+	}
+	assert.Prints(t, m, `
+		p
+		  T1 TestA
+	`)
+}

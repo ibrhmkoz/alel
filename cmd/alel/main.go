@@ -31,6 +31,7 @@ import (
 
 	"github.com/ibrhmkoz/alel/internal/killmatrix"
 	"github.com/ibrhmkoz/alel/internal/mutant"
+	"github.com/ibrhmkoz/alel/internal/mutate"
 	"github.com/ibrhmkoz/alel/pkg/unidiff"
 )
 
@@ -168,7 +169,7 @@ func strictOK(verdicts map[int]killmatrix.Verdict) bool {
 	return true
 }
 
-func runner(o options, jobs int, log io.Writer) killmatrix.Runner {
+func runner(o options, jobs int, log io.Writer) mutate.Runner {
 	cacheDir := ""
 	if !o.noCache {
 		// os.UserCacheDir fails only when the environment lacks a cache dir.
@@ -176,7 +177,7 @@ func runner(o options, jobs int, log io.Writer) killmatrix.Runner {
 			cacheDir = filepath.Join(dir, "alel")
 		}
 	}
-	r := killmatrix.Runner{
+	r := mutate.Runner{
 		Workers:      jobs,
 		BaselineRuns: 1,
 		// A test's baseline time already holds its process start; a 100 ms

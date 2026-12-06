@@ -1,11 +1,11 @@
-package killmatrix_test
+package mutate_test
 
 import (
 	"os/exec"
 	"strings"
 	"testing"
 
-	"github.com/ibrhmkoz/alel/internal/killmatrix"
+	"github.com/ibrhmkoz/alel/internal/mutate"
 	"github.com/ibrhmkoz/alel/pkg/assert"
 )
 
@@ -39,7 +39,7 @@ import "testing"
 func TestPos(t *testing.T) { if !Pos(5) || One() != 1 { t.Fatal() } }
 `,
 	})
-	r := killmatrix.Runner{Workers: 1, BaselineRuns: 1}
+	r := mutate.Runner{Workers: 1, BaselineRuns: 1}
 	m, err := r.Run(t.Context(), dir, "./...")
 	if err != nil {
 		t.Fatal(err)

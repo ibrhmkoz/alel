@@ -63,6 +63,7 @@ jobs:
             mise.toml
             internal/killmatrix/**
             internal/mutant/**
+            internal/mutate/**
             pkg/adequacy/**
             pkg/fingerprint/**
             pkg/gotest/**

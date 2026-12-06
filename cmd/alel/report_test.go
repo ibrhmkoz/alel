@@ -12,6 +12,7 @@ import (
 
 	"github.com/ibrhmkoz/alel/internal/killmatrix"
 	"github.com/ibrhmkoz/alel/internal/mutant"
+	"github.com/ibrhmkoz/alel/internal/mutate"
 	"github.com/ibrhmkoz/alel/pkg/assert"
 	"github.com/ibrhmkoz/alel/pkg/unidiff"
 )
@@ -247,15 +248,15 @@ func TestReportGitHubEmpty(t *testing.T) {
 }
 
 func TestPick(t *testing.T) {
-	c := func(op string, original, mutated string, reached, infected int) killmatrix.Candidate {
-		return killmatrix.Candidate{Path: "/src/p.go", Line: 7, Operator: op, Original: original, Mutated: mutated, Reached: reached, Infected: infected}
+	c := func(op string, original, mutated string, reached, infected int) mutate.Candidate {
+		return mutate.Candidate{Path: "/src/p.go", Line: 7, Operator: op, Original: original, Mutated: mutated, Reached: reached, Infected: infected}
 	}
-	show := func(cs []killmatrix.Candidate) string {
+	show := func(cs []mutate.Candidate) string {
 		k := cs[pick(cs)]
 		return fmt.Sprintf("%s %s→%s", k.Operator, k.Original, k.Mutated)
 	}
 	// Every test that reaches the line infects every mutant: the fewest win.
-	cs := []killmatrix.Candidate{
+	cs := []mutate.Candidate{
 		c("ROR", "n > 0", "n >= 0", 4, 3),
 		c("ROR", "n > 0", "n < 0", 4, 1),
 		c("COR", "n > 0 && ok", "true", 4, 2),
@@ -292,9 +293,9 @@ func TestPickHash(t *testing.T) {
 	picks := func(path string) []int {
 		var out []int
 		for line := 1; line <= 40; line++ {
-			var cs []killmatrix.Candidate
+			var cs []mutate.Candidate
 			for range 4 {
-				cs = append(cs, killmatrix.Candidate{Path: path, Line: line, Reached: -1, Infected: -1})
+				cs = append(cs, mutate.Candidate{Path: path, Line: line, Reached: -1, Infected: -1})
 			}
 			out = append(out, pick(cs))
 		}

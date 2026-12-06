@@ -1,6 +1,6 @@
 //go:build unix
 
-package killmatrix
+package mutate
 
 import (
 	"bytes"
@@ -12,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/ibrhmkoz/alel/internal/killmatrix"
 	"github.com/ibrhmkoz/alel/pkg/gotest"
 )
 
@@ -125,9 +126,9 @@ func TestZ(t *testing.T) {
 		d, ctx, cancel := makeRunDir(t, "block-always")
 		defer cancel()
 		r := newRunner(false, 500*time.Millisecond)
-		tests := []Test{{ID: 1, Name: "TestA", BaselineMS: 5, State: OK}}
-		muts := []Mutant{{ID: 1, Compiled: true, Schema: true}}
-		res := [][]Result{{{MutantID: 1, TestID: 1, Status: recheck}}}
+		tests := []killmatrix.Test{{ID: 1, Name: "TestA", BaselineMS: 5, State: killmatrix.OK}}
+		muts := []killmatrix.Mutant{{ID: 1, Compiled: true, Schema: true}}
+		res := [][]killmatrix.Result{{{MutantID: 1, TestID: 1, Status: recheck}}}
 		if err := r.recheck(ctx, d, bin, tests, res, muts); err == nil {
 			t.Fatal("expected cancellation error in recheck")
 		}
@@ -149,8 +150,8 @@ func TestZ(t *testing.T) {
 		defer cancel()
 		r := newRunner(false, 500*time.Millisecond)
 		r.Confirm = false
-		tests := []Test{{ID: 1, Name: "TestA", BaselineMS: 5, State: OK}}
-		mu := Mutant{ID: 1, Compiled: true, Schema: true}
+		tests := []killmatrix.Test{{ID: 1, Name: "TestA", BaselineMS: 5, State: killmatrix.OK}}
+		mu := killmatrix.Mutant{ID: 1, Compiled: true, Schema: true}
 		if _, err := r.runTests(ctx, d, bin, &mu, tests, nil, nil, nil); err == nil {
 			t.Fatal("expected cancellation error in runTests cancelled")
 		}
@@ -163,16 +164,16 @@ func TestZ(t *testing.T) {
 		var logBuf bytes.Buffer
 		r := newRunner(false, 500*time.Millisecond)
 		r.Log = &logBuf
-		tests := []Test{{ID: 1, Name: "TestA", BaselineMS: 5, State: OK}}
-		muNoSchema := Mutant{ID: 1, Compiled: true, Schema: false}
+		tests := []killmatrix.Test{{ID: 1, Name: "TestA", BaselineMS: 5, State: killmatrix.OK}}
+		muNoSchema := killmatrix.Mutant{ID: 1, Compiled: true, Schema: false}
 		res, err := r.runTests(ctx, d, bin, &muNoSchema, tests, nil, nil, nil)
-		if err != nil || len(res) != 1 || res[0].Status != Killed {
+		if err != nil || len(res) != 1 || res[0].Status != killmatrix.Killed {
 			t.Fatalf("non-schema: res=%+v err=%v, want Killed", res, err)
 		}
 		if !strings.Contains(logBuf.String(), "M1 done") {
 			t.Errorf("log = %q, want M1 done", logBuf.String())
 		}
-		muSchema := Mutant{ID: 2, Compiled: true, Schema: true}
+		muSchema := killmatrix.Mutant{ID: 2, Compiled: true, Schema: true}
 		res2, err := r.runTests(ctx, d, bin, &muSchema, tests, nil, nil, nil)
 		if err != nil || len(res2) != 1 || res2[0].Status != recheck {
 			t.Fatalf("schema original-fail: res=%+v err=%v, want recheck", res2, err)
@@ -184,8 +185,8 @@ func TestZ(t *testing.T) {
 		d, ctx, cancel := makeRunDir(t, "fail-then-block")
 		defer cancel()
 		r := newRunner(false, 500*time.Millisecond)
-		tests := []Test{{ID: 1, Name: "TestA", BaselineMS: 5, State: OK}}
-		mu := Mutant{ID: 1, Compiled: true, Schema: false}
+		tests := []killmatrix.Test{{ID: 1, Name: "TestA", BaselineMS: 5, State: killmatrix.OK}}
+		mu := killmatrix.Mutant{ID: 1, Compiled: true, Schema: false}
 		if _, err := r.runTests(ctx, d, bin, &mu, tests, nil, nil, nil); err == nil {
 			t.Fatal("expected cancellation error in runTests confirm")
 		}
@@ -197,8 +198,8 @@ func TestZ(t *testing.T) {
 		defer cancel()
 		r := newRunner(true, 500*time.Millisecond)
 		r.Confirm = false
-		tests := []Test{{ID: 1, Name: "TestA", BaselineMS: 5, State: OK}}
-		mu := Mutant{ID: 1, Compiled: true, Schema: true}
+		tests := []killmatrix.Test{{ID: 1, Name: "TestA", BaselineMS: 5, State: killmatrix.OK}}
+		mu := killmatrix.Mutant{ID: 1, Compiled: true, Schema: true}
 		if _, err := r.runTestsFailFast(ctx, d, bin, &mu, tests, nil, nil, nil); err == nil {
 			t.Fatal("expected cancellation error in failfast batch cancelled")
 		}
@@ -209,8 +210,8 @@ func TestZ(t *testing.T) {
 		d, ctx, cancel := makeRunDir(t, "fail-then-block")
 		defer cancel()
 		r := newRunner(true, 500*time.Millisecond)
-		tests := []Test{{ID: 1, Name: "TestA", BaselineMS: 5, State: OK}}
-		mu := Mutant{ID: 1, Compiled: true, Schema: true}
+		tests := []killmatrix.Test{{ID: 1, Name: "TestA", BaselineMS: 5, State: killmatrix.OK}}
+		mu := killmatrix.Mutant{ID: 1, Compiled: true, Schema: true}
 		if _, err := r.runTestsFailFast(ctx, d, bin, &mu, tests, nil, nil, nil); err == nil {
 			t.Fatal("expected cancellation error in single kill confirm")
 		}
@@ -221,8 +222,8 @@ func TestZ(t *testing.T) {
 		d, ctx, cancel := makeRunDir(t, "timeout-then-block")
 		defer cancel()
 		r := newRunner(true, 150*time.Millisecond)
-		tests := []Test{{ID: 1, Name: "TestA", BaselineMS: 5, State: OK}}
-		mu := Mutant{ID: 1, Compiled: true, Schema: true}
+		tests := []killmatrix.Test{{ID: 1, Name: "TestA", BaselineMS: 5, State: killmatrix.OK}}
+		mu := killmatrix.Mutant{ID: 1, Compiled: true, Schema: true}
 		if _, err := r.runTestsFailFast(ctx, d, bin, &mu, tests, nil, nil, nil); err == nil {
 			t.Fatal("expected cancellation error in single timeout recheck")
 		}
@@ -234,13 +235,13 @@ func TestZ(t *testing.T) {
 		defer cancel()
 		r := newRunner(true, 500*time.Millisecond)
 		r.Confirm = false
-		tests := []Test{
-			{ID: 1, Name: "TestA", BaselineMS: 5, State: OK},
-			{ID: 2, Name: "TestZ", BaselineMS: 6, State: OK},
+		tests := []killmatrix.Test{
+			{ID: 1, Name: "TestA", BaselineMS: 5, State: killmatrix.OK},
+			{ID: 2, Name: "TestZ", BaselineMS: 6, State: killmatrix.OK},
 		}
-		mu := Mutant{ID: 1, Compiled: true, Schema: true}
+		mu := killmatrix.Mutant{ID: 1, Compiled: true, Schema: true}
 		res, err := r.runTestsFailFast(ctx, d, bin, &mu, tests, nil, nil, nil)
-		if err != nil || len(res) != 2 || res[0].TestID != 1 || res[0].Status != Survived || res[1].TestID != 2 || res[1].Status != Killed {
+		if err != nil || len(res) != 2 || res[0].TestID != 1 || res[0].Status != killmatrix.Survived || res[1].TestID != 2 || res[1].Status != killmatrix.Killed {
 			t.Fatalf("res=%+v err=%v, want TestA=Survived then TestZ=Killed", res, err)
 		}
 	})
@@ -250,11 +251,11 @@ func TestZ(t *testing.T) {
 		d, ctx, cancel := makeRunDir(t, "fail-then-block")
 		defer cancel()
 		r := newRunner(true, 500*time.Millisecond)
-		tests := []Test{
-			{ID: 1, Name: "TestA", BaselineMS: 5, State: OK},
-			{ID: 2, Name: "TestZ", BaselineMS: 6, State: OK},
+		tests := []killmatrix.Test{
+			{ID: 1, Name: "TestA", BaselineMS: 5, State: killmatrix.OK},
+			{ID: 2, Name: "TestZ", BaselineMS: 6, State: killmatrix.OK},
 		}
-		mu := Mutant{ID: 1, Compiled: true, Schema: true}
+		mu := killmatrix.Mutant{ID: 1, Compiled: true, Schema: true}
 		if _, err := r.runTestsFailFast(ctx, d, bin, &mu, tests, nil, nil, nil); err == nil {
 			t.Fatal("expected cancellation error in multi fail confirm")
 		}
@@ -265,11 +266,11 @@ func TestZ(t *testing.T) {
 		d, ctx, cancel := makeRunDir(t, "pass-then-z-to")
 		defer cancel()
 		r := newRunner(true, 150*time.Millisecond)
-		tests := []Test{
-			{ID: 1, Name: "TestA", BaselineMS: 5, State: OK},
-			{ID: 2, Name: "TestZ", BaselineMS: 6, State: OK},
+		tests := []killmatrix.Test{
+			{ID: 1, Name: "TestA", BaselineMS: 5, State: killmatrix.OK},
+			{ID: 2, Name: "TestZ", BaselineMS: 6, State: killmatrix.OK},
 		}
-		mu := Mutant{ID: 1, Compiled: true, Schema: true}
+		mu := killmatrix.Mutant{ID: 1, Compiled: true, Schema: true}
 		if _, err := r.runTestsFailFast(ctx, d, bin, &mu, tests, nil, nil, nil); err == nil {
 			t.Fatal("expected cancellation error in multi timeout recheck")
 		}
@@ -280,11 +281,11 @@ func TestZ(t *testing.T) {
 		d, ctx, cancel := makeRunDir(t, "pass-then-z")
 		defer cancel()
 		r := newRunner(true, 150*time.Millisecond)
-		tests := []Test{
-			{ID: 1, Name: "TestA", BaselineMS: 5, State: OK},
-			{ID: 2, Name: "TestZ", BaselineMS: 6, State: OK},
+		tests := []killmatrix.Test{
+			{ID: 1, Name: "TestA", BaselineMS: 5, State: killmatrix.OK},
+			{ID: 2, Name: "TestZ", BaselineMS: 6, State: killmatrix.OK},
 		}
-		mu := Mutant{ID: 1, Compiled: true, Schema: true}
+		mu := killmatrix.Mutant{ID: 1, Compiled: true, Schema: true}
 		if _, err := r.runTestsFailFast(ctx, d, bin, &mu, tests, nil, nil, nil); err == nil {
 			t.Fatal("expected cancellation error in multi timeout then kill")
 		}
@@ -295,11 +296,11 @@ func TestZ(t *testing.T) {
 		d, ctx, cancel := makeRunDir(t, "crash-then-block")
 		defer cancel()
 		r := newRunner(true, 500*time.Millisecond)
-		tests := []Test{
-			{ID: 1, Name: "TestA", BaselineMS: 5, State: OK},
-			{ID: 2, Name: "TestZ", BaselineMS: 6, State: OK},
+		tests := []killmatrix.Test{
+			{ID: 1, Name: "TestA", BaselineMS: 5, State: killmatrix.OK},
+			{ID: 2, Name: "TestZ", BaselineMS: 6, State: killmatrix.OK},
 		}
-		mu := Mutant{ID: 1, Compiled: true, Schema: true}
+		mu := killmatrix.Mutant{ID: 1, Compiled: true, Schema: true}
 		if _, err := r.runTestsFailFast(ctx, d, bin, &mu, tests, nil, nil, nil); err == nil {
 			t.Fatal("expected cancellation error in multi crash confirm")
 		}

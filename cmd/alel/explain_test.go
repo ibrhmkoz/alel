@@ -10,6 +10,7 @@ import (
 
 	"github.com/ibrhmkoz/alel/internal/killmatrix"
 	"github.com/ibrhmkoz/alel/internal/mutant"
+	"github.com/ibrhmkoz/alel/internal/mutate"
 	"github.com/ibrhmkoz/alel/pkg/assert"
 )
 
@@ -283,7 +284,7 @@ func TestExplainAtReportsWhatItCannotRun(t *testing.T) {
 }
 
 func TestExplainRunnerKeepsOnlyTheLinesMutantsInTheFile(t *testing.T) {
-	base := killmatrix.Runner{
+	base := mutate.Runner{
 		Choose: func(path string, ms []mutant.Mutant) ([]int, []int) { return []int{0, 1, 2}, []int{3} },
 	}
 	ms := []mutant.Mutant{at(3, "a", ""), at(4, "b", ""), at(4, "c", "")}

@@ -287,6 +287,20 @@ is small, and the item gets cheaper.
 - **Plan is wrong.** A step that finds a better cut changes this ADR in
   its own PR and says so in the description.
 
+### Notes from the steps
+
+- **Step 2.** `make mutate` took 3 to 4 minutes, not 10 seconds, on the
+  first run: the cut file counts as a rewrite of every line that names a
+  data type (`killmatrix.Test`), and each changed line brings its mutants
+  against the whole `mutate` suite. The verdict cache makes a second run
+  fast, but each edit to `mutate.go` drops it. Later steps move lines
+  without renaming types, so they change fewer. Lines whose survivors
+  are ordering mutants of string enums (`!= OK` to `< OK`) carry an
+  `alel:ignore` with the reason. `invariants_test.go`
+  (`TestStoredMatrices`, `checkMatrix`) moved with the runner tests, as
+  they share a helper. The data got its own tests (`matrix_test.go`)
+  because its old coverage came through the `Runner`.
+
 ## Consequences
 
 - Ten small PRs, each one level, replace two large files.

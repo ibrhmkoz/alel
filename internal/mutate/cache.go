@@ -1,4 +1,4 @@
-package killmatrix
+package mutate
 
 import (
 	"crypto/sha256"
@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"slices"
 
+	"github.com/ibrhmkoz/alel/internal/killmatrix"
 	"github.com/ibrhmkoz/alel/pkg/fingerprint"
 	"github.com/ibrhmkoz/alel/pkg/gotest"
 )
@@ -25,9 +26,9 @@ type cacheEntry struct {
 }
 
 type cachedMutant struct {
-	Key       string  `json:"key"`
-	Verdict   Verdict `json:"verdict"`
-	KillerTop string  `json:"killer_top,omitempty"`
+	Key       string             `json:"key"`
+	Verdict   killmatrix.Verdict `json:"verdict"`
+	KillerTop string             `json:"killer_top,omitempty"`
 	// Passed is how many tests passed against a survivor (Matrix.Passed).
 	Passed int `json:"passed,omitempty"`
 	// PassedBy names those tests (Matrix.PassedBy).
@@ -40,7 +41,7 @@ type pkgSnapshot struct {
 	testDecls map[string]string
 }
 
-func mutantKey(mu Mutant) string {
+func mutantKey(mu killmatrix.Mutant) string {
 	return fmt.Sprintf("%s:%d:%d:%s:%s->%s", mu.File, mu.Line, mu.Col, mu.Operator, mu.Original, mu.Mutated)
 }
 
@@ -85,7 +86,7 @@ func saveCache(cacheDir, pkgPath string, e cacheEntry) {
 	_ = os.Rename(name, cachePath(cacheDir, pkgPath))
 }
 
-func (r Runner) snapshot(p fingerprint.Print, mutants []Mutant) pkgSnapshot {
+func (r Runner) snapshot(p fingerprint.Print, mutants []killmatrix.Mutant) pkgSnapshot {
 	prod := sha256.New()
 	// Whether Pick runs changes which mutants a run keeps: with it the
 	// entry holds one per line, without it every candidate.
@@ -104,22 +105,22 @@ func (r Runner) snapshot(p fingerprint.Print, mutants []Mutant) pkgSnapshot {
 	return pkgSnapshot{fullKey: hex.EncodeToString(full.Sum(nil)), prodKey: prodKey, testDecls: p.Tests}
 }
 
-func cachedResult(id int, v Verdict) (compiled bool, res []Result) {
+func cachedResult(id int, v killmatrix.Verdict) (compiled bool, res []killmatrix.Result) {
 	switch v {
-	case VerdictNoBuild:
+	case killmatrix.VerdictNoBuild:
 		return false, nil
-	case VerdictNotCovered:
+	case killmatrix.VerdictNotCovered:
 		return true, nil
-	case VerdictKilled:
-		return true, []Result{{MutantID: id, Status: Killed}}
-	case VerdictTimeout:
-		return true, []Result{{MutantID: id, Status: Timeout}}
+	case killmatrix.VerdictKilled:
+		return true, []killmatrix.Result{{MutantID: id, Status: killmatrix.Killed}}
+	case killmatrix.VerdictTimeout:
+		return true, []killmatrix.Result{{MutantID: id, Status: killmatrix.Timeout}}
 	default:
-		return true, []Result{{MutantID: id, Status: Survived}}
+		return true, []killmatrix.Result{{MutantID: id, Status: killmatrix.Survived}}
 	}
 }
 
-func buildCacheEntry(snap pkgSnapshot, m *Matrix, reusedKillers map[int]string) cacheEntry {
+func buildCacheEntry(snap pkgSnapshot, m *killmatrix.Matrix, reusedKillers map[int]string) cacheEntry {
 	byTestID := map[int]string{}
 	for _, t := range m.Tests {
 		byTestID[t.ID] = gotest.Top(t.Name)
@@ -127,7 +128,7 @@ func buildCacheEntry(snap pkgSnapshot, m *Matrix, reusedKillers map[int]string) 
 	killerOf := map[int]string{}
 	maps.Copy(killerOf, reusedKillers)
 	for _, res := range m.Results {
-		if res.Status == Killed && res.TestID > 0 {
+		if res.Status == killmatrix.Killed && res.TestID > 0 { //alel:ignore != 0 is the same: test ids are never negative
 			killerOf[res.MutantID] = byTestID[res.TestID]
 		}
 	}

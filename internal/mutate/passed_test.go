@@ -1,10 +1,11 @@
-package killmatrix
+package mutate
 
 import (
 	"fmt"
 	"strings"
 	"testing"
 
+	"github.com/ibrhmkoz/alel/internal/killmatrix"
 	"github.com/ibrhmkoz/alel/pkg/assert"
 )
 
@@ -12,26 +13,26 @@ import (
 // verdict and pass count: a survivor whose only test failed once (flaky)
 // has none.
 func TestCacheEntryReplaysVerdictAndPasses(t *testing.T) {
-	m := &Matrix{
-		Mutants: []Mutant{{ID: 1, Compiled: true}, {ID: 2, Compiled: true}, {ID: 3, Compiled: true}, {ID: 4, Compiled: true}, {ID: 5, Compiled: true}, {ID: 6}},
-		Tests:   []Test{{ID: 1, Name: "TestA"}, {ID: 2, Name: "TestB"}, {ID: 3, Name: "TestC"}},
-		Results: []Result{
-			{MutantID: 1, TestID: 2, Status: Survived},
-			{MutantID: 1, TestID: 1, Status: Survived},
-			{MutantID: 1, TestID: 3, Status: Survived, Skipped: true},
-			{MutantID: 2, TestID: 1, Status: FlakyKill},
-			{MutantID: 3, TestID: 1, Status: Killed},
-			{MutantID: 4, TestID: 1, Status: Timeout},
+	m := &killmatrix.Matrix{
+		Mutants: []killmatrix.Mutant{{ID: 1, Compiled: true}, {ID: 2, Compiled: true}, {ID: 3, Compiled: true}, {ID: 4, Compiled: true}, {ID: 5, Compiled: true}, {ID: 6}},
+		Tests:   []killmatrix.Test{{ID: 1, Name: "TestA"}, {ID: 2, Name: "TestB"}, {ID: 3, Name: "TestC"}},
+		Results: []killmatrix.Result{
+			{MutantID: 1, TestID: 2, Status: killmatrix.Survived},
+			{MutantID: 1, TestID: 1, Status: killmatrix.Survived},
+			{MutantID: 1, TestID: 3, Status: killmatrix.Survived, Skipped: true},
+			{MutantID: 2, TestID: 1, Status: killmatrix.FlakyKill},
+			{MutantID: 3, TestID: 1, Status: killmatrix.Killed},
+			{MutantID: 4, TestID: 1, Status: killmatrix.Timeout},
 		},
 	}
 	entry := buildCacheEntry(pkgSnapshot{}, m, nil)
-	replayed := &Matrix{}
+	replayed := &killmatrix.Matrix{}
 	for i, cm := range entry.Mutants {
 		compiled, rs := cachedResult(m.Mutants[i].ID, cm.Verdict)
-		replayed.Mutants = append(replayed.Mutants, Mutant{ID: m.Mutants[i].ID, Compiled: compiled, Passed: cm.Passed, PassedBy: cm.PassedBy})
+		replayed.Mutants = append(replayed.Mutants, killmatrix.Mutant{ID: m.Mutants[i].ID, Compiled: compiled, Passed: cm.Passed, PassedBy: cm.PassedBy})
 		replayed.Results = append(replayed.Results, rs...)
 	}
-	show := func(m *Matrix) string {
+	show := func(m *killmatrix.Matrix) string {
 		v, p, by := m.Verdicts(), m.Passed(), m.PassedBy()
 		var b strings.Builder
 		for _, mu := range m.Mutants {

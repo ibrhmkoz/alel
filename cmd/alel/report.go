@@ -13,6 +13,7 @@ import (
 
 	"github.com/ibrhmkoz/alel/internal/killmatrix"
 	"github.com/ibrhmkoz/alel/internal/mutant"
+	"github.com/ibrhmkoz/alel/internal/mutate"
 	"github.com/ibrhmkoz/alel/pkg/ndjson"
 	"github.com/ibrhmkoz/alel/pkg/unidiff"
 )
@@ -65,14 +66,14 @@ func choose(o options, path string, ms []mutant.Mutant) (keep, ignored []int) {
 // survivors; simulated on the corpus it raises D from 0.887 to 0.920. Without the baseline's counts, and
 // to break ties, a hash of the file and line picks, so reruns pick the
 // same.
-func pick(cs []killmatrix.Candidate) int {
+func pick(cs []mutate.Candidate) int {
 	h := fnv.New32a()
 	_, _ = fmt.Fprintf(h, "%s:%d", filepath.Base(cs[0].Path), cs[0].Line) // a hash never fails to write
 	hashed := int(h.Sum32() % uint32(len(cs)))
-	if slices.ContainsFunc(cs, func(c killmatrix.Candidate) bool { return c.Reached < 0 }) {
+	if slices.ContainsFunc(cs, func(c mutate.Candidate) bool { return c.Reached < 0 }) {
 		return hashed
 	}
-	if i := slices.IndexFunc(cs, func(c killmatrix.Candidate) bool { return c.Reached == 0 }); i >= 0 {
+	if i := slices.IndexFunc(cs, func(c mutate.Candidate) bool { return c.Reached == 0 }); i >= 0 {
 		return i
 	}
 	best := -1

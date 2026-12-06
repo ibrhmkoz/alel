@@ -1,4 +1,4 @@
-package killmatrix_test
+package mutate_test
 
 import (
 	"fmt"
@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/ibrhmkoz/alel/internal/killmatrix"
+	"github.com/ibrhmkoz/alel/internal/mutate"
 	"github.com/ibrhmkoz/alel/pkg/assert"
 )
 
@@ -19,8 +20,8 @@ func TestPick(t *testing.T) {
 	t.Parallel()
 	var mu sync.Mutex
 	var seen []string
-	r := killmatrix.Runner{Workers: min(4, runtime.NumCPU()), BaselineRuns: 1, TimeoutPad: 500 * time.Millisecond, Schemata: true, Select: true, FailFast: true, Infect: true, CacheDir: t.TempDir()}
-	r.Pick = func(cs []killmatrix.Candidate) int {
+	r := mutate.Runner{Workers: min(4, runtime.NumCPU()), BaselineRuns: 1, TimeoutPad: 500 * time.Millisecond, Schemata: true, Select: true, FailFast: true, Infect: true, CacheDir: t.TempDir()}
+	r.Pick = func(cs []mutate.Candidate) int {
 		var b strings.Builder
 		for _, c := range cs {
 			fmt.Fprintf(&b, "  %d %s %q→%q reached %d infected %d\n", c.Line, c.Operator, c.Original, c.Mutated, c.Reached, c.Infected)
@@ -125,8 +126,8 @@ func listMutants(m *killmatrix.Matrix) string {
 // Pick leaves candidates out.
 func TestPickPackages(t *testing.T) {
 	t.Parallel()
-	r := killmatrix.Runner{Workers: min(4, runtime.NumCPU()), BaselineRuns: 1, TimeoutPad: 500 * time.Millisecond, Schemata: true, Select: true, FailFast: true, Infect: true}
-	r.Pick = func(cs []killmatrix.Candidate) int { return 0 }
+	r := mutate.Runner{Workers: min(4, runtime.NumCPU()), BaselineRuns: 1, TimeoutPad: 500 * time.Millisecond, Schemata: true, Select: true, FailFast: true, Infect: true}
+	r.Pick = func(cs []mutate.Candidate) int { return 0 }
 	all := r
 	all.Pick = nil
 	patterns := []string{"./discount", "./loop", "./table"}
@@ -163,8 +164,8 @@ func TestPickCountsPassingTests(t *testing.T) {
 	}
 	var mu sync.Mutex
 	var seen []string
-	r := killmatrix.Runner{Workers: 2, BaselineRuns: 1, TimeoutPad: 500 * time.Millisecond, Schemata: true, Select: true, FailFast: true, Infect: true}
-	r.Pick = func(cs []killmatrix.Candidate) int {
+	r := mutate.Runner{Workers: 2, BaselineRuns: 1, TimeoutPad: 500 * time.Millisecond, Schemata: true, Select: true, FailFast: true, Infect: true}
+	r.Pick = func(cs []mutate.Candidate) int {
 		mu.Lock()
 		defer mu.Unlock()
 		for _, c := range cs {

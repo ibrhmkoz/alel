@@ -31,6 +31,7 @@ import (
 	"time"
 
 	"github.com/ibrhmkoz/alel/internal/killmatrix"
+	"github.com/ibrhmkoz/alel/internal/mutate"
 	"github.com/ibrhmkoz/alel/pkg/adequacy"
 	"github.com/ibrhmkoz/alel/pkg/ndjson"
 	"github.com/ibrhmkoz/alel/pkg/unidiff"
@@ -236,7 +237,7 @@ func measure(ctx context.Context, repo, tree, parent, commit, dir string, change
 		return "no test reveals the fault", nil
 	}
 
-	r := killmatrix.Runner{Workers: jobs, Schemata: true, Select: true}
+	r := mutate.Runner{Workers: jobs, Schemata: true, Select: true}
 	m, err := r.Run(ctx, tree, "./"+dir)
 	if err != nil {
 		return "kill matrix: " + firstLine(err.Error()), nil

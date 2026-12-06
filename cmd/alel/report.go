@@ -190,13 +190,12 @@ func report(m *killmatrix.Matrix, root string, read func(path string) ([]byte, e
 	fmt.Fprintf(&b, "%d mutants%s: %d killed, %d survived, %d not covered, %d timed out, %d did not build\n",
 		len(m.Mutants), of, count[killmatrix.VerdictKilled], count[killmatrix.VerdictSurvived], count[killmatrix.VerdictNotCovered],
 		count[killmatrix.VerdictTimeout], count[killmatrix.VerdictNoBuild])
-	if m.Unrechecked > 0 {
-		noun, verb := "timeouts were", "them"
-		if m.Unrechecked == 1 {
-			noun, verb = "timeout was", "it"
-		}
-		fmt.Fprintf(&b, "timeout budget %s spent: %d %s not run again. Raise -timeout-budget to check %s.\n",
-			m.TimeoutBudget, m.Unrechecked, noun, verb)
+	switch m.Unrechecked {
+	case 0:
+	case 1:
+		fmt.Fprintf(&b, "timeout budget %s spent: 1 timeout was not run again. Raise -timeout-budget to check it.\n", m.TimeoutBudget)
+	default:
+		fmt.Fprintf(&b, "timeout budget %s spent: %d timeouts were not run again. Raise -timeout-budget to check them.\n", m.TimeoutBudget, m.Unrechecked)
 	}
 	return b.String()
 }

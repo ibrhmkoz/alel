@@ -1145,7 +1145,7 @@ func (r Runner) runTestsFailFast(ctx context.Context, dir, bin string, mu *Mutan
 		if len(startedUnfinished) == 1 { //alel:ignore falling back to single runs changes cost, not verdicts
 			g := startedUnfinished[0]
 			if rep.TimedOut { //alel:ignore recordSingle reads the same timeout from rep; this path only confirms it first
-				if r.Confirm && r.budget.allowRecheck(rep.Elapsed) {
+				if r.Confirm && r.budget.allowRecheck(rep.Elapsed) { //alel:ignore without Confirm a rerun that times out again gives the same verdict; only cost differs
 					// Under load a fast test can hit its deadline; recheck alone
 					// before letting an unconfirmed timeout stop FailFast.
 					limit := r.recheckLimit(g.baseMS)
@@ -1516,7 +1516,7 @@ func (m *Matrix) String() string {
 }
 
 // timeoutBudget adds up the wall time of timed-out runs across workers.
-// A nil budget, or one with limit 0, never runs out.
+// A nil budget, or one with a limit of 0 or less, never runs out.
 type timeoutBudget struct {
 	limit       time.Duration
 	spent       atomic.Int64
@@ -1526,7 +1526,7 @@ type timeoutBudget struct {
 // allowRecheck books a timed-out run of the given length. It reports
 // whether the timeout may still be run again.
 func (b *timeoutBudget) allowRecheck(elapsed time.Duration) bool {
-	if b == nil || b.limit == 0 {
+	if b == nil || b.limit <= 0 {
 		return true
 	}
 	if time.Duration(b.spent.Add(int64(elapsed))) < b.limit {

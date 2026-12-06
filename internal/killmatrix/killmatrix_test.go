@@ -513,6 +513,11 @@ func TestTimeoutBudget(t *testing.T) {
 		M10 build error
 	`)
 
+	negative := base
+	negative.TimeoutBudget = -time.Second
+	m = run(t, negative, "testdata", "./loop")
+	assert.EqualText(t, fmt.Sprint(m.Unrechecked), "0")
+
 	roomy := base
 	roomy.TimeoutBudget = time.Hour
 	m = run(t, roomy, "testdata", "./loop")

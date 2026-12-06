@@ -63,14 +63,23 @@ parts close this:
 - **`judge-guard`** (`.github/workflows/judge-guard.yml`) runs on
   `pull_request_target`. GitHub reads that workflow from the base
   branch, so a PR cannot edit it to pass. It builds `cmd/bench` from
-  the base checkout, then checks out the PR's files only to diff them,
-  and runs `bench -guard`. It fails when the PR changes the judge. The
-  judge includes `bench.yml`, `ci.yml` and `judge-guard.yml`. The job
-  has `contents: read` and runs no code from the PR (the "pwn request"
-  risk). `workflow_test.go` checks both.
+  the base checkout, fetches the PR, and runs `bench -guard` on the
+  head SHA the event names. It never checks out the PR's files. It
+  fails when the PR changes the judge. The judge includes everything
+  under `.github/`, the `Makefile`, `.golangci.yml` (what `ci` runs) and
+  `mise.toml` (its `[env]` reaches the bench step). The job has
+  `contents: read` and runs no code from the PR (the "pwn request"
+  risk). `workflow_test.go` checks this. `ci`, `bench` and `judge-guard`
+  run for PRs to `main` only, and again when a PR is retargeted.
 - **A ruleset on `main`** requires `ci`, `bench` and `judge-guard`.
-  Only the owner can set it. The owner is a bypass actor, so a judge
-  change merges only when the owner chooses to.
+  Only the owner can set it. The owner is a bypass actor for pull
+  requests, so a judge change merges only when the owner chooses to,
+  and nobody pushes to `main` directly.
+  The limit: on boxd VMs `gh` is logged in as the owner, an admin. The
+  ruleset stops a plain `gh pr merge` on a blocked PR. It does not stop
+  an agent that passes `--admin`, calls the merge API or edits the
+  ruleset. That needs a non-admin token for agents, or `bypass_actors`
+  empty.
 
 The owner sets the ruleset once, after `judge-guard` has run on main
 (so the check name exists):
@@ -82,7 +91,7 @@ gh api -X POST repos/ibrhmkoz/alel/rulesets --input - <<'JSON'
   "target": "branch",
   "enforcement": "active",
   "conditions": {"ref_name": {"include": ["~DEFAULT_BRANCH"], "exclude": []}},
-  "bypass_actors": [{"actor_id": 5, "actor_type": "RepositoryRole", "bypass_mode": "always"}],
+  "bypass_actors": [{"actor_id": 5, "actor_type": "RepositoryRole", "bypass_mode": "pull_request"}],
   "rules": [
     {"type": "deletion"},
     {"type": "non_fast_forward"},

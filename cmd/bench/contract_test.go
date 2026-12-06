@@ -180,10 +180,14 @@ func TestContractListsAreSortedAndOutsideAllNamesALineOnce(t *testing.T) {
 		other.Mutated = "a < b"
 		return []verdict{reported(line, "p.go", "killed"), other}
 	}
-	vs := append(two(9), two(2)...)
-	assert.EqualText(t, strings.Join(crowded(vs), "; "), "p.go:2 has 2 mutants; p.go:9 has 2 mutants")
-	// Two mutants of line 9 are outside -all: the line is named once.
-	assert.EqualText(t, strings.Join(outsideAll(vs, nil), "; "), "p.go:2 is not in -all; p.go:9 is not in -all")
+	// Map order is random: with eight lines, an unsorted result is almost sure to show.
+	var vs []verdict
+	for _, n := range []int{8, 7, 6, 5, 4, 3, 2} {
+		vs = append(vs, two(n)...)
+	}
+	assert.EqualText(t, strings.Join(crowded(vs), "; "), "p.go:2 has 2 mutants; p.go:3 has 2 mutants; p.go:4 has 2 mutants; p.go:5 has 2 mutants; p.go:6 has 2 mutants; p.go:7 has 2 mutants; p.go:8 has 2 mutants")
+	// Two mutants of each line are outside -all: the line is named once.
+	assert.EqualText(t, strings.Join(outsideAll(vs, nil), "; "), "p.go:2 is not in -all; p.go:3 is not in -all; p.go:4 is not in -all; p.go:5 is not in -all; p.go:6 is not in -all; p.go:7 is not in -all; p.go:8 is not in -all")
 }
 
 func TestCLIReportsABuildThatFailsWithAll(t *testing.T) {

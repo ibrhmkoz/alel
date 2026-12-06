@@ -12,18 +12,32 @@ import (
 
 func TestBadNamesAreRefusedBeforeAnythingRuns(t *testing.T) {
 	cfg := petek.Config{Snapshot: "alel-base", TTL: "7d", Dir: "/home/boxd/alel"}
-	for _, name := range []string{"", "-rf", "Feat", "feat_a", "feat.a", "a-", "feat a", strings.Repeat("a", 64)} {
+	for _, name := range []string{"", "-rf", "Feat", "feat_a", "feat.a", "a-", "feat a", strings.Repeat("a", 64), "a"} {
 		vm, errUp := petek.Up(t.Context(), name, cfg)
 		errRm := petek.Remove(t.Context(), name)
 
 		if vm != nil {
 			t.Errorf("%q: Up gave a VM", name)
 		}
-		want := fmt.Sprintf("bad VM name %q: lowercase letters, digits and inner dashes, at most 63", name)
+		want := fmt.Sprintf("bad VM name %q: start with a lowercase letter, then lowercase letters, digits and dashes; do not end with a dash; 2 to 63 characters", name)
 		if fmt.Sprint(errUp) != want || fmt.Sprint(errRm) != want {
 			t.Errorf("%q: Up err = %v, Remove err = %v", name, errUp, errRm)
 		}
 	}
+}
+
+// boxd refuses these with "name must start with a lowercase letter".
+// kovan says so at once, and hints a name that works.
+func TestNameStartingWithADigitIsRefusedWithAHint(t *testing.T) {
+	cfg := petek.Config{Snapshot: "alel-base", TTL: "7d", Dir: "/home/boxd/alel"}
+
+	vm, err := petek.Up(t.Context(), "13-timeout-budget-flag", cfg)
+
+	if vm != nil {
+		t.Error("Up gave a VM")
+	}
+	want := `bad VM name "13-timeout-budget-flag": start with a lowercase letter, then lowercase letters, digits and dashes; do not end with a dash; 2 to 63 characters; try "item-13-timeout-budget-flag"`
+	assert.EqualText(t, fmt.Sprint(err), want)
 }
 
 func TestUpNeedsASnapshotAndADir(t *testing.T) {
@@ -102,7 +116,7 @@ func TestFindTabFuncChecksTheNameBeforeChoosing(t *testing.T) {
 		return "claude", nil
 	})
 
-	assert.EqualText(t, fmt.Sprint(err), `bad VM name "Feat": lowercase letters, digits and inner dashes, at most 63`)
+	assert.EqualText(t, fmt.Sprint(err), `bad VM name "Feat": start with a lowercase letter, then lowercase letters, digits and dashes; do not end with a dash; 2 to 63 characters`)
 	if asked {
 		t.Error("choose was asked about a VM with a bad name")
 	}

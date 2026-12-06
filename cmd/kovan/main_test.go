@@ -68,7 +68,7 @@ func TestBadNameFailsBeforeAnyCommandRuns(t *testing.T) {
 	if code != 1 {
 		t.Errorf("exit %d", code)
 	}
-	assert.EqualText(t, errOut, `kovan: bad VM name "-rf": lowercase letters, digits and inner dashes, at most 63`+"\n")
+	assert.EqualText(t, errOut, `kovan: bad VM name "-rf": start with a lowercase letter, then lowercase letters, digits and dashes; do not end with a dash; 2 to 63 characters`+"\n")
 }
 
 // A message of only newlines would press Enter on nothing, and the
@@ -106,7 +106,7 @@ func TestTabCommandsCheckTheNameFirst(t *testing.T) {
 		if code != 1 {
 			t.Errorf("%q: exit %d", args, code)
 		}
-		assert.EqualText(t, errOut, `kovan: bad VM name "Feat": lowercase letters, digits and inner dashes, at most 63`+"\n")
+		assert.EqualText(t, errOut, `kovan: bad VM name "Feat": start with a lowercase letter, then lowercase letters, digits and dashes; do not end with a dash; 2 to 63 characters`+"\n")
 	}
 }
 

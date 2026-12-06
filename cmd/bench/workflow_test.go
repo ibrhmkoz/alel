@@ -164,6 +164,8 @@ func TestAADispatchTakesRepsAndKeepsRows(t *testing.T) {
 		`-reps ${{ inputs.reps }}`,
 		"uses: actions/upload-artifact@",
 		"path: .bench/aa-*.ndjson",
+		// Dispatches on one ref run side by side, on different runners.
+		"github.run_id || ''",
 	} {
 		if !strings.Contains(text, want) {
 			t.Errorf("bench.yml lacks %q", want)

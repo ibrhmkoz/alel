@@ -21,6 +21,11 @@ func Exec(ctx context.Context, stdin io.Reader, argv ...string) ([]byte, error) 
 	cmd.Stderr = &stderr
 	out, err := cmd.Output()
 	if err != nil {
+		// A deadline that ends mid-call kills the program. Report the
+		// deadline, which the caller asked for, not "signal: killed".
+		if ctx.Err() != nil {
+			return out, fmt.Errorf("%s: %w", strings.Join(argv, " "), ctx.Err())
+		}
 		if msg := strings.TrimSpace(stderr.String()); msg != "" {
 			return out, fmt.Errorf("%s: %w: %s", strings.Join(argv, " "), err, msg)
 		}

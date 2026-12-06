@@ -1,11 +1,14 @@
 package command_test
 
 import (
+	"context"
+	"errors"
 	"fmt"
 	"slices"
 	"strings"
 	"testing"
 	"testing/quick"
+	"time"
 
 	"github.com/ibrhmkoz/alel/pkg/assert"
 	"github.com/ibrhmkoz/alel/pkg/command"
@@ -39,6 +42,18 @@ func TestExecFailureWithoutStderr(t *testing.T) {
 	_, err := command.Exec(t.Context(), nil, "sh", "-c", "exit 1")
 
 	assert.EqualText(t, err.Error(), "sh -c exit 1: exit status 1")
+}
+
+func TestExecReportsTheDeadlineThatKilledTheProgram(t *testing.T) {
+	ctx, cancel := context.WithTimeout(t.Context(), 100*time.Millisecond)
+	defer cancel()
+
+	_, err := command.Exec(ctx, nil, "sleep", "30")
+
+	if !errors.Is(err, context.DeadlineExceeded) {
+		t.Errorf("Exec = %v, want the deadline, not signal: killed", err)
+	}
+	assert.EqualText(t, err.Error(), "sleep 30: context deadline exceeded")
 }
 
 func TestRunDropsStdout(t *testing.T) {

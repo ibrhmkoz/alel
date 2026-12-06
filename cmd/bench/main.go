@@ -66,8 +66,8 @@ func cli(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 	home, _ := os.UserHomeDir()
 	corpus := fs.String("corpus", cmp.Or(os.Getenv("CORPUS_CACHE"), filepath.Join(home, ".cache", "alel-corpus")), "directory holding the corpus clones")
 	ref := fs.String("ref", "docs/data", "exhaustive kill matrices, one directory per repository")
-	rerun := fs.String("rerun", "docs/data-rerun", "a second exhaustive run; only mutants both agree on count toward F")
-	confirmReps := fs.Int("confirm-reps", 5, "with two builds, when the change in M is within twice the noise: run again with this many reps, and let that run decide; 0 never reruns")
+	rerun := fs.String("rerun", "docs/data-rerun*", "more exhaustive runs of the same corpus: directories or globs, comma-separated, one run each; only mutants every run agrees on count toward F")
+	confirmReps := fs.Int("confirm-reps", 5, "with two builds, when the change in M is within twice the noise: run rerun with this many reps, and let that run decide; 0 never reruns")
 	reps := fs.Int("reps", 3, "timed runs per build and repository")
 	jobs := fs.Int("j", 8, "the -j each build runs with")
 	seeds := fs.Int("seeds", 10, "simulations per repository for D")
@@ -174,6 +174,7 @@ func (b bench) run(ctx context.Context, bins []bin) error {
 	}
 	defer done()
 	b.tools = tools
+	runs := expand(b.rerun)
 	refs := map[string]*reference{}
 	for _, repo := range b.repos {
 		m, err := killmatrix.Read(filepath.Join(b.ref, repo))
@@ -181,17 +182,22 @@ func (b bench) run(ctx context.Context, bins []bin) error {
 			return err
 		}
 		// Without a rerun every mutant counts as stable.
-		var again *killmatrix.Matrix
-		if _, err := os.Stat(filepath.Join(b.rerun, repo)); !errors.Is(err, fs.ErrNotExist) {
-			if again, err = killmatrix.Read(filepath.Join(b.rerun, repo)); err != nil {
+		var rerunMatrices []*killmatrix.Matrix
+		for _, dir := range runs {
+			if _, err := os.Stat(filepath.Join(dir, repo)); errors.Is(err, fs.ErrNotExist) {
+				continue
+			}
+			rerun, err := killmatrix.Read(filepath.Join(dir, repo))
+			if err != nil {
 				return err
 			}
+			rerunMatrices = append(rerunMatrices, rerun)
 		}
 		module, err := modulePath(filepath.Join(b.corpus, repo))
 		if err != nil {
 			return err
 		}
-		refs[repo] = newReference(module, m, again)
+		refs[repo] = newReference(module, m, rerunMatrices...)
 	}
 	metrics, err := b.measure(ctx, bins, refs)
 	if err != nil {
@@ -216,10 +222,22 @@ func (b bench) run(ctx context.Context, bins []bin) error {
 	return nil
 }
 
+// expand lists the run directories a comma-separated list of paths and
+// globs names, in order. A path that matches nothing, or is not a valid
+// pattern, names no run.
+func expand(list string) []string {
+	var dirs []string
+	for pattern := range strings.SplitSeq(list, ",") {
+		matches, _ := filepath.Glob(pattern)
+		dirs = append(dirs, matches...)
+	}
+	return dirs
+}
+
 func (b bench) measure(ctx context.Context, bins []bin, refs map[string]*reference) ([]metric, error) {
 	var metrics []metric
 	walls := map[[2]string][]float64{}
-	worst := map[[2]string]score{}
+	verdicts := map[[2]string][][]verdict{}
 	mostUnknown := map[[2]string]int{}
 	// Rep 0 is not timed. It warms the operating system's file cache and the
 	// module cache, not the Go build cache: each run gets its own copy of
@@ -242,12 +260,9 @@ func (b bench) measure(ctx context.Context, bins []bin, refs map[string]*referen
 				}
 				k := [2]string{bn.name, repo}
 				walls[k] = append(walls[k], wall)
-				// A rep's verdicts can differ under load; the worst rep counts.
-				s := refs[repo].grade(repo, vs, b.seeds)
-				if rep == 1 || s.worse(worst[k]) {
-					worst[k] = s
-				}
-				mostUnknown[k] = max(mostUnknown[k], s.Unknown)
+				verdicts[k] = append(verdicts[k], vs)
+				// Counting unknown mutants needs no simulation.
+				mostUnknown[k] = max(mostUnknown[k], refs[repo].grade(repo, vs, 1).Unknown)
 				b.emit(timing{bn.name, repo, rep, wall})
 				_, _ = fmt.Fprintf(b.stderr, "rep %d %-12s %-6s %6.2fs\n", rep, repo, bn.name, wall)
 			}
@@ -259,7 +274,8 @@ func (b bench) measure(ctx context.Context, bins []bin, refs map[string]*referen
 		total := 0.0
 		for _, repo := range b.repos {
 			k := [2]string{bn.name, repo}
-			s := worst[k]
+			// A rep's verdicts can differ under load; the majority counts.
+			s := refs[repo].grade(repo, majority(verdicts[k]), b.seeds)
 			s.Unknown = mostUnknown[k]
 			s.Bin = bn.name
 			med := median(walls[k])

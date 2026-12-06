@@ -1,6 +1,7 @@
 package main
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -301,9 +302,10 @@ func TestCLICountsTheMostUnknownMutantsOfAnyRep(t *testing.T) {
 	}
 }
 
-// A rep can be worse than the ones after it. The worst rep counts, not the
-// first or the last.
-func TestCLIScoresTheWorstRep(t *testing.T) {
+// A verdict that flips in one rep of three is noise: the majority of the
+// reps counts, so a gap hidden in rep 1 only costs nothing, and a gap
+// hidden in two reps of three costs.
+func TestCLIScoresTheMajorityOfTheReps(t *testing.T) {
 	corpus, ref, rerun := t.TempDir(), t.TempDir(), t.TempDir()
 	writeFile(t, filepath.Join(corpus, "m", "go.mod"), "module example.com/m\n\ngo 1.21\n")
 	if err := refMatrix(false).Write(filepath.Join(ref, "m")); err != nil {
@@ -314,18 +316,27 @@ func TestCLIScoresTheWorstRep(t *testing.T) {
 	}
 	writeFile(t, filepath.Join(corpus, "m", "good.json"), line(reported(1, "p.go", "killed"))+line(reported(3, "sub/s.go", "survived")))
 	writeFile(t, filepath.Join(corpus, "m", "hiding.json"), line(reported(1, "p.go", "killed"))+line(reported(4, "sub/s.go", "killed")))
-	dir := t.TempDir()
-	count := filepath.Join(dir, "count")
-	// Call 1 is the untimed rep, call 2 rep 1 (hides a gap), calls 3 and 4 are clean.
-	script := "#!/bin/sh\nn=$(cat " + count + " 2>/dev/null || echo 0)\necho $((n+1)) > " + count + "\n" +
-		"if [ $n -eq 1 ]; then cat " + corpus + "/m/hiding.json; else cat " + corpus + "/m/good.json; fi\n"
-	if err := os.WriteFile(filepath.Join(dir, "early"), []byte(script), 0o700); err != nil {
-		t.Fatal(err)
+	run := func(hidingCalls ...int) int {
+		dir := t.TempDir()
+		count := filepath.Join(dir, "count")
+		cond := ""
+		for _, n := range hidingCalls {
+			cond += fmt.Sprintf(" || [ $n -eq %d ]", n)
+		}
+		// Call 0 is the untimed rep; calls 1 to 3 are reps 1 to 3.
+		script := "#!/bin/sh\nn=$(cat " + count + " 2>/dev/null || echo 0)\necho $((n+1)) > " + count + "\n" +
+			"if false" + cond + "; then cat " + corpus + "/m/hiding.json; else cat " + corpus + "/m/good.json; fi\n"
+		if err := os.WriteFile(filepath.Join(dir, "flip"), []byte(script), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		var stdout, stderr strings.Builder
+		return cli(t.Context(), []string{"-corpus", corpus, "-ref", ref, "-rerun", rerun, "-repos", "m", "-reps", "3", "-confirm-reps", "0", "-j", "1", "-seeds", "1", "-noise", "0.05",
+			"base=" + fakeMutant(t, "good"), "new=" + filepath.Join(dir, "flip")}, &stdout, &stderr)
 	}
-	var stdout, stderr strings.Builder
-	code := cli(t.Context(), []string{"-corpus", corpus, "-ref", ref, "-rerun", rerun, "-repos", "m", "-reps", "3", "-confirm-reps", "0", "-j", "1", "-seeds", "1", "-noise", "0.05",
-		"base=" + fakeMutant(t, "good"), "new=" + filepath.Join(dir, "early")}, &stdout, &stderr)
-	if code != 3 {
-		t.Errorf("a gap hidden in rep 1 only: exit %d, want 3: %s%s", code, stdout.String(), stderr.String())
+	if code := run(1); code != 0 {
+		t.Errorf("a gap hidden in rep 1 of 3: exit %d, want 0", code)
+	}
+	if code := run(1, 2); code != 3 {
+		t.Errorf("a gap hidden in reps 1 and 2 of 3: exit %d, want 3", code)
 	}
 }

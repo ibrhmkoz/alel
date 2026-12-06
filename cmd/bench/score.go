@@ -59,18 +59,27 @@ type reference struct {
 	matrix  *adequacy.Matrix
 }
 
-func newReference(module string, m, rerun *killmatrix.Matrix) *reference {
+// newReference reads m as the truth. A cell is stable only when every
+// rerun agrees with m on its class: a cell that flips between exhaustive
+// runs is load noise, not a property of the code. More runs drop more
+// flipping cells.
+func newReference(module string, m *killmatrix.Matrix, reruns ...*killmatrix.Matrix) *reference {
 	ref := &reference{keys: map[string]int{}, stable: map[int]bool{}}
 	refKey := func(mu killmatrix.Mutant) string {
 		return key(strings.TrimPrefix(mu.Pkg, module), mu.File, mu.Line, mu.Col, string(mu.Operator), mu.Original, mu.Mutated)
 	}
 	vs := m.Verdicts()
-	again := map[string]killmatrix.Verdict{}
-	if rerun != nil {
+	var rerunVerdicts []map[string]killmatrix.Verdict
+	for _, rerun := range reruns {
+		if rerun == nil {
+			continue
+		}
+		byKey := map[string]killmatrix.Verdict{}
 		rv := rerun.Verdicts()
 		for _, mu := range rerun.Mutants {
-			again[refKey(mu)] = rv[mu.ID]
+			byKey[refKey(mu)] = rv[mu.ID]
 		}
+		rerunVerdicts = append(rerunVerdicts, byKey)
 	}
 	// Tests out of the matrix have no results, so their columns stay empty.
 	testIndex := map[int]int{}
@@ -91,8 +100,12 @@ func newReference(module string, m, rerun *killmatrix.Matrix) *reference {
 			ref.keys[k] = i
 		}
 		ref.verdict = append(ref.verdict, vs[mu.ID])
-		v, ok := again[k]
-		ref.stable[i] = rerun == nil || ok && class(v) == class(vs[mu.ID])
+		ref.stable[i] = true
+		for _, byKey := range rerunVerdicts {
+			if v, ok := byKey[k]; !ok || class(v) != class(vs[mu.ID]) {
+				ref.stable[i] = false
+			}
+		}
 	}
 	kills := make([]adequacy.Set, len(ref.verdict))
 	// A matrix holds results only for built mutants and tests in it.
@@ -153,10 +166,6 @@ func (s *score) counter(want, got kind) *int {
 		{dead, unknown}: &s.Hidden, {dead, noBuild}: &s.Build, {dead, hung}: &s.Timeout, {dead, gap}: &s.False,
 		{hung, unknown}: &s.Hidden, {hung, noBuild}: &s.Build, {hung, gap}: &s.False,
 	}[[2]kind{want, got}]
-}
-
-func (s score) worse(t score) bool {
-	return s.errors() > t.errors() || s.errors() == t.errors() && s.D < t.D
 }
 
 func (s score) errors() float64 {
@@ -239,4 +248,56 @@ func combine(bin string, scores []score, seconds float64) metric {
 	m.R = -1
 	m.M = m.D * m.F * math.Pow((T0+Floor)/(seconds+Floor), Gamma)
 	return m
+}
+
+// majority is one run's verdicts from several reps of the same build: for
+// each mutant, the verdict most reps gave. A tie goes to the earliest rep.
+// A mutant reported in half the reps or fewer is dropped. A rep that
+// reports a mutant twice votes once. Load flips a verdict in one rep of
+// three, and the build should not pay for that.
+func majority(reps [][]verdict) []verdict {
+	type tally struct {
+		first  verdict
+		order  []string // verdicts in the order they were given
+		counts map[string]int
+		seen   int
+	}
+	tallies := map[string]*tally{}
+	var keys []string
+	for _, vs := range reps {
+		voted := map[string]bool{}
+		for _, v := range vs {
+			k := toolKey(v)
+			if voted[k] {
+				continue
+			}
+			voted[k] = true
+			t := tallies[k]
+			if t == nil {
+				t = &tally{first: v, counts: map[string]int{}}
+				tallies[k] = t
+				keys = append(keys, k)
+			}
+			t.order = append(t.order, v.Verdict)
+			t.counts[v.Verdict]++
+			t.seen++
+		}
+	}
+	var out []verdict
+	for _, k := range keys {
+		t := tallies[k]
+		if 2*t.seen <= len(reps) {
+			continue
+		}
+		best := t.order[0]
+		for _, name := range t.order {
+			if t.counts[name] > t.counts[best] {
+				best = name
+			}
+		}
+		v := t.first
+		v.Verdict = best
+		out = append(out, v)
+	}
+	return out
 }

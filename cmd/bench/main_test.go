@@ -10,6 +10,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/ibrhmkoz/alel/internal/killmatrix"
 	"github.com/ibrhmkoz/alel/pkg/assert"
 )
 
@@ -219,4 +220,41 @@ func TestMedian(t *testing.T) {
 			t.Errorf("median(%v) = %v, want %v", c.xs, got, c.want)
 		}
 	}
+}
+
+// -rerun takes globs, one exhaustive run per directory. A cell that any run
+// disagrees on leaves F: here the third run kills M4, which the first two
+// leave alive.
+func TestCLIRerunGlob(t *testing.T) {
+	corpus, ref, reruns := t.TempDir(), t.TempDir(), t.TempDir()
+	writeFile(t, filepath.Join(corpus, "m", "go.mod"), "module example.com/m\n\ngo 1.21\n")
+	writeFile(t, filepath.Join(corpus, "m", "good.json"), line(reported(1, "p.go", "killed"))+line(reported(4, "sub/s.go", "survived")))
+	if err := refMatrix(false).Write(filepath.Join(ref, "m")); err != nil {
+		t.Fatal(err)
+	}
+	if err := refMatrix(false).Write(filepath.Join(reruns, "data-rerun", "m")); err != nil {
+		t.Fatal(err)
+	}
+	third := refMatrix(false)
+	third.Results = append(third.Results, killmatrix.Result{MutantID: 4, TestID: 2, Status: killmatrix.Killed})
+	if err := third.Write(filepath.Join(reruns, "data-rerun-3", "m")); err != nil {
+		t.Fatal(err)
+	}
+	stable := func(rerun string) string {
+		var stdout, stderr strings.Builder
+		code := cli(t.Context(), []string{"-corpus", corpus, "-ref", ref, "-rerun", rerun, "-repos", "m", "-reps", "1", "-j", "1", "-seeds", "1", "good=" + fakeMutant(t, "good")}, &stdout, &stderr)
+		if code != 0 {
+			t.Fatalf("exit %d: %s%s", code, stdout.String(), stderr.String())
+		}
+		for line := range strings.Lines(stdout.String()) {
+			if f := strings.Fields(line); len(f) > 5 && f[0] == "good" && f[1] == "m" {
+				return f[5]
+			}
+		}
+		t.Fatalf("no row for m: %s", stdout.String())
+		return ""
+	}
+	assert.EqualText(t, stable(filepath.Join(reruns, "data-rerun")), "2")
+	assert.EqualText(t, stable(filepath.Join(reruns, "data-rerun*")), "1")
+	assert.EqualText(t, stable(filepath.Join(reruns, "data-rerun")+","+filepath.Join(reruns, "data-rerun-3")), "1")
 }

@@ -110,24 +110,6 @@ func TestGradeOrder(t *testing.T) {
 	}
 }
 
-func TestWorse(t *testing.T) {
-	a := score{D: 0.9, False: 1}
-	for _, c := range []struct {
-		b    score
-		want bool
-	}{
-		{score{D: 0.9, False: 2}, true},
-		{score{D: 0.8, False: 1}, true},
-		{score{D: 0.9, False: 1}, false},
-		{score{D: 0.95, False: 1}, false},
-		{score{D: 0.1, False: 0}, false},
-	} {
-		if got := c.b.worse(a); got != c.want {
-			t.Errorf("%+v worse than %+v: %v", c.b, a, got)
-		}
-	}
-}
-
 func TestCombine(t *testing.T) {
 	perfect := []score{{D: 1, Stable: 10}, {D: 1, Stable: 10}}
 	if m := combine("x", perfect, T0).M; math.Abs(m-1) > 1e-12 {
@@ -194,4 +176,50 @@ func TestCombineKeepsUnknownMutantsByRepository(t *testing.T) {
 	if m.Unknown != 3 || m.UnknownIn["glob"] != 2 || m.UnknownIn["sjson"] != 0 || m.UnknownIn["decimal"] != 1 {
 		t.Errorf("Unknown %d, UnknownIn %v, want 3 and glob 2, sjson 0, decimal 1", m.Unknown, m.UnknownIn)
 	}
+}
+
+// A cell is stable only when every exhaustive run agrees on it. M3 flips in
+// the second run, M4 in the third; two runs alone would miss M4.
+func TestReferenceStableNeedsEveryRun(t *testing.T) {
+	second := refMatrix(true) // M3 survives
+	third := refMatrix(false)
+	third.Results = append(third.Results, killmatrix.Result{MutantID: 4, TestID: 2, Status: killmatrix.Killed}) // M4 is killed
+	grade := func(ref *reference) string {
+		s := ref.grade("m", []verdict{
+			reported(1, "p.go", "killed"),
+			reported(3, "sub/s.go", "killed"),
+			reported(4, "sub/s.go", "survived"),
+		}, 1)
+		return fmt.Sprintf("stable %d hidden %d false %d", s.Stable, s.Hidden, s.False)
+	}
+	assert.EqualText(t, grade(newReference("example.com/m", refMatrix(false), second)), "stable 2 hidden 0 false 0")
+	assert.EqualText(t, grade(newReference("example.com/m", refMatrix(false), second, third)), "stable 1 hidden 0 false 0")
+	assert.EqualText(t, grade(newReference("example.com/m", refMatrix(false))), "stable 3 hidden 0 false 0")
+}
+
+func TestMajority(t *testing.T) {
+	show := func(vs []verdict) string {
+		var parts []string
+		for _, v := range vs {
+			parts = append(parts, fmt.Sprintf("%d=%s", v.Line, v.Verdict))
+		}
+		return strings.Join(parts, " ")
+	}
+	reps := [][]verdict{
+		{reported(1, "p.go", "killed"), reported(2, "p.go", "survived"), reported(3, "p.go", "killed")},
+		{reported(1, "p.go", "killed"), reported(2, "p.go", "killed"), reported(3, "p.go", "survived")},
+		{reported(1, "p.go", "survived"), reported(2, "p.go", "killed")},
+	}
+	// Line 1: two kills against one survivor. Line 2: two kills. Line 3: seen
+	// in two of three reps, with different verdicts: the earlier rep wins.
+	assert.EqualText(t, show(majority(reps)), "1=killed 2=killed 3=killed")
+	// A mutant in fewer than half of the reps is dropped.
+	assert.EqualText(t, show(majority([][]verdict{{reported(1, "p.go", "killed")}, {}, {}})), "")
+	// A mutant reported twice in one rep votes once.
+	assert.EqualText(t, show(majority([][]verdict{
+		{reported(1, "p.go", "survived"), reported(1, "p.go", "survived")},
+		{reported(1, "p.go", "killed")},
+		{reported(1, "p.go", "killed")},
+	})), "1=killed")
+	assert.EqualText(t, show(majority(nil)), "")
 }

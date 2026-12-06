@@ -98,7 +98,7 @@ func TestJudgeGuardWorkflowIsSafeOnPullRequestTarget(t *testing.T) {
 		"pull_request_target:",
 		"\n  judge-guard:\n",
 		"permissions:\n  contents: read\n",
-		"-guard",
+		"-guard ",
 	} {
 		if !strings.Contains(text, want) {
 			t.Errorf("judge-guard.yml lacks %q", want)
@@ -109,10 +109,14 @@ func TestJudgeGuardWorkflowIsSafeOnPullRequestTarget(t *testing.T) {
 			t.Errorf("judge-guard.yml contains %q: the job must not run PR code or hold a write token", banned)
 		}
 	}
-	// The build comes before the PR's files are checked out.
-	build, checkout := strings.Index(text, "go build"), strings.Index(text, "git checkout")
-	if build < 0 || checkout < 0 || build > checkout {
-		t.Errorf("go build at %d, git checkout at %d: build the guard from the base first", build, checkout)
+	// The PR's files are never checked out: -guard-head diffs the pinned SHA.
+	for _, banned := range []string{"git checkout", "ref:", "git switch", "git merge ", "git pull"} {
+		if strings.Contains(text, banned) {
+			t.Errorf("judge-guard.yml contains %q: diff the head SHA, do not check out the PR", banned)
+		}
+	}
+	if !strings.Contains(text, "-guard-head") || !strings.Contains(text, "github.event.pull_request.head.sha") {
+		t.Error("judge-guard.yml must diff the pinned head SHA with -guard-head")
 	}
 }
 
@@ -125,5 +129,22 @@ func TestBenchStepClearsTheScriptsVariables(t *testing.T) {
 	}
 	if !strings.Contains(string(data), "unset JUDGE NOISE BENCH_FLAGS BASH_ENV") {
 		t.Error("bench.yml's Bench step must unset JUDGE NOISE BENCH_FLAGS BASH_ENV")
+	}
+}
+
+// A PR aimed at another branch gets green checks for its diff against that
+// branch. Retargeting it to main fires "edited" and must run them again.
+func TestPullRequestWorkflowsRunForMainAndOnRetarget(t *testing.T) {
+	for _, name := range []string{"bench", "ci", "judge-guard"} {
+		data, err := os.ReadFile("../../.github/workflows/" + name + ".yml")
+		if err != nil {
+			t.Fatal(err)
+		}
+		text := string(data)
+		for _, want := range []string{"branches: [main]", "types: [opened, synchronize, reopened, edited]"} {
+			if !strings.Contains(text, want) {
+				t.Errorf("%s.yml lacks %q", name, want)
+			}
+		}
 	}
 }

@@ -8,13 +8,17 @@
 # it to pass.
 #
 # That event also gives a job a token with more rights. So the job is read-only
-# and never runs the PR's code. It builds the guard from the base checkout.
-# Only then does it check out the PR's files, to diff them. Keep it so:
-# cmd/bench's workflow_test.go checks the order and the permissions.
+# and never runs the PR's code. It builds the guard from the base checkout
+# and never checks out the PR's files: it fetches them and diffs the head
+# commit the event names. Keep it so: cmd/bench's workflow_test.go checks.
 name: judge-guard
 
+# edited: retargeting a PR to main fires it. Checks made against another
+# base would otherwise stay green on the same SHA.
 on:
   pull_request_target:
+    branches: [main]
+    types: [opened, synchronize, reopened, edited]
 
 permissions:
   contents: read
@@ -35,8 +39,8 @@ jobs:
         env:
           BASE_REF: ${{ github.base_ref }}
           PR_NUMBER: ${{ github.event.pull_request.number }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
         run: |
-          git fetch --no-tags origin "pull/$PR_NUMBER/head:pr-head"
-          git checkout --quiet --detach pr-head
-          base="$(git merge-base HEAD "origin/$BASE_REF")"
-          "$RUNNER_TEMP/bench" -guard "$base"
+          git fetch --no-tags origin "pull/$PR_NUMBER/head"
+          base="$(git merge-base "$HEAD_SHA" "origin/$BASE_REF")"
+          "$RUNNER_TEMP/bench" -guard "$base" -guard-head "$HEAD_SHA"

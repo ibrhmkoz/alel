@@ -12,6 +12,8 @@ name: bench
 
 on:
   pull_request:
+    branches: [main]
+    types: [opened, synchronize, reopened, edited]
   # An A/A run: the branch against itself, `runs` times. Its deltas are
   # the noise of this runner; ROADMAP's band comes from them.
   workflow_dispatch:

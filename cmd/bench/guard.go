@@ -47,10 +47,13 @@ func judgeGlob(entry string) string {
 	return entry
 }
 
-// judgeChanges returns the files that HEAD changes against base, in dir,
-// which are part of the judge.
-func judgeChanges(ctx context.Context, dir, base string) ([]string, error) {
-	cmd := exec.CommandContext(ctx, "git", "diff", "-z", "--name-only", base, "HEAD", "--")
+// judgeChanges returns the files that head (HEAD when empty) changes
+// against base, in dir, which are part of the judge.
+func judgeChanges(ctx context.Context, dir, base, head string) ([]string, error) {
+	if head == "" {
+		head = "HEAD"
+	}
+	cmd := exec.CommandContext(ctx, "git", "diff", "-z", "--name-only", base, head, "--")
 	cmd.Dir = dir
 	var stderr bytes.Buffer
 	cmd.Stderr = &stderr

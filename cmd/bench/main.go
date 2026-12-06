@@ -75,13 +75,14 @@ func cli(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 	only := fs.String("repos", strings.Join(repos, ","), "repositories to run")
 	noise := fs.Float64("noise", defaultNoise, "with two builds, the relative drop in M of the second below the first that still counts as noise")
 	guard := fs.String("guard", "", "instead of running: exit 4 if HEAD changes the judge (cmd/bench, docs/data*, docs/labels, docs/corpus.sh) against this base")
+	guardHead := fs.String("guard-head", "", "with -guard, the commit to check instead of HEAD")
 	trees := fs.String("faults", "", "if set, real-fault trees (docs/faulttrees.sh output) to report R_5 on, a diagnostic M does not use")
 	faultDetail := fs.String("fault-detail", "docs/data-faults/detail.ndjson.gz", "the coupled mutants of each fault (cmd/faults -detail)")
 	if fs.Parse(args) != nil {
 		return 2
 	}
 	if *guard != "" {
-		changed, err := judgeChanges(ctx, ".", *guard)
+		changed, err := judgeChanges(ctx, ".", *guard, *guardHead)
 		if err != nil {
 			_, _ = fmt.Fprintln(stderr, "bench:", err)
 			return 1

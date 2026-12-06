@@ -364,6 +364,60 @@ is small, and the item gets cheaper.
   on why each fits. agy gives a view. The PR is not merged and nothing is
   renamed: the owner picks.
 
+### Names (step 11, for the owner to pick)
+
+The owner wants short, warm, one-word names in the style of BurntSushi's
+libraries (`walkdir`, `memchr`, `globset`, `bstr`, `jiff`, `fst`, `ignore`,
+`termcolor`), not `killmatrix`, `schemabuild`, `verdictcache`. Nothing is
+renamed by this PR, and it is not merged: the owner picks, and a rename is
+one PR per package (a `git mv` and imports), after this one.
+
+A name is good when someone who knows the beehive of `petek` and `kovan`
+smiles at it, says in one word what the package is for, and does not clash
+with a Go standard package or a well-known module. The first candidate is
+the one I would pick.
+
+| Today | Does | Candidates | Why |
+| --- | --- | --- | --- |
+| `killmatrix` | the kill matrix as data: three tables, read and written as ndjson | `ledger` | a record of who got whom, kept in rows |
+| | | `tally` | it counts kills and survivors, short |
+| | | `grid` | what a matrix is, plain |
+| `mutate` | runs the tests of Go packages against their mutants and builds the matrix | `gauntlet` | each mutant runs a line of tests, as in the old punishment |
+| | | `anvil` | mutants are hammered on it until they break or hold |
+| | | `trial` | a trial of the tests, short and plain |
+| `mutant` | finds the mutants of a Go file, and tags the equivalent ones | `sprout` | small variants grow out of the source |
+| | | `quirk` | a small deliberate oddity in the code |
+| | | `mimic` | a copy that is almost the original |
+| `schemata` | many mutants built into one source file, switched on by id; the reach file | `loom` | many threads woven into one cloth |
+| | | `braid` | strands twisted into one |
+| | | `weave` | the verb of the same idea |
+| `overlay` | the files `go build -overlay` reads | `shim` | a thin piece slipped under the original |
+| | | `veil` | laid over the files, which stay as they are |
+| | | `cloak` | the same, with more drama |
+| `schemabuild` | a test binary with mutants built in, whatever the compiler says | `coax` | it talks the compiler into building, a try at a time |
+| | | `mend` | it repairs the build by dropping what breaks it |
+| | | `bend` | it gives where the compiler pushes |
+| `verdictcache` | verdicts of a package kept between runs, and which still hold | `almanac` | a book of past results to look things up in |
+| | | `keep` | the part of a castle that holds what matters; also "to keep" |
+| | | `memo` | a note to self, short |
+| `baseline` | which tests are stable, how long they take, what they reach | `pulse` | it takes the pulse of the tests before the mutants come |
+| | | `steady` | what it finds: which tests hold still |
+| | | `gauge` | it measures the tests |
+| `kill` | which tests kill one mutant in one test binary | `sting` | the bees' answer to a stranger |
+| | | `reaper` | it ends mutants |
+| | | `slay` | the verb, blunt |
+| `arid` | spans of a file no one writes a test for | `fallow` | land left unplanted, by choice |
+| | | `dune` | dry ground, the picture of arid |
+| | | `dust` | what is left of code nobody visits |
+| `unused` | what removing code would leave unused | `orphan` | the thing left behind when its parent goes; that is the word the code already uses |
+| | | `stray` | a variable or an import that wandered off |
+| | | `waif` | the same, shorter and sadder |
+
+Two of them touch names already in the repo: `petek` and `kovan` are the
+hive and its honeycomb, so `sting` and `loom` sit well beside them; `keep`
+and `trial` are also common English and may clash in a reader's head with
+other uses, as `ignore` did not.
+
 ## Consequences
 
 - Ten small PRs, each one level, replace two large files.

@@ -1,7 +1,6 @@
 ---
 title: "Hint when a survivor turns a condition into a constant"
-status: in-progress
-assignee: constant-condition-hint
+status: done
 labels: [cli]
 ---
 

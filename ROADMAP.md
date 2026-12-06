@@ -294,6 +294,26 @@ Kept so they are not retried without new evidence.
   arguments are almost always plain variables. Not added. The metrics
   and tracing rules remain untested by data: no corpus service uses
   Prometheus or OpenTelemetry.
+- **A "redundant?" hint on survivors that make a condition constant**
+  (backlog item `constant-condition-hint`). Two kinds exist. A COR
+  `if c` to `if true` already prints the constant. Of the 11 such
+  survivors among the 92 labelled ones, 7 were useful (a missing test),
+  3 equivalent, 1 unproductive. A ROR on the smallest value, such as
+  `x != ""` to `x >= ""` or `len(s) > 0` to `len(s) >= 0`, is constant
+  only by type, so the line hides it. `mutant.Mutant.Always` marks
+  them. The 10 repositories with a kill matrix hold 360 of them. 129
+  survive, 90 on an `if` and 32 on a `for`. Of the `for` ones, 26 time
+  out and are listed as timeouts, not survivors. We read 16 of the 66
+  `if` lines in context. 2 were redundant code (`len(thousandStr) > 0`
+  before a loop that does nothing on empty; `m.SepStr == ""` before
+  `IndexAny(s, "")`, which gives the same result). 9 were missing tests,
+  such as an empty string or an unset segment. 5 we could not tell. A
+  hint that says "redundant?" would be wrong on 14 of 16 lines and would
+  send the reader away from the test they need.
+  Not added. The report states the fact instead, as `now always true: no
+  test needs the false case`, on ROR survivors with `Always` set only.
+  It makes no claim about the code. COR `if true` and `if false` get no
+  hint: the line already says it.
 - **Sharing the cores among test processes** (`GOMAXPROCS` =
   cores / Workers, branch `share-cores`): one sjson mutant's random-data
   test ran 2.5 s instead of 1.1 s, its schedulers and collector fighting

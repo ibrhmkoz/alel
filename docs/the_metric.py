@@ -23,10 +23,12 @@ form used as a comparison).
 from __future__ import annotations
 
 import argparse
+import json
 import math
 import random
 import statistics
 from dataclasses import replace
+from pathlib import Path
 
 import the_metric_agy as A
 import the_metric_claude as C
@@ -37,21 +39,23 @@ import the_metric_claude as C
 
 
 def paired_time_sigma() -> float:
-    """Pooled sd of ln(total T of head / total T of main) across the 3 reps of
-    each paired bench file (docs/data-bench/v2-*.ndjson)."""
-    sds = []
-    for path in C.v2_files():
-        bins = C.load_bench(path)
-        for head in [k for k in bins if k != "main"]:
-            reps = sorted({r for cell in bins[head].values() for r in cell["reps"]})
-            ratios = []
-            for r in reps:
-                th = sum(c["reps"][r] for c in bins[head].values() if r in c["reps"])
-                tm = sum(c["reps"][r] for c in bins["main"].values() if r in c["reps"])
-                ratios.append(math.log(th / tm))
-            if len(ratios) >= 3:
-                sds.append(statistics.stdev(ratios))
-    return math.sqrt(statistics.mean(x * x for x in sds))
+    """Sd of ln(geometric mean of per-repo times, head / main) over the paired
+    reps of the A/A runs on the CI runner (docs/data-bench/aa/*.ndjson; the
+    G row of docs/aa_noise.py). The metric's speed term is this geometric
+    mean. The 12 local files this replaced gave 0.0175 for the summed time."""
+    wall: dict[tuple[str, str, str, int], float] = {}
+    for path in sorted((Path(__file__).parent / "data-bench" / "aa").glob("*.ndjson")):
+        for line in path.read_text().splitlines():
+            row = json.loads(line)
+            if "wall_s" in row:
+                wall[(path.name, row["bin"], row["repo"], row["rep"])] = row["wall_s"]
+    pairs = {(run, repo, rep) for (run, _, repo, rep) in wall}
+    ratios: dict[tuple[str, int], list[float]] = {}
+    for run, repo, rep in sorted(pairs):
+        if (run, "new", repo, rep) in wall and (run, "base", repo, rep) in wall:
+            ratios.setdefault((run, rep), []).append(math.log(wall[(run, "new", repo, rep)] / wall[(run, "base", repo, rep)]))
+    repos = max(len(r) for r in ratios.values())
+    return statistics.stdev(statistics.mean(r) for r in ratios.values() if len(r) == repos)
 
 
 class Band:

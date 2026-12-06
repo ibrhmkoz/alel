@@ -1,6 +1,6 @@
 ---
 title: Bench contract tests (the metric's guards)
-status: open
+status: done
 labels: [metric, ci]
 ---
 

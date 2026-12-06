@@ -9,7 +9,6 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
-	"sync"
 	"time"
 
 	"github.com/ibrhmkoz/alel/internal/killmatrix"
@@ -27,57 +26,29 @@ type options struct {
 	noCache  bool
 	// timeoutBudget caps the wall time spent on timed-out runs; 0 is no cap.
 	timeoutBudget time.Duration
-	// ignored, if set, collects the lines alel:ignore kept out.
-	ignored *ignoreLog
 }
 
-// ignoreLog collects ignored lines from concurrent choose calls.
-type ignoreLog struct {
-	mu    sync.Mutex
-	found map[string]killmatrix.Ignored
-}
-
-func (l *ignoreLog) add(path string, line int, reason string) {
-	l.mu.Lock()
-	defer l.mu.Unlock()
-	if l.found == nil {
-		l.found = map[string]killmatrix.Ignored{}
-	}
-	l.found[fmt.Sprintf("%s:%d", path, line)] = killmatrix.Ignored{Path: path, Line: line, Reason: reason}
-}
-
-// lines returns the ignored lines by path and line.
-func (l *ignoreLog) lines() []killmatrix.Ignored {
-	l.mu.Lock()
-	defer l.mu.Unlock()
-	out := slices.Collect(maps.Values(l.found))
-	slices.SortFunc(out, func(a, b killmatrix.Ignored) int {
-		return cmp.Or(cmp.Compare(a.Path, b.Path), a.Line-b.Line)
-	})
-	return out
-}
-
-func choose(o options, path string, ms []mutant.Mutant) []int {
-	origPath := path
+// choose returns the indices of the mutants to run and of the lines
+// alel:ignore left out. It writes nowhere, so concurrent calls are safe.
+func choose(o options, path string, ms []mutant.Mutant) (keep, ignored []int) {
 	if o.diff != nil {
 		r, err := filepath.Rel(o.diffRoot, path)
 		if err != nil { //alel:ignore diffRoot and path are both absolute paths in the repo
-			return nil
+			return nil, nil
 		}
 		path = filepath.ToSlash(r)
 	}
-	var keep []int
 	for i, m := range ms {
 		inDiff := o.diff == nil || o.diff.Has(path, m.Pos.Line)
-		if m.Arid == "alel:ignore" && !o.arid && inDiff && o.ignored != nil {
-			o.ignored.add(origPath, m.Pos.Line, m.IgnoreReason)
+		if m.Arid == "alel:ignore" && !o.arid && inDiff {
+			ignored = append(ignored, i)
 		}
 		if m.Equivalent != "" || m.Arid != "" && !o.arid || o.diff != nil && !o.diff.Has(path, m.Pos.Line) {
 			continue
 		}
 		keep = append(keep, i)
 	}
-	return keep
+	return keep, ignored
 }
 
 // pick keeps one of a line's mutants, by what the baseline saw of them
@@ -168,6 +139,9 @@ func report(m *killmatrix.Matrix, root string, read func(path string) ([]byte, e
 		}
 		v := verdicts[mu.ID]
 		fmt.Fprintf(&b, "%s  %s:%d  %s", v, rel, mu.Line, mu.Operator)
+		if v == killmatrix.VerdictSurvived {
+			b.WriteString(alwaysNote(mu.Always, "  (", ")"))
+		}
 		n, tests := passed[mu.ID], "tests pass"
 		if n == 1 {
 			tests = "test passes"
@@ -198,6 +172,18 @@ func report(m *killmatrix.Matrix, root string, read func(path string) ([]byte, e
 		fmt.Fprintf(&b, "timeout budget %s spent: %d timeouts were not run again. Raise -timeout-budget to check them.\n", m.TimeoutBudget, m.Unrechecked)
 	}
 	return b.String()
+}
+
+// alwaysNote says a survivor made a comparison constant, or nothing. It
+// speaks of the comparison, which may be one part of a larger condition.
+// The constant takes one case away, and the survivor shows no test
+// needed it. That is no sign of redundant code: on the corpus most such
+// survivors are missing tests (ROADMAP).
+func alwaysNote(always, before, after string) string {
+	if always == "" {
+		return ""
+	}
+	return before + "comparison always " + always + after
 }
 
 // diffSkipped keeps the skipped files a -diff run touches, so the count
@@ -365,6 +351,8 @@ func reportGitHub(m *killmatrix.Matrix, root string) string {
 		}
 		msg := mu.Original + " -> " + mutated
 		switch v {
+		case killmatrix.VerdictSurvived:
+			msg += alwaysNote(mu.Always, " (", ")")
 		case killmatrix.VerdictNotCovered:
 			msg += " (no test runs this function)"
 		case killmatrix.VerdictTimeout:

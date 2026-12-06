@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -142,14 +143,14 @@ func TestUnstableNames(t *testing.T) {
 
 func TestFailFast(t *testing.T) {
 	t.Parallel()
-	firstPerLine := func(_ string, ms []mutant.Mutant) []int {
+	firstPerLine := func(_ string, ms []mutant.Mutant) ([]int, []int) {
 		var keep []int
 		for i, m := range ms {
 			if i == 0 || m.Pos.Line != ms[i-1].Pos.Line {
 				keep = append(keep, i)
 			}
 		}
-		return keep
+		return keep, nil
 	}
 	r := killmatrix.Runner{Workers: min(4, runtime.NumCPU()), BaselineRuns: 1, TimeoutPad: 500 * time.Millisecond, Schemata: true, Select: true, FailFast: true, Choose: firstPerLine}
 	m := run(t, r, "testdata", "./discount", "./loop", "./table")
@@ -183,11 +184,11 @@ func TestFailFast(t *testing.T) {
 
 func TestChooseNone(t *testing.T) {
 	t.Parallel()
-	onlyLoop := func(file string, _ []mutant.Mutant) []int {
+	onlyLoop := func(file string, _ []mutant.Mutant) ([]int, []int) {
 		if filepath.Base(file) != "loop.go" {
-			return nil
+			return nil, nil
 		}
-		return []int{0}
+		return []int{0}, nil
 	}
 	r := killmatrix.Runner{Workers: runtime.NumCPU(), TimeoutPad: time.Second, Schemata: true, Select: true, FailFast: true, Choose: onlyLoop}
 	m := run(t, r, "testdata", "./discount", "./loop", "./table")
@@ -522,4 +523,99 @@ func TestTimeoutBudget(t *testing.T) {
 	roomy.TimeoutBudget = time.Hour
 	m = run(t, roomy, "testdata", "./loop")
 	assert.EqualText(t, fmt.Sprint(m.Unrechecked), "0")
+}
+
+func TestIgnoredIsDedupedAndSorted(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	files := map[string]string{
+		"go.mod": "module example.com/ign\n\ngo 1.21\n",
+		// Both files ignore line 4. a.go also ignores line 8, so sorting by
+		// line alone would put b.go:4 before a.go:8. Each ignored line holds
+		// several mutants, which count once.
+		"a.go":        "package ign\n\nfunc A(x int) bool {\n\treturn x > 0 //alel:ignore first reason\n}\n\nfunc B(x int) bool {\n\treturn x < 0 && x > -9 //alel:ignore second reason\n}\n",
+		"b.go":        "package ign\n\nfunc C(x int) bool {\n\treturn x > 1 //alel:ignore third reason\n}\n",
+		"ign_test.go": "package ign\n\nimport \"testing\"\n\nfunc TestA(t *testing.T) { _ = A(1) }\n",
+	}
+	for name, content := range files {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(content), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// Choose lists the ignored mutants last to first, so lines come back unsorted.
+	ignoreMarked := func(_ string, ms []mutant.Mutant) (keep, ignored []int) {
+		for i := range slices.Backward(ms) {
+			if ms[i].Arid == "alel:ignore" {
+				ignored = append(ignored, i)
+			}
+		}
+		return nil, ignored
+	}
+	r := killmatrix.Runner{Workers: runtime.NumCPU(), TimeoutPad: time.Second, Schemata: true, Select: true, FailFast: true, Choose: ignoreMarked}
+	m := run(t, r, dir, ".")
+	var b strings.Builder
+	for _, ig := range m.Ignored {
+		fmt.Fprintf(&b, "%s:%d  %s\n", strings.TrimPrefix(ig.Path, dir+"/"), ig.Line, ig.Reason)
+	}
+	assert.EqualText(t, b.String(), `
+		a.go:4  first reason
+		a.go:8  second reason
+		b.go:4  third reason
+	`)
+	if !filepath.IsAbs(m.Ignored[0].Path) {
+		t.Errorf("path %q is not absolute", m.Ignored[0].Path)
+	}
+	if len(m.Mutants) != 0 {
+		t.Errorf("%d mutants ran, want none", len(m.Mutants))
+	}
+}
+
+func TestIgnoredSurvivesCacheHit(t *testing.T) {
+	t.Parallel()
+	dir := copyDiscount(t)
+	// The first mutant runs. The rest of the file's mutants are ignored.
+	choose := func(_ string, ms []mutant.Mutant) (keep, ignored []int) {
+		for i := range ms {
+			if i == 0 {
+				keep = append(keep, i)
+			} else {
+				ignored = append(ignored, i)
+			}
+		}
+		return keep, ignored
+	}
+	r := killmatrix.Runner{Workers: 2, BaselineRuns: 1, TimeoutPad: 500 * time.Millisecond, Schemata: true, Select: true, FailFast: true, CacheDir: t.TempDir(), Choose: choose}
+	cold := run(t, r, dir, ".")
+	warm := run(t, r, dir, ".")
+	if len(cold.Ignored) == 0 {
+		t.Fatal("cold run ignored nothing")
+	}
+	if cold.Mutants[0].BuildMS == 0 {
+		t.Error("the cold run did not build")
+	}
+	if warm.Mutants[0].BuildMS != 0 {
+		t.Error("the warm run built: it was not a cache hit")
+	}
+	assert.EqualText(t, fmt.Sprint(warm.Ignored), fmt.Sprint(cold.Ignored))
+}
+
+// A mutant that makes a comparison constant keeps the tag the mutant
+// package gave it, so the report can say so.
+func TestRunKeepsAlways(t *testing.T) {
+	t.Parallel()
+	r := killmatrix.Runner{Workers: 2, BaselineRuns: 1, TimeoutPad: 500 * time.Millisecond}
+	m, err := r.Run(t.Context(), "testdata", "./label")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var always []string
+	for _, mu := range m.Mutants {
+		if mu.Always != "" {
+			always = append(always, fmt.Sprintf("%s → %s: always %s", mu.Original, mu.Mutated, mu.Always))
+		}
+	}
+	assert.EqualText(t, strings.Join(always, "\n"), `
+		name != "" → name < "": always false
+		name != "" → name >= "": always true
+	`)
 }

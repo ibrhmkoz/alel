@@ -1,0 +1,16 @@
+{"repo": "semver", "file": "version.go", "line": 243, "original": "sv.pre != \"\"", "mutated": "sv.pre < \"\"", "always": "false", "label": "unclear"}
+{"repo": "semver", "file": "constraints.go", "line": 503, "original": "c.con.Major() == 0", "mutated": "c.con.Major() >= 0", "always": "true", "label": "unclear"}
+{"repo": "glob", "file": "match.go", "line": 518, "original": "len(s) == 0", "mutated": "len(s) < 0", "always": "false", "label": "gap"}
+{"repo": "semver", "file": "version.go", "line": 844, "original": "m[2] != \"\"", "mutated": "m[2] >= \"\"", "always": "true", "label": "gap"}
+{"repo": "semver", "file": "version.go", "line": 834, "original": "m[1] != \"\"", "mutated": "m[1] >= \"\"", "always": "true", "label": "gap"}
+{"repo": "go-humanize", "file": "number.go", "line": 167, "original": "len(thousandStr) > 0", "mutated": "len(thousandStr) >= 0", "always": "true", "label": "redundant"}
+{"repo": "semver", "file": "constraints.go", "line": 388, "original": "v.Prerelease() != \"\"", "mutated": "v.Prerelease() < \"\"", "always": "false", "label": "unclear"}
+{"repo": "semver", "file": "version.go", "line": 515, "original": "len(prerelease) > 0", "mutated": "len(prerelease) >= 0", "always": "true", "label": "gap"}
+{"repo": "glob", "file": "parse.go", "line": 645, "original": "p.SepStr == \"\"", "mutated": "p.SepStr < \"\"", "always": "false", "label": "gap"}
+{"repo": "glob", "file": "match.go", "line": 551, "original": "m.SepStr == \"\"", "mutated": "m.SepStr < \"\"", "always": "false", "label": "redundant"}
+{"repo": "semver", "file": "version.go", "line": 866, "original": "m[5] != \"\"", "mutated": "m[5] >= \"\"", "always": "true", "label": "gap"}
+{"repo": "glob", "file": "lexer.go", "line": 378, "original": "len(data) > 0", "mutated": "len(data) >= 0", "always": "true", "label": "gap"}
+{"repo": "uuid", "file": "time.go", "line": 60, "original": "clockSeq == 0", "mutated": "clockSeq < 0", "always": "false", "label": "gap"}
+{"repo": "glob", "file": "match.go", "line": 579, "original": "len(m.Sep) > 0", "mutated": "len(m.Sep) < 0", "always": "false", "label": "gap"}
+{"repo": "xstrings", "file": "convert.go", "line": 248, "original": "len(str) == 0", "mutated": "len(str) < 0", "always": "false", "label": "unclear"}
+{"repo": "semver", "file": "constraints.go", "line": 577, "original": "c.con.Major() == 0", "mutated": "c.con.Major() >= 0", "always": "true", "label": "unclear"}

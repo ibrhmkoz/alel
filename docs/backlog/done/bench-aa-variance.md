@@ -1,6 +1,6 @@
 ---
 title: Measure paired timing noise on the CI runner
-status: open
+status: done
 labels: [metric, ci]
 ---
 

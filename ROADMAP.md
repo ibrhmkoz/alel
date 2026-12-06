@@ -54,6 +54,41 @@ between runs (1.218 to 1.247 on the runner, a quiet-hour effect), which
 is why builds run in turns and only the delta counts. Four runs is few:
 when a PR is blocked or passed by a delta near 0.5%, add A/A runs here.
 
+The time part was measured again with 25 paired reps per repository (five
+dispatches of `bench.yml` on ubuntu-latest, 5 reps each: runs
+[47640361547](https://github.com/ibrhmkoz/alel/actions/runs/47640361547),
+[47640363652](https://github.com/ibrhmkoz/alel/actions/runs/47640363652),
+[47640366137](https://github.com/ibrhmkoz/alel/actions/runs/47640366137),
+[47640368471](https://github.com/ibrhmkoz/alel/actions/runs/47640368471),
+[47640370800](https://github.com/ibrhmkoz/alel/actions/runs/47640370800);
+rows in `docs/data-bench/aa/`, table from
+`uv run python -I docs/aa_noise.py 'docs/data-bench/aa/*.ndjson'`).
+The sd of ln(new/base) for one rep:
+
+- **T** (summed time): **1.31%**. The 1.7% from 12 local files was high.
+- **G** (geometric mean over the repositories, the metric's speed term):
+  **1.11%**.
+- **One repository**: 0.95% (sjson) to 5.9% (glob); 2.2% to 4.0% for
+  bloom, decimal, uuid and go-version.
+- **Heavy tails** on single repositories: decimal (kurtosis 10.1; its
+  largest |d| is 16.9%, a rep where `new` ran faster) and sjson (13.2).
+  T has kurtosis 3.1 and a largest |d| of 4.4%, 3.4 sd. A rule on one
+  repository's one rep fires on noise. The median of 3 reps, which T
+  uses per repository, damps it.
+
+The gate's band stays at 0.5%. The gate sums per-repository medians of 3
+reps. On the 15 three-rep windows of these runs that estimator has an sd
+of 0.57% in ln T (largest 1.27%); the normal-theory sd of a median of 3
+is 0.67 of one rep's, 0.88% for T. M moves as T^-0.18: 0.10% to 0.16% of
+M, so the band is 3 to 5 sd of the time noise. The old band was not too
+tight for time.
+
+D and F add noise the time query does not see. The five files also hold
+M: F differed between the two identical builds in 4 of 5 runs (up to
+0.14%), and the change in M was -0.125%, +0.034%, +0.069%, -0.083% and
++0.121% (sd 0.10%, against the band's 0.5%). Verdict noise itself is the
+work of `bench-reference-stable`.
+
 Merge a change when M rises beyond the noise of interleaved reps on a
 quiet machine; keep the constants, the corpus commits and the reference
 matrices frozen, or the numbers stop being comparable. Held out, never
@@ -288,6 +323,28 @@ Kept so they are not retried without new evidence.
   arguments are almost always plain variables. Not added. The metrics
   and tracing rules remain untested by data: no corpus service uses
   Prometheus or OpenTelemetry.
+- **A "redundant?" hint on survivors that make a condition constant**
+  (backlog item `constant-condition-hint`). Two kinds exist. A COR
+  `if c` to `if true` already prints the constant. Of the 21 such
+  survivors among the 92 labelled ones, 15 were useful (a missing test),
+  3 equivalent, 3 unproductive. A ROR on the smallest value, such as
+  `x != ""` to `x >= ""` or `len(s) > 0` to `len(s) >= 0`, is constant
+  only by type, so the line hides it. `mutant.Mutant.Always` marks
+  them. The 10 repositories with a kill matrix hold 372 of them. 134 are
+  not killed: 105 survive and 29 time out. By statement: 92 on an `if`
+  (90 survive, 2 time out), 35 on a `for` (9 survive, 26 time out), 7 on
+  other statements. We read 16 of the 66 surviving `if` lines in context
+  (`docs/data-always/`, `docs/constant_condition.py`). 2 were redundant
+  code (`len(thousandStr) > 0` before a loop that does nothing on empty;
+  `m.SepStr == ""` before `IndexAny(s, "")`, which gives the same
+  result). 9 were missing tests, such as an empty string or an unset
+  segment. 5 we could not tell. A "redundant?" hint would be right on 2
+  of 16 and wrong on at least 9. It would send the reader away from the
+  test they need. One reader labelled them.
+  Not added. The report states the fact instead, on ROR survivors with
+  `Always` set only: `comparison always true` or `always false`. It
+  makes no claim about the code. COR `if true` and `if false` get no
+  hint: the line already says it.
 - **Sharing the cores among test processes** (`GOMAXPROCS` =
   cores / Workers, branch `share-cores`): one sjson mutant's random-data
   test ran 2.5 s instead of 1.1 s, its schedulers and collector fighting

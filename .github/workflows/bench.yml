@@ -21,9 +21,12 @@ on:
       runs:
         description: A/A runs (the branch against itself)
         default: '3'
+      reps:
+        description: timed reps per A/A run (each rep times both builds on every repo)
+        default: '3'
 
 concurrency:
-  group: bench-${{ github.ref }}
+  group: bench-${{ github.ref }}-${{ github.event_name == 'workflow_dispatch' && github.run_id || '' }}
   cancel-in-progress: true
 
 permissions:
@@ -91,9 +94,18 @@ jobs:
           mkdir -p .bench
           for run in $(seq "${{ inputs.runs }}"); do
             # No rerun (-confirm-reps 0): the band is the spread of one run.
-            make bench BASE=HEAD BENCH_OUT=$PWD/.bench/aa-$run.ndjson BENCH_FLAGS='-confirm-reps 0' | tee .bench/aa-$run.out || true
+            make bench BASE=HEAD BENCH_OUT=$PWD/.bench/aa-$run.ndjson BENCH_FLAGS='-confirm-reps 0 -reps ${{ inputs.reps }}' | tee .bench/aa-$run.out || true
             { echo "### A/A run $run"; echo '```'; cat .bench/aa-$run.out; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
           done
+
+      # The rows are the data: docs/data-bench/aa keeps them.
+      - name: Keep A/A rows
+        if: github.event_name == 'workflow_dispatch'
+        uses: actions/upload-artifact@v4
+        with:
+          name: aa-${{ github.run_id }}
+          path: .bench/aa-*.ndjson
+          include-hidden-files: true
 
       - name: Bench
         id: bench

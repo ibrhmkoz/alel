@@ -10,7 +10,9 @@ tab of the VM's Rex session, and lets you talk to it. The user can
 watch any agent live in the Rex app (Switch Host: `NAME.petek`).
 
 Run it inside the repo. Every command takes the VM's `NAME`: lowercase
-letters, digits and dashes. Use the task's slug, e.g. `14-ignore-reporting`.
+letters, digits and dashes; it starts with a letter, does not end with a
+dash, 2 to 63 characters (boxd's rule). A legacy slug starts with a
+number, so prefix it: `item-14-ignore-reporting`, not `14-ignore-reporting`.
 
 ```sh
 kovan run NAME claude "TASK"       # VM NAME (made if missing) + Claude on TASK
@@ -48,7 +50,7 @@ kovan rm NAME                      # VM gone; safe to repeat
 2. For each item, start a VM with a self-contained task:
 
    ```sh
-   kovan run 14-ignore-reporting claude - <<'EOF'
+   kovan run item-14-ignore-reporting claude - <<'EOF'
    Do backlog item docs/backlog/14-ignore-reporting.md.
    Follow docs/backlog/README.md: branch backlog/14-ignore-reporting from
    origin/main; first commit sets status: in-progress (assignee: the VM

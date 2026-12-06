@@ -55,7 +55,7 @@ Held out from every choice made on the corpus, for real faults only
 | `data-faults/detail.ndjson.gz` | One row per mutant of each measured fix: coupled to the fault or not, and how many old tests reach and infect it | §21 |
 | `data-faults-wild/` | Faults with operators inverted from real fixes | §14 |
 | `data-selection/` | Per-line selection rules scored on the real faults (`faultsel.py`) | §21 |
-| `data-bench/` | `cmd/bench` runs: one row per timed run, per repository score and per build's M | §15–20, ROADMAP |
+| `data-bench/` | `cmd/bench` runs: one row per timed run, per repository score and per build's M. `aa/`: 25 A/A paired reps per repository (`noise.sql`, `docs/aa_noise.py`) | §15–20, ROADMAP |
 | `data-compare/` | Other Go mutation tools, run by `compare.py` | ROADMAP |
 | `labels/` | 92 survivors labelled useful, equivalent or unproductive by two blind raters, then adjudicated | §11, §13 |
 

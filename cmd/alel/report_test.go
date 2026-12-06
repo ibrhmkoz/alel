@@ -32,7 +32,7 @@ func TestChoose(t *testing.T) {
 		at(9, "g", ""),
 		arid(10, "h"),
 	}
-	show := func(keep []int) string {
+	show := func(keep, _ []int) string {
 		var s []string
 		for _, i := range keep {
 			s = append(s, ms[i].Mutated)
@@ -696,28 +696,24 @@ func TestReportNamesOnlyTestsThatPassed(t *testing.T) {
 	`)
 }
 
-func TestChooseLogsIgnoredLines(t *testing.T) {
+func TestChooseReturnsIgnoredLines(t *testing.T) {
 	ms := []mutant.Mutant{
 		at(3, "a", ""),
 		{Pos: token.Position{Line: 7}, Mutated: "b", Arid: "alel:ignore", IgnoreReason: "same result"},
 		{Pos: token.Position{Line: 7}, Mutated: "c", Arid: "alel:ignore", IgnoreReason: "same result"},
 		arid(10, "h"),
 	}
-	log := &ignoreLog{}
-	choose(options{ignored: log}, "/src/p.go", ms)
-	choose(options{ignored: log}, "/src/a.go", ms)
-	assert.EqualText(t, fmt.Sprint(log.lines()), "[{/src/a.go 7 same result} {/src/p.go 7 same result}]")
+	keep, ignored := choose(options{}, "/src/p.go", ms)
+	assert.EqualText(t, fmt.Sprint(keep, ignored), "[0] [1 2]")
 
 	// -arid runs them, so nothing is left out.
-	log = &ignoreLog{}
-	choose(options{arid: true, ignored: log}, "/src/p.go", ms)
-	assert.EqualText(t, fmt.Sprint(log.lines()), "[]")
+	keep, ignored = choose(options{arid: true}, "/src/p.go", ms)
+	assert.EqualText(t, fmt.Sprint(keep, ignored), "[0 1 2 3] []")
 
 	// A line outside the diff is not this run's to report.
 	diff := unidiff.Parse([]byte("+++ b/p.go\n@@ -3 +3 @@\n"))
-	log = &ignoreLog{}
-	choose(options{diff: &diff, diffRoot: "/src", ignored: log}, "/src/p.go", ms)
-	assert.EqualText(t, fmt.Sprint(log.lines()), "[]")
+	keep, ignored = choose(options{diff: &diff, diffRoot: "/src"}, "/src/p.go", ms)
+	assert.EqualText(t, fmt.Sprint(keep, ignored), "[0] []")
 }
 
 func TestRenderIgnored(t *testing.T) {
@@ -752,20 +748,79 @@ func TestRenderIgnored(t *testing.T) {
 	`)
 }
 
-func TestIgnoreLogSorts(t *testing.T) {
-	log := &ignoreLog{}
-	log.add("/src/b.go", 40, "")
-	log.add("/src/b.go", 3, "")
-	log.add("/src/b.go", 12, "")
-	log.add("/src/a.go", 5, "")
-	log.add("/src/b.go", 9, "")
-	log.add("/src/a.go", 1, "")
-	assert.EqualText(t, fmt.Sprint(log.lines()), "[{/src/a.go 1 } {/src/a.go 5 } {/src/b.go 3 } {/src/b.go 9 } {/src/b.go 12 } {/src/b.go 40 }]")
-}
-
 func TestIgnoredLinesPathOutsideRoot(t *testing.T) {
 	m := &killmatrix.Matrix{Ignored: []killmatrix.Ignored{{Path: "/src/a.go", Line: 1, Reason: "r"}}}
 	assert.EqualText(t, ignoredLines(m, "relative"), "ignored  /src/a.go:1  r\n")
+}
+
+// A comparison with the smallest value turns the condition into a constant.
+// The line shows >= "" or < 0, which takes a moment to read as always true
+// or always false. The note sits before the test names, which can run
+// long, and speaks of the comparison: it may be one part of a larger
+// condition.
+func TestReportSaysWhenASurvivorMakesAComparisonConstant(t *testing.T) {
+	src := "package p\n\nfunc label(name string, n uint) string {\n\tif name != \"\" {\n\t\treturn name\n\t}\n\tif n > 0 {\n\t\treturn \"many\"\n\t}\n\treturn \"\"\n}\n"
+	m := &killmatrix.Matrix{
+		Tests: []killmatrix.Test{{ID: 1, Name: "TestLabel"}},
+		Mutants: []killmatrix.Mutant{
+			{ID: 1, Path: "/src/p.go", Line: 4, Col: 12, Operator: mutant.ROR, Original: `name != ""`, Mutated: `name >= ""`, Always: "true", Compiled: true},
+			{ID: 2, Path: "/src/p.go", Line: 7, Col: 7, Operator: mutant.ROR, Original: "n > 0", Mutated: "n < 0", Always: "false", Compiled: true},
+			{ID: 3, Path: "/src/p.go", Line: 7, Col: 7, Operator: mutant.ROR, Original: "n > 0", Mutated: "n <= 0", Compiled: true},
+		},
+		Results: []killmatrix.Result{
+			{MutantID: 1, TestID: 1, Status: killmatrix.Survived},
+			{MutantID: 2, TestID: 1, Status: killmatrix.Survived},
+			{MutantID: 3, TestID: 1, Status: killmatrix.Survived},
+		},
+	}
+	read := func(path string) ([]byte, error) { return []byte(src), nil }
+	assert.EqualText(t, report(m, "/src", read), `
+		survived  p.go:4  ROR  (comparison always true)  (1 test passes with it: TestLabel)
+		  -	if name != "" {
+		  +	if name >= "" {
+
+		survived  p.go:7  ROR  (comparison always false)  (1 test passes with it: TestLabel)
+		  -	if n > 0 {
+		  +	if n < 0 {
+
+		survived  p.go:7  ROR  (1 test passes with it: TestLabel)
+		  -	if n > 0 {
+		  +	if n <= 0 {
+
+		3 mutants: 0 killed, 3 survived, 0 not covered, 0 timed out, 0 did not build
+	`)
+	assert.EqualText(t, reportGitHub(m, "/src"), `
+		::warning file=p.go,line=4,col=12,title=survived (ROR)::name != "" -> name >= "" (comparison always true)
+		::warning file=p.go,line=7,col=7,title=survived (ROR)::n > 0 -> n < 0 (comparison always false)
+		::warning file=p.go,line=7,col=7,title=survived (ROR)::n > 0 -> n <= 0
+	`)
+}
+
+// Only a survivor gets the note: a mutant no test runs or none failed in
+// time says something else.
+func TestReportKeepsTheConstantNoteToSurvivors(t *testing.T) {
+	src := "package p\n\nfunc f(s string) bool {\n\treturn s != \"\"\n}\n"
+	m := &killmatrix.Matrix{
+		Mutants: []killmatrix.Mutant{
+			{ID: 1, Path: "/src/p.go", Line: 4, Col: 11, Operator: mutant.ROR, Original: `s != ""`, Mutated: `s >= ""`, Always: "true", Compiled: true},
+			{ID: 2, Path: "/src/p.go", Line: 4, Col: 11, Operator: mutant.ROR, Original: `s != ""`, Mutated: `s < ""`, Always: "false", Compiled: true},
+		},
+		Results: []killmatrix.Result{
+			{MutantID: 1, TestID: 1, Status: killmatrix.Timeout},
+		},
+	}
+	read := func(path string) ([]byte, error) { return []byte(src), nil }
+	assert.EqualText(t, report(m, "/src", read), `
+		not covered  p.go:4  ROR  (no test runs this function)
+		  -	return s != ""
+		  +	return s < ""
+
+		timeout  p.go:4  ROR  (no test failed in time; -strict passes it)
+		  -	return s != ""
+		  +	return s >= ""
+
+		2 mutants: 0 killed, 0 survived, 1 not covered, 1 timed out, 0 did not build
+	`)
 }
 
 func TestReportTimeoutBudget(t *testing.T) {

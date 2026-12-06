@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"path"
 	"slices"
+	"strings"
 )
 
 // The contracts below hold counts that a unit test cannot see in the
@@ -67,6 +68,30 @@ func outsideAll(def, all []verdict) []string {
 			out = append(out, fmt.Sprintf("%s:%d is missing from default", s.file, s.line))
 		}
 	}
+	slices.Sort(out)
+	return slices.Compact(out)
+}
+
+// contractChecked returns the repositories of a run that the flag value
+// asks to check against -all, in the run's order. "all" asks for each; a
+// name the run does not have is skipped, so a run of a few repositories
+// works.
+func contractChecked(flag string, run []string) []string {
+	if flag == "all" {
+		return run
+	}
+	var out []string
+	for _, repo := range run {
+		if slices.Contains(strings.Split(flag, ","), repo) {
+			out = append(out, repo)
+		}
+	}
+	return out
+}
+
+// merged is the sorted union of two lists of broken contracts.
+func merged(a, b []string) []string {
+	out := slices.Concat(a, b)
 	slices.Sort(out)
 	return slices.Compact(out)
 }

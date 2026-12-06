@@ -1,6 +1,7 @@
 ---
 title: "choose returns the ignored lines; no log in options"
-status: open
+status: in-progress
+assignee: choose-returns-ignored
 labels: [cleanup]
 ---
 

@@ -12,7 +12,6 @@ package mutate
 import (
 	"cmp"
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"go/ast"
@@ -34,6 +33,7 @@ import (
 	"github.com/ibrhmkoz/alel/internal/baseline"
 	"github.com/ibrhmkoz/alel/internal/killmatrix"
 	"github.com/ibrhmkoz/alel/internal/mutant"
+	"github.com/ibrhmkoz/alel/internal/overlay"
 	"github.com/ibrhmkoz/alel/internal/schemata"
 	"github.com/ibrhmkoz/alel/internal/verdictcache"
 	"github.com/ibrhmkoz/alel/pkg/fingerprint"
@@ -609,15 +609,12 @@ func (r Runner) recheck(ctx context.Context, dir, bin string, tests []killmatrix
 // it returns "" and every mutant builds on its own.
 func (r Runner) buildSchema(ctx context.Context, pkg *packages.Package, dir, tmp string, sources []source, mutants []killmatrix.Mutant, skip []bool) (string, error) {
 	work := filepath.Join(tmp, strings.ReplaceAll(pkg.PkgPath, "/", "_")+".schema")
-	if err := os.MkdirAll(work, 0o700); err != nil {
-		return "", err
-	}
 	// Embed's helpers are generic; a file older than Go 1.18 cannot call them.
 	old := pkg.Module == nil || pkg.Module.GoVersion == "" || version.Compare("go"+pkg.Module.GoVersion, "go1.21") < 0
 	dropped := map[int]bool{}
 	start := time.Now()
 	for attempt := 1; ; attempt++ {
-		replace := map[string]string{}
+		replace := map[string][]byte{}
 		for _, s := range sources {
 			ids := make([]int, len(s.find))
 			for j, k := range s.find {
@@ -639,23 +636,11 @@ func (r Runner) buildSchema(ctx context.Context, pkg *packages.Package, dir, tmp
 			if old {
 				out = schemata.WithGo121(out, s.name)
 			}
-			path := filepath.Join(work, filepath.Base(s.name))
-			if err := os.WriteFile(path, out, 0o600); err != nil {
-				return "", err
-			}
-			replace[s.name] = path
+			replace[s.name] = out
 		}
-		rt := filepath.Join(work, "zz_mutant_runtime.go")
-		if err := os.WriteFile(rt, schemata.Runtime(pkg.Name), 0o600); err != nil { //alel:ignore the OS refusing a temp file
-			return "", err
-		}
-		replace[filepath.Join(dir, "zz_mutant_runtime.go")] = rt
-		overlay, err := json.Marshal(map[string]map[string]string{"Replace": replace})
+		replace[filepath.Join(dir, "zz_mutant_runtime.go")] = schemata.Runtime(pkg.Name)
+		overlayFile, err := overlay.Write(work, replace)
 		if err != nil {
-			return "", err
-		}
-		overlayFile := filepath.Join(work, "overlay.json")
-		if err := os.WriteFile(overlayFile, overlay, 0o600); err != nil {
 			return "", err
 		}
 		bin := filepath.Join(work, "schema.test")
@@ -1097,16 +1082,8 @@ func (r Runner) runMutant(ctx context.Context, dir, tmp string, mu *killmatrix.M
 	if err != nil {
 		return nil, err
 	}
-	mutated := filepath.Join(work, mu.File)
-	if err := os.WriteFile(mutated, found.Apply(src), 0o600); err != nil {
-		return nil, err
-	}
-	overlay, err := json.Marshal(map[string]map[string]string{"Replace": {file: mutated}})
+	overlayFile, err := overlay.Write(work, map[string][]byte{file: found.Apply(src)})
 	if err != nil {
-		return nil, err
-	}
-	overlayFile := filepath.Join(work, "overlay.json")
-	if err := os.WriteFile(overlayFile, overlay, 0o600); err != nil {
 		return nil, err
 	}
 

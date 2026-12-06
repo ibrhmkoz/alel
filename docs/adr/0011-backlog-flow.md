@@ -71,6 +71,14 @@ parts close this:
   `contents: read` and runs no code from the PR (the "pwn request"
   risk). `workflow_test.go` checks this. `ci`, `bench` and `judge-guard`
   run for PRs to `main` only, and again when a PR is retargeted.
+  Since 2026-12-02 GitHub blocks `pull_request_target` in public repos
+  by default. Before then every `judge-guard` run ended in
+  `startup_failure` with no job. An Actions event policy on the repo
+  (id 24831, Settings → Actions → Policies) allows that event for
+  `judge-guard.yml` only. It was added with
+  `gh api -X POST repos/ibrhmkoz/alel/actions/policies`, header
+  `X-GitHub-Api-Version: 2026-03-10`, rule `restrict_action_events`,
+  `allowed_events: ["pull_request_target"]`.
 - **A ruleset on `main`** requires `ci`, `bench` and `judge-guard`.
   Only the owner can set it. The owner is a bypass actor for pull
   requests, so a judge change merges only when the owner chooses to,

@@ -17,7 +17,7 @@ func TestReadWrite(t *testing.T) {
 	t.Parallel()
 	m := &killmatrix.Matrix{
 		Mutants: []killmatrix.Mutant{
-			{ID: 1, Pkg: "p", File: "p.go", Line: 3, Col: 5, Operator: "ROR", Original: "a > b", Mutated: "a >= b", Compiled: true, Schema: true, BuildMS: 1.5},
+			{ID: 1, Pkg: "p", File: "p.go", Line: 3, Col: 5, Operator: "ROR", Original: "a > b", Mutated: "a >= b", Always: "true", Compiled: true, Schema: true, BuildMS: 1.5},
 			{ID: 2, Pkg: "p", File: "p.go", Line: 4, Col: 2, Operator: "SDL", Original: "x++", Equivalent: "rule", Arid: "logging"},
 		},
 		Tests:   []killmatrix.Test{{ID: 1, Pkg: "p", Name: "TestP/a", BaselineMS: 2, State: killmatrix.OK}, {ID: 2, Pkg: "p", Name: "TestQ", State: killmatrix.Flaky}},

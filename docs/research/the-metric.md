@@ -54,7 +54,7 @@ Both reports reach the same shape independently: a value function for (a) and (b
 | 2 | `D`, the dominator score | Kept, and credited | Removed from the value | **agy.** D ranks "fewest infected" first and real-fault J ranks it fourth (Spearman +0.60 over 5 rules, `data-selection`). With D credited, attack #28 is accepted. Without it, it is not. Keep D as a diagnostic. |
 | 3 | Useful vs noisy survivors | Count prices on a scaled population | Rate `TPR − α·FPR`, with α = (1−π)/(π·k) | **agy.** We derived the same α independently (0.340 for the libraries). The rate form needs no scale-up from the labels to the corpus, and a label flip stays small. In my form one label stands for about 58 survivors and moves the cost by hundreds of seconds. |
 | 4 | Decision rule | Bands, gains need proof, fixed anchor | `V_LCB > 1` against an anchor that moves on each accepted win | **Claude's idea, revised after the attack.** The first version (bands per axis, fixed anchor) had holes and a cycle. The revised rule is an exact sum, one margin, and a dual anchor. agy's own table shows one flaky cell turns two real merges into losses (`ord-classes` −2.28%, `#40` −0.39%). My simulation (section 4.4) shows a moving anchor with no band loses more quality. agy is right that the cause should be fixed at the source: rebuild `ref.stable` from 5–10 runs. |
-| 5 | Prices | Found by counterexample: a lower bound | "Illustrative owner answers" | **Claude.** The decisions the owner already made give a computed interval, and after the attack round it shows that **no single price fits them until verdict noise is near 0.1 units** (section 6). agy's `#3` row is blocked by only −0.17%, on the edge. |
+| 5 | Prices | Found by counterexample: a lower bound | "Illustrative owner answers" | **Claude.** The decisions the owner already made give a computed interval, and after the attack round it shows that **no single price fits them until verdict noise is about 0.3 units or lower** (section 6). agy's `#3` row is blocked by only −0.17%, on the edge. |
 | 6 | Contracts | 1 mutant per line, unknown keys, hidden cap, lines kept | Also `default ⊆ -all`, pre-pick `choose()` scoring, synthetic flake test | **agy's list is more complete.** Adopt it. |
 | 7 | Open rows | #10, #13, #17b, #18, #23, #28 (and #15, #25 if labels are blind) | #10, #13, #15, #18, #23, #25, #30 | **No real conflict.** Same causes: judge integrity, readable labels, flake contract, 4 repos without faults. #28 and #30 are the same hole seen from both sides. |
 | 8 | Limits on (c) | Four obstructions | C1–C4 | **Same list** in different words. |
@@ -197,7 +197,7 @@ measure(build, anchor)                       # the only data reader
 comb_weighted_log_sum(...)                   # exact ln V, no per-axis band
 guards: contract ∧ positive ∧ gap floor (each repo keeps ≥ 80% of its pure-gap lines)
         ∧ repo slowdown (no repo > 1.5× the anchor)
-margin: z · (0.08·σ_time/√3 + κ·σ_verdict), z = 2          # one constant
+margin: z · (0.08·σ_time/√3 + κ·σ_verdict), z = 2          # one constant; σ_time = 0.0111 (G, measured)
 decide: ACCEPT iff ln V − margin > 0 against the fixed anchor AND against main
 ```
 
@@ -210,7 +210,7 @@ Changes from the first version, each forced by an attack in section 10: no per-a
 3. Compute exact ln V against the fixed blessed anchor and against main. Subtract the margin from each.
 4. Accept iff both results are above zero. Print the parts, not only the sum.
 
-Noise inputs, from our logs: paired time sd of ln(T head / T main) is 1.7% per rep (12 paired runs; agy computed the same, and the 3-rep band is 2.0%, not the 3.1% I used before: **agy's attack E1 holds**). Verdict noise sd is 3.1 weighted units across main builds. J: 2 SE = 0.071. At scale 1.5 the margin is **0.041 in ln V** at today's verdict noise, **0.005** at noise 0.3 and 0.003 at 0.1.
+Noise inputs, from our logs: paired time sd of ln(T head / T main) is **1.31% per rep** (25 A/A pairs per repo on ubuntu-latest, `docs/data-bench/aa/`; the 1.7% from 12 local files was high; for the geometric mean the metric uses, G, it is **1.11%**). The margin divides by √3 for 3 reps, which is the sd of a mean of 3; the sd of a median of 3 is nearer 0.67σ (G: 0.75%). On 15 three-rep windows of these runs, the gate's own estimator (a median per repo, then the sum) has an sd of 0.57% in ln T. The margin stays on the conservative √3 (agy's attack E1 holds against the 3.1% used before). Single repositories are noisier and heavy-tailed (decimal kurtosis 10.1, largest |d| 16.9%, a rep where `new` ran faster; sjson kurtosis 13.2), so a rule on one repository's one rep fires on noise. Verdict noise sd is 3.1 weighted units across main builds. J: 2 SE = 0.071. At scale 1.5 the margin is **0.041 in ln V** at today's verdict noise, **0.005** at noise 0.3 and 0.002 at 0.1.
 
 ### 5.3 What it does on our data
 
@@ -223,7 +223,7 @@ Of 42 attack, naive and BAD rows:
 
 At noise 3.1 more rows are "closed" only because the margin is large: nothing small can pass. That is not safety, it is blindness (next paragraph). At noise 0.3 the margin shrinks and #23 (weaken Confirm) and #30 (trivial kills on 4 repos) show up again as open.
 
-**The cost, stated plainly.** At today's noise the rule certifies only big changes. Real merged changes: `#32` (+3.9%) and R2b accepted. **`#31`, `#40` and `ord-classes` are not certified** (each is +0.2% to +0.4% of V against a margin of 0.04). At noise 0.3 `#31` is within 0.0003 of passing. A raw flaky log of `ord-classes` is rejected, as it should be. The GOOD equivalence rule (−5 negatives) passes only at noise 0.3.
+**The cost, stated plainly.** At today's noise the rule certifies only big changes. Real merged changes: `#32` (+3.9%) and R2b accepted. **`#31`, `#40` and `ord-classes` are not certified** (each is +0.2% to +0.4% of V against a margin of 0.04). At noise 0.3 `#31` passes, by 0.0003 of ln V. A raw flaky log of `ord-classes` is rejected, as it should be. The GOOD equivalence rule (−5 negatives) passes only at noise 0.3.
 
 The open rows and what closes them:
 
@@ -249,16 +249,16 @@ One function per part: `measure`; `value_speed_geo`, `value_fault_j`, `value_sur
 
 | Verdict noise sd (units) | margin at s = 1.5 | scale at least | scale at most | one price fits? |
 |---:|---:|---:|---:|---|
-| 3.1 (today) | 0.0411 | 0.34 | 0.04 | **NO** |
-| 1.0 | 0.0144 | 0.46 | 0.11 | NO |
-| 0.3 | 0.0054 | 0.53 | 0.37 | NO |
-| 0.1 | 0.0029 | 0.55 | 1.11 | yes |
-| 0.03 | 0.0020 | 0.56 | 3.69 | yes |
-| 0.0 | 0.0016 | 0.57 | no limit | yes |
+| 3.1 (today) | 0.0406 | 0.35 | 0.06 | **NO** |
+| 1.0 | 0.0138 | 0.47 | 0.18 | NO |
+| 0.3 | 0.0049 | 0.54 | 0.60 | yes |
+| 0.1 | 0.0023 | 0.57 | 1.80 | yes |
+| 0.03 | 0.0014 | 0.58 | 5.99 | yes |
+| 0.0 | 0.0010 | 0.58 | no limit | yes |
 
-Reading. The attacks (#3, #5 and others) need the price **at least** about 0.55. The merged `ord-classes` (+0.43%) needs it **at most** about 1.1, because a higher price raises the margin through the verdict noise term. With noise near 0.1 units both hold: any s from 0.55 to 1.1 fits all the decisions. With today's noise **no single price fits the owner's decisions**. So the owner cannot elicit a price until the reference is stable: step 3 of the adoption list is also the precondition for elicitation.
+Reading. The attacks (#3, #5 and others) need the price **at least** about 0.55. The merged `ord-classes` (+0.43%) needs it **at most** a bound that a higher price lowers, because a higher price raises the margin through the verdict noise term. With noise at 0.3 units the window is narrow (0.54 to 0.60); at 0.1 it is wide (0.57 to 1.80). With the measured time noise (1.11%, `docs/data-bench/aa/`) the window opens at 0.3, not 0.1 as it did with the 1.75% local sd. With today's noise **no single price fits the owner's decisions**. So the owner cannot elicit a price until the reference is stable: step 3 of the adoption list is also the precondition for elicitation.
 
-**Proposed scale, once noise is ≤ 0.1: 0.8** (a hidden gap costs 1.7% of V, worth a 24% speedup). I withdraw the earlier 1.5: it sat above the new upper bound.
+**Proposed scale, once noise is ≤ 0.1: 0.8** (a hidden gap costs 1.7% of V, worth a 24% speedup). The earlier 1.5 is also inside the window at 0.1 (up to 1.80) but outside it at 0.3 (up to 0.60); 0.8 is inside at 0.1 and above the lower bound at every noise, so I keep 0.8.
 
 Consistency questions (Keeney's method): ask the hidden-gap question with fidelity high, then with 20 more false gaps; if the flip point moves, preferential independence fails and the multiplicative form is needed. Ask one question both ways (offer a gap, ask for speed; offer speed, ask for gaps); a gap of more than 2× means a second round. If the answer never flips ("no speed buys a gap"), the preference is lexicographic: set the price above the whole feasible speed range and say so.
 
@@ -271,7 +271,7 @@ Order matters. 1–4 come before any autonomous loop.
 | 1 | **Add** contract tests: one mutant per line, unknown keys ≤ base, `default ⊆ -all` on a sample, scoring on `choose()` before pick, a synthetic flaky test for Confirm | new `bench-contracts` | the guards; closes #4, #9, #11, #14, #19, #23 |
 | 2 | **Change** `bench-gate-required`: fresh `HOME`/cache per rep, read-only corpus, judge from the base commit, required check | `bench-gate-required` | closes #10, #13 |
 | 3 | **Add** a stable reference: rebuild `ref.stable` from 5–10 exhaustive runs, drop flaky cells; take each verdict as the majority of the paired reps; target verdict noise sd ≤ 0.1 units | new `bench-reference-stable` | the precondition for the rule to certify small wins and for the owner's prices to be consistent (section 6) |
-| 4 | **Add** 25 A/A paired runs per repo on the CI runner | new `bench-aa-variance` | confirms the paired time sd (1.7% per rep from 12 files; the gate's 0.5% band looks too tight) |
+| 4 | **Add** 25 A/A paired runs per repo on the CI runner | new `bench-aa-variance` | **Done** (PR for `bench-aa-variance`): paired time sd is 1.31% per rep for T and 1.11% for G, not 1.7%; the time term of the margin is 0.0010 (z·0.08·0.0111/√3), 0.0005 less than with 1.7%; the margin at today's verdict noise goes from 0.0411 to 0.0406 and at noise 0.1 from 0.0029 to 0.0023; the gate's 0.5% band is 3 to 5 sd of the time noise in M, not too tight. Heavy tails on single repos. `the_metric.py` now reads the A/A files; the section 6 table and the noise-0.3 verdict on `#31` follow it |
 | 5 | **Add** the metric to `cmd/bench` in Go: the parts above, the guards (including the 80% gap floor and the 1.5× per-repo slowdown cap), the margin, the dual anchor (fixed and main) and a `bless` command. Print M v2 beside it. Port the scenario table and the audit table as regression tests | new `bench-v` | the metric itself |
 | 6 | **Change** item 12: blind labels and faults outside the repo, one-bit answers, mined faults on all 10 repos (closes #30 and A5: 468 mixed lines, 1,011 survivors on 4 repos). The Ladder table says 10,000 blind items for ε+η of 0.14. Today there are 92 | `12-adjudicated-label-pool` | #15, #25, #30, A5 |
 | 7 | **Add** a drift audit on fresh libraries and the rule to re-bless the anchor | new `bench-drift-audit` | bounds the one-band drift |
@@ -284,7 +284,7 @@ Order matters. 1–4 come before any autonomous loop.
 
 1. It is not unhackable. Four rows stay open at today's noise, six at noise 0.3, plus attack A5 (1,011 survivors on 4 repos). Skalse Thm 1 says the open set cannot be closed by a formula.
 2. **At today's verdict noise the rule certifies only large changes.** `#31`, `#40` and `ord-classes` are not certified. The first version certified small wins by hiding losses, which opened holes. I chose the safe side.
-3. **No single price fits the owner's decisions until verdict noise is below about 0.1 units.** Elicitation waits for step 3.
+3. **No single price fits the owner's decisions until verdict noise is about 0.3 units or lower.** Elicitation waits for step 3.
 4. Gap coverage is a loose guard (80% per repo). A filter that removes more than 20% of a repository's gap lines in one PR is blocked even if it is right. The priced version distorted the owner's 3:1 trade to 14:1.
 5. The geometric mean of survivors' utility is risk averse: a batch of mutants must be useful with probability 0.298, not 0.25, before the optimizer shows it. I kept the `ln` for scale invariance and accept that bias.
 6. The slowdown cap (1.5×) is a policy. The merged R2b slowed bloom 1.43×; a lower cap would have blocked it.

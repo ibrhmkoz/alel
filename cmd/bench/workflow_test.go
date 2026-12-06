@@ -148,3 +148,29 @@ func TestPullRequestWorkflowsRunForMainAndOnRetarget(t *testing.T) {
 		}
 	}
 }
+
+// An A/A dispatch is how the paired time noise of the runner is measured
+// (docs/data-bench/aa). Its rows must outlive the run, and its rep count
+// must be an input: 25 paired reps do not fit one job's time limit, so
+// they come from several dispatches on several runners.
+func TestAADispatchTakesRepsAndKeepsRows(t *testing.T) {
+	data, err := os.ReadFile("../../.github/workflows/bench.yml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	text := string(data)
+	for _, want := range []string{
+		"      reps:\n",
+		`-reps ${{ inputs.reps }}`,
+		"uses: actions/upload-artifact@",
+		"path: .bench/aa-*.ndjson",
+		// .bench is a hidden directory, which upload-artifact skips by default.
+		"include-hidden-files: true",
+		// Dispatches on one ref run side by side, on different runners.
+		"github.run_id || ''",
+	} {
+		if !strings.Contains(text, want) {
+			t.Errorf("bench.yml lacks %q", want)
+		}
+	}
+}

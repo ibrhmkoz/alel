@@ -68,9 +68,12 @@ type Mutant struct {
 	Original   string          `json:"original"`
 	Mutated    string          `json:"mutated"`
 	Equivalent string          `json:"equivalent"`
-	Repaired   bool            `json:"repaired"`
-	Arid       string          `json:"arid"`
-	Compiled   bool            `json:"compiled"`
+	// Always is "true" or "false" when the mutant makes a comparison
+	// constant (mutant.Mutant.Always).
+	Always   string `json:"always"`
+	Repaired bool   `json:"repaired"`
+	Arid     string `json:"arid"`
+	Compiled bool   `json:"compiled"`
 	// Schema is set when the mutant ran in its package's schema binary
 	// rather than in a build of its own; BuildMS is then its share of the
 	// schema build.
@@ -498,6 +501,7 @@ func (r Runner) runPackage(ctx context.Context, m *Matrix, pkg *packages.Package
 				Original:   mu.Original,
 				Mutated:    mu.Mutated,
 				Equivalent: mu.Equivalent,
+				Always:     mu.Always,
 				Repaired:   mu.Repaired,
 				Arid:       mu.Arid,
 				m:          mu,

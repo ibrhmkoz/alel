@@ -47,6 +47,11 @@ type Mutant struct {
 	// program does, if one applies. Find keeps such mutants so a kill
 	// matrix can check the rule: a killed one would prove it wrong.
 	Equivalent string
+	// Always is "true" or "false" when the mutant turns a comparison into
+	// that constant for every value of its type, as x >= 0 does for an
+	// unsigned x. Such a mutant tells only whether a test runs the branch
+	// both ways.
+	Always string
 	// Arid names why a mutant is in code no one writes a test for, if it
 	// is: logging, metrics, tracing, a capacity hint, a alel:ignore comment
 	// or an if that does only such things (Google's arid nodes). Find keeps
@@ -103,6 +108,9 @@ func (m Mutant) String() string {
 	s := fmt.Sprintf("%s:%d:%d %s %s → %s", filepath.Base(m.Pos.Filename), m.Pos.Line, m.Pos.Column, m.Operator, firstLine(m.Original), firstLine(mutated))
 	if m.Equivalent != "" {
 		s += " [equivalent: " + m.Equivalent + "]"
+	}
+	if m.Always != "" {
+		s += " [always " + m.Always + "]"
 	}
 	if m.Arid != "" {
 		s += " [arid: " + m.Arid + "]"
@@ -700,6 +708,7 @@ func (f *finder) replaceOp(o Operator, n *ast.BinaryExpr, alts []token.Token) {
 			m := f.swap(o, n, alt)
 			if o == ROR {
 				m.Equivalent = f.equivalent(n, n.Op, alt)
+				m.Always = f.always(n, alt)
 			}
 		}
 	}
@@ -723,6 +732,30 @@ func (f *finder) equivalent(n *ast.BinaryExpr, op, alt token.Token) string {
 	case [2]token.Token{token.NEQ, token.GTR}, [2]token.Token{token.GTR, token.NEQ},
 		[2]token.Token{token.EQL, token.LEQ}, [2]token.Token{token.LEQ, token.EQL}:
 		return "smallest value compared"
+	}
+	return ""
+}
+
+// always returns "true" or "false" when x alt min, or min alt x, holds for
+// every x because x is at least min: x >= min is true and x < min is false.
+func (f *finder) always(n *ast.BinaryExpr, alt token.Token) string {
+	var x, min ast.Expr
+	switch {
+	case f.isSmallest(n.Y):
+		x, min = n.X, n.Y
+	case f.isSmallest(n.X):
+		x, min, alt = n.Y, n.X, mirror(alt)
+	default:
+		return ""
+	}
+	if !f.atLeast(x, min) {
+		return ""
+	}
+	switch alt {
+	case token.GEQ:
+		return "true"
+	case token.LSS:
+		return "false"
 	}
 	return ""
 }

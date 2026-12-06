@@ -40,13 +40,13 @@ func TestTransient(t *testing.T) {
 	// Pick x >= 0 on F (skipping index 0, which would kill TestF if s.find[0] != -1).
 	r := killmatrix.Runner{
 		Schemata: true,
-		Choose: func(_ string, ms []mutant.Mutant) []int {
+		Choose: func(_ string, ms []mutant.Mutant) ([]int, []int) {
 			for i, m := range ms {
 				if m.Pos.Line == 2 && m.Mutated == "x >= 0" {
-					return []int{i}
+					return []int{i}, nil
 				}
 			}
-			return nil
+			return nil, nil
 		},
 	}
 	m := run(t, r, dir, ".")
@@ -160,14 +160,14 @@ func TestRecheck3x(t *testing.T) {
 }
 `,
 	})
-	choose := func(_ string, ms []mutant.Mutant) []int {
+	choose := func(_ string, ms []mutant.Mutant) ([]int, []int) {
 		var keep []int
 		for i, m := range ms {
 			if m.Mutated == "x >= 0" {
 				keep = append(keep, i)
 			}
 		}
-		return keep
+		return keep, nil
 	}
 	r := killmatrix.Runner{
 		Workers:       4,
@@ -264,13 +264,13 @@ func TestB(t *testing.T) { if !F(2) { t.Fatal() } }
 		Schemata:     true,
 		FailFast:     true,
 		Confirm:      false,
-		Choose: func(_ string, ms []mutant.Mutant) []int {
+		Choose: func(_ string, ms []mutant.Mutant) ([]int, []int) {
 			for i, m := range ms {
 				if m.Mutated == "x >= 0" {
-					return []int{i}
+					return []int{i}, nil
 				}
 			}
-			return nil
+			return nil, nil
 		},
 	}
 	m := run(t, r, dir, ".")

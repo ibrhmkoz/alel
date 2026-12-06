@@ -120,9 +120,9 @@ func TestF(t *testing.T) { if !F(1) { t.Fatal() } }
 			Workers:      1,
 			BaselineRuns: 1,
 			Schemata:     true,
-			Choose: func(_ string, _ []mutant.Mutant) []int {
+			Choose: func(_ string, _ []mutant.Mutant) ([]int, []int) {
 				cancel()
-				return []int{0}
+				return []int{0}, nil
 			},
 		}
 		_, err := r.Run(ctx, "testdata", "./discount")
@@ -139,7 +139,7 @@ func TestF(t *testing.T) { if !F(1) { t.Fatal() } }
 			Workers:      1,
 			BaselineRuns: 1,
 			Schemata:     false,
-			Choose:       func(_ string, _ []mutant.Mutant) []int { return []int{0} },
+			Choose:       func(_ string, _ []mutant.Mutant) ([]int, []int) { return []int{0}, nil },
 			Log:          &cancelOnMatch{substr: "top-level tests", cancel: cancel},
 		}
 		if _, err := r.Run(ctx, "testdata", "./discount"); err == nil {
@@ -174,7 +174,7 @@ func TestA(t *testing.T) { %s; _ = F(1) }
 			})
 			ctx, cancel := cancelOnFile(t, filepath.Join(dir, "hit"))
 			defer cancel()
-			r := killmatrix.Runner{Workers: tc.workers, BaselineRuns: 1, Schemata: false, Choose: func(_ string, _ []mutant.Mutant) []int { return []int{0} }}
+			r := killmatrix.Runner{Workers: tc.workers, BaselineRuns: 1, Schemata: false, Choose: func(_ string, _ []mutant.Mutant) ([]int, []int) { return []int{0}, nil }}
 			if _, err := r.Run(ctx, dir, "."); err == nil {
 				t.Fatalf("expected cancellation error in %s", tc.name)
 			}
@@ -235,7 +235,7 @@ func BadErr(n int) code { return code(strconv.Itoa(n)) }
 `,
 			"fallback/f_test.go": "package fallback\nimport \"testing\"\nfunc TestF(t *testing.T) { if !F(1) || F(0) { t.Fatal() }; _ = BadErr(1) }\n",
 		})
-		choose := func(file string, ms []mutant.Mutant) []int {
+		choose := func(file string, ms []mutant.Mutant) ([]int, []int) {
 			var keep []int
 			switch filepath.Base(filepath.Dir(file)) {
 			case "apkg":
@@ -247,23 +247,23 @@ func BadErr(n int) code { return code(strconv.Itoa(n)) }
 						keep = append(keep, i)
 					}
 				}
-				return keep
+				return keep, nil
 			case "retry":
 				for i, m := range ms {
 					if m.Operator == mutant.ROR && m.Mutated == "x < 0" {
-						return []int{i}
+						return []int{i}, nil
 					}
 				}
-				return nil
+				return nil, nil
 			case "fallback":
 				for i, m := range ms {
 					if (m.Pos.Line == 6 && m.Mutated == "x < _mutActive") || m.Operator == mutant.ERR {
 						keep = append(keep, i)
 					}
 				}
-				return keep
+				return keep, nil
 			default:
-				return []int{0}
+				return []int{0}, nil
 			}
 		}
 		var logBuf bytes.Buffer
@@ -401,13 +401,13 @@ func TestA(t *testing.T) {}
 			Schemata:     true,
 			Select:       true,
 			FailFast:     false,
-			Choose: func(_ string, ms []mutant.Mutant) []int {
+			Choose: func(_ string, ms []mutant.Mutant) ([]int, []int) {
 				for i, m := range ms {
 					if m.Pos.Line == 3 && m.Mutated == "x < 0" {
-						return []int{i}
+						return []int{i}, nil
 					}
 				}
-				return nil
+				return nil, nil
 			},
 		}
 		m := run(t, r, dir, ".")

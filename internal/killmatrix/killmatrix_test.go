@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -142,14 +143,14 @@ func TestUnstableNames(t *testing.T) {
 
 func TestFailFast(t *testing.T) {
 	t.Parallel()
-	firstPerLine := func(_ string, ms []mutant.Mutant) []int {
+	firstPerLine := func(_ string, ms []mutant.Mutant) ([]int, []int) {
 		var keep []int
 		for i, m := range ms {
 			if i == 0 || m.Pos.Line != ms[i-1].Pos.Line {
 				keep = append(keep, i)
 			}
 		}
-		return keep
+		return keep, nil
 	}
 	r := killmatrix.Runner{Workers: min(4, runtime.NumCPU()), BaselineRuns: 1, TimeoutPad: 500 * time.Millisecond, Schemata: true, Select: true, FailFast: true, Choose: firstPerLine}
 	m := run(t, r, "testdata", "./discount", "./loop", "./table")
@@ -183,11 +184,11 @@ func TestFailFast(t *testing.T) {
 
 func TestChooseNone(t *testing.T) {
 	t.Parallel()
-	onlyLoop := func(file string, _ []mutant.Mutant) []int {
+	onlyLoop := func(file string, _ []mutant.Mutant) ([]int, []int) {
 		if filepath.Base(file) != "loop.go" {
-			return nil
+			return nil, nil
 		}
-		return []int{0}
+		return []int{0}, nil
 	}
 	r := killmatrix.Runner{Workers: runtime.NumCPU(), TimeoutPad: time.Second, Schemata: true, Select: true, FailFast: true, Choose: onlyLoop}
 	m := run(t, r, "testdata", "./discount", "./loop", "./table")
@@ -484,4 +485,56 @@ func TestSchemataSideEffects(t *testing.T) {
 	if !strings.Contains(want, "killed") {
 		t.Errorf("no mutant killed by its own build:\n%s", want)
 	}
+}
+
+func TestIgnoredIsDedupedAndSorted(t *testing.T) {
+	t.Parallel()
+	// Every mutant is ignored and none runs. Mutants of one line count once.
+	// Choose lists them last to first, so the lines come back unsorted.
+	ignoreAll := func(_ string, ms []mutant.Mutant) (keep, ignored []int) {
+		for i := range slices.Backward(ms) {
+			ignored = append(ignored, i)
+		}
+		return nil, ignored
+	}
+	r := killmatrix.Runner{Workers: runtime.NumCPU(), TimeoutPad: time.Second, Schemata: true, Select: true, FailFast: true, Choose: ignoreAll}
+	m := run(t, r, "testdata", "./loop", "./discount")
+	var b strings.Builder
+	for _, ig := range m.Ignored {
+		fmt.Fprintf(&b, "%s:%d\n", filepath.Base(ig.Path), ig.Line)
+	}
+	assert.EqualText(t, b.String(), `
+		discount.go:5
+		discount.go:6
+		loop.go:10
+		loop.go:13
+		loop.go:20
+		loop.go:32
+	`)
+	if len(m.Mutants) != 0 {
+		t.Errorf("%d mutants ran, want none", len(m.Mutants))
+	}
+}
+
+func TestIgnoredSurvivesCacheHit(t *testing.T) {
+	t.Parallel()
+	dir := copyDiscount(t)
+	// The first mutant runs. The rest of the file's mutants are ignored.
+	choose := func(_ string, ms []mutant.Mutant) (keep, ignored []int) {
+		for i := range ms {
+			if i == 0 {
+				keep = append(keep, i)
+			} else {
+				ignored = append(ignored, i)
+			}
+		}
+		return keep, ignored
+	}
+	r := killmatrix.Runner{Workers: 2, BaselineRuns: 1, TimeoutPad: 500 * time.Millisecond, Schemata: true, Select: true, FailFast: true, CacheDir: t.TempDir(), Choose: choose}
+	cold := run(t, r, dir, ".")
+	warm := run(t, r, dir, ".")
+	if len(cold.Ignored) == 0 {
+		t.Fatal("cold run ignored nothing")
+	}
+	assert.EqualText(t, fmt.Sprint(warm.Ignored), fmt.Sprint(cold.Ignored))
 }

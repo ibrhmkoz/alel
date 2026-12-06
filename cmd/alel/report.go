@@ -9,7 +9,6 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
-	"sync"
 	"time"
 
 	"github.com/ibrhmkoz/alel/internal/killmatrix"
@@ -25,57 +24,29 @@ type options struct {
 	diff     *unidiff.Diff
 	diffRoot string
 	noCache  bool
-	// ignored, if set, collects the lines alel:ignore kept out.
-	ignored *ignoreLog
 }
 
-// ignoreLog collects ignored lines from concurrent choose calls.
-type ignoreLog struct {
-	mu    sync.Mutex
-	found map[string]killmatrix.Ignored
-}
-
-func (l *ignoreLog) add(path string, line int, reason string) {
-	l.mu.Lock()
-	defer l.mu.Unlock()
-	if l.found == nil {
-		l.found = map[string]killmatrix.Ignored{}
-	}
-	l.found[fmt.Sprintf("%s:%d", path, line)] = killmatrix.Ignored{Path: path, Line: line, Reason: reason}
-}
-
-// lines returns the ignored lines by path and line.
-func (l *ignoreLog) lines() []killmatrix.Ignored {
-	l.mu.Lock()
-	defer l.mu.Unlock()
-	out := slices.Collect(maps.Values(l.found))
-	slices.SortFunc(out, func(a, b killmatrix.Ignored) int {
-		return cmp.Or(cmp.Compare(a.Path, b.Path), a.Line-b.Line)
-	})
-	return out
-}
-
-func choose(o options, path string, ms []mutant.Mutant) []int {
-	origPath := path
+// choose returns the indices of the mutants to run and of the lines
+// alel:ignore left out. It writes nowhere, so concurrent calls are safe.
+func choose(o options, path string, ms []mutant.Mutant) (keep, ignored []int) {
 	if o.diff != nil {
 		r, err := filepath.Rel(o.diffRoot, path)
 		if err != nil { //alel:ignore diffRoot and path are both absolute paths in the repo
-			return nil
+			return nil, nil
 		}
 		path = filepath.ToSlash(r)
 	}
-	var keep []int
 	for i, m := range ms {
 		inDiff := o.diff == nil || o.diff.Has(path, m.Pos.Line)
-		if m.Arid == "alel:ignore" && !o.arid && inDiff && o.ignored != nil {
-			o.ignored.add(origPath, m.Pos.Line, m.IgnoreReason)
+		if m.Arid == "alel:ignore" && !o.arid && inDiff {
+			ignored = append(ignored, i)
 		}
 		if m.Equivalent != "" || m.Arid != "" && !o.arid || o.diff != nil && !o.diff.Has(path, m.Pos.Line) {
 			continue
 		}
 		keep = append(keep, i)
 	}
-	return keep
+	return keep, ignored
 }
 
 // pick keeps one of a line's mutants, by what the baseline saw of them

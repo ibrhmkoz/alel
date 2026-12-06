@@ -257,7 +257,7 @@ func TestCacheChoosesMore(t *testing.T) {
 	fresh := run(t, r, dir, ".")
 	r.CacheDir = t.TempDir()
 	few := r
-	few.Choose = func(_ string, _ []mutant.Mutant) []int { return []int{0} }
+	few.Choose = func(_ string, _ []mutant.Mutant) ([]int, []int) { return []int{0}, nil }
 	run(t, few, dir, ".")
 	all := run(t, r, dir, ".")
 	assert.EqualText(t, formatVerdicts(all), formatVerdicts(fresh))

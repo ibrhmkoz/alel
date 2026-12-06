@@ -32,7 +32,7 @@ func TestChoose(t *testing.T) {
 		at(9, "g", ""),
 		arid(10, "h"),
 	}
-	show := func(keep []int) string {
+	show := func(keep, _ []int) string {
 		var s []string
 		for _, i := range keep {
 			s = append(s, ms[i].Mutated)
@@ -696,28 +696,24 @@ func TestReportNamesOnlyTestsThatPassed(t *testing.T) {
 	`)
 }
 
-func TestChooseLogsIgnoredLines(t *testing.T) {
+func TestChooseReturnsIgnoredLines(t *testing.T) {
 	ms := []mutant.Mutant{
 		at(3, "a", ""),
 		{Pos: token.Position{Line: 7}, Mutated: "b", Arid: "alel:ignore", IgnoreReason: "same result"},
 		{Pos: token.Position{Line: 7}, Mutated: "c", Arid: "alel:ignore", IgnoreReason: "same result"},
 		arid(10, "h"),
 	}
-	log := &ignoreLog{}
-	choose(options{ignored: log}, "/src/p.go", ms)
-	choose(options{ignored: log}, "/src/a.go", ms)
-	assert.EqualText(t, fmt.Sprint(log.lines()), "[{/src/a.go 7 same result} {/src/p.go 7 same result}]")
+	keep, ignored := choose(options{}, "/src/p.go", ms)
+	assert.EqualText(t, fmt.Sprint(keep, ignored), "[0] [1 2]")
 
 	// -arid runs them, so nothing is left out.
-	log = &ignoreLog{}
-	choose(options{arid: true, ignored: log}, "/src/p.go", ms)
-	assert.EqualText(t, fmt.Sprint(log.lines()), "[]")
+	keep, ignored = choose(options{arid: true}, "/src/p.go", ms)
+	assert.EqualText(t, fmt.Sprint(keep, ignored), "[0 1 2 3] []")
 
 	// A line outside the diff is not this run's to report.
 	diff := unidiff.Parse([]byte("+++ b/p.go\n@@ -3 +3 @@\n"))
-	log = &ignoreLog{}
-	choose(options{diff: &diff, diffRoot: "/src", ignored: log}, "/src/p.go", ms)
-	assert.EqualText(t, fmt.Sprint(log.lines()), "[]")
+	keep, ignored = choose(options{diff: &diff, diffRoot: "/src"}, "/src/p.go", ms)
+	assert.EqualText(t, fmt.Sprint(keep, ignored), "[0] []")
 }
 
 func TestRenderIgnored(t *testing.T) {
@@ -750,17 +746,6 @@ func TestRenderIgnored(t *testing.T) {
 	assert.EqualText(t, render(outputJSON, m, "/src", read, took, true), `
 		{"file":"a.go","line":1,"col":4,"operator":"ROR","original":"b > 0","mutated":"b >= 0","verdict":"killed"}
 	`)
-}
-
-func TestIgnoreLogSorts(t *testing.T) {
-	log := &ignoreLog{}
-	log.add("/src/b.go", 40, "")
-	log.add("/src/b.go", 3, "")
-	log.add("/src/b.go", 12, "")
-	log.add("/src/a.go", 5, "")
-	log.add("/src/b.go", 9, "")
-	log.add("/src/a.go", 1, "")
-	assert.EqualText(t, fmt.Sprint(log.lines()), "[{/src/a.go 1 } {/src/a.go 5 } {/src/b.go 3 } {/src/b.go 9 } {/src/b.go 12 } {/src/b.go 40 }]")
 }
 
 func TestIgnoredLinesPathOutsideRoot(t *testing.T) {

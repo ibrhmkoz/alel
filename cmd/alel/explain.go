@@ -39,17 +39,18 @@ func explainRunner(r killmatrix.Runner, file string, line int) killmatrix.Runner
 	r.FailFast = false
 	r.Pick = nil
 	chosen := r.Choose
-	r.Choose = func(path string, ms []mutant.Mutant) []int {
+	r.Choose = func(path string, ms []mutant.Mutant) ([]int, []int) {
 		if path != file {
-			return nil
+			return nil, nil
 		}
 		var keep []int
-		for _, i := range chosen(path, ms) {
+		chosenKeep, _ := chosen(path, ms)
+		for _, i := range chosenKeep {
 			if ms[i].Pos.Line == line {
 				keep = append(keep, i)
 			}
 		}
-		return keep
+		return keep, nil
 	}
 	return r
 }

@@ -258,7 +258,10 @@ type Runner struct {
 	Select bool
 	// Choose, if set, picks by index which of a file's mutants to run;
 	// path is the file's absolute path. The rest are left out entirely.
-	Choose func(path string, ms []mutant.Mutant) []int
+	// It also returns the indices of mutants left out by alel:ignore,
+	// which Run lists in Matrix.Ignored. It must be safe for concurrent
+	// use: files of different packages are chosen at the same time.
+	Choose func(path string, ms []mutant.Mutant) (keep, ignored []int)
 	// Pick, if set, keeps one mutant of each line among those Choose
 	// returned, once the baseline has run: it is given the line's
 	// candidates, in source order, and returns the index of the one to
@@ -390,9 +393,11 @@ func (r Runner) Run(ctx context.Context, dir string, patterns ...string) (*Matri
 			m.Results = append(m.Results, res)
 		}
 		m.Skipped = append(m.Skipped, sub.Skipped...)
+		m.Ignored = append(m.Ignored, sub.Ignored...)
 		m.Candidates += sub.Candidates
 		mOff = last
 	}
+	m.Ignored = dedupeIgnored(m.Ignored)
 	return m, nil
 }
 
@@ -466,8 +471,12 @@ func (r Runner) runPackage(ctx context.Context, m *Matrix, pkg *packages.Package
 				chosen[i] = true
 			}
 		} else {
-			for _, i := range r.Choose(name, found) {
+			keep, ignored := r.Choose(name, found)
+			for _, i := range keep {
 				chosen[i] = true
+			}
+			for _, i := range ignored {
+				m.Ignored = append(m.Ignored, Ignored{Path: name, Line: found[i].Pos.Line, Reason: found[i].IgnoreReason})
 			}
 		}
 		for i, mu := range found {
@@ -1502,4 +1511,13 @@ func (m *Matrix) String() string {
 		}
 	}
 	return b.String()
+}
+
+// dedupeIgnored sorts lines by path and line and keeps the first reason
+// of each line. Mutants of one line all carry the same comment.
+func dedupeIgnored(lines []Ignored) []Ignored {
+	slices.SortStableFunc(lines, func(a, b Ignored) int {
+		return cmp.Or(cmp.Compare(a.Path, b.Path), cmp.Compare(a.Line, b.Line))
+	})
+	return slices.CompactFunc(lines, func(a, b Ignored) bool { return a.Path == b.Path && a.Line == b.Line })
 }

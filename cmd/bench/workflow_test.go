@@ -76,3 +76,36 @@ func TestJudgeCoversWhatBenchImports(t *testing.T) {
 		}
 	}
 }
+
+// judge-guard.yml runs on pull_request_target, so GitHub takes it from the
+// base branch and a PR cannot edit it to pass. That event also hands the
+// job a write token and secrets, so the job must stay read-only and must
+// never run code from the PR: it builds cmd/bench from the base checkout,
+// and only then checks out the PR's files, to diff them.
+func TestJudgeGuardWorkflowIsSafeOnPullRequestTarget(t *testing.T) {
+	data, err := os.ReadFile("../../.github/workflows/judge-guard.yml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	text := string(data)
+	for _, want := range []string{
+		"pull_request_target:",
+		"\n  judge-guard:\n",
+		"permissions:\n  contents: read\n",
+		"-guard",
+	} {
+		if !strings.Contains(text, want) {
+			t.Errorf("judge-guard.yml lacks %q", want)
+		}
+	}
+	for _, banned := range []string{"secrets.", "write", "make ", "go run", "go test", "./scripts", "uses: ./.github/workflows"} {
+		if strings.Contains(text, banned) {
+			t.Errorf("judge-guard.yml contains %q: the job must not run PR code or hold a write token", banned)
+		}
+	}
+	// The build comes before the PR's files are checked out.
+	build, checkout := strings.Index(text, "go build"), strings.Index(text, "git checkout")
+	if build < 0 || checkout < 0 || build > checkout {
+		t.Errorf("go build at %d, git checkout at %d: build the guard from the base first", build, checkout)
+	}
+}

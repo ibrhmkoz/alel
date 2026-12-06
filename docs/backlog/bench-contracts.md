@@ -1,7 +1,6 @@
 ---
 title: Bench contract tests (the metric's guards)
-status: in-progress
-assignee: bench-contracts
+status: done
 labels: [metric, ci]
 ---
 

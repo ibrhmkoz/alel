@@ -485,3 +485,24 @@ func TestSchemataSideEffects(t *testing.T) {
 		t.Errorf("no mutant killed by its own build:\n%s", want)
 	}
 }
+
+// A mutant that makes a comparison constant keeps the tag the mutant
+// package gave it, so the report can say so.
+func TestRunKeepsAlways(t *testing.T) {
+	t.Parallel()
+	r := killmatrix.Runner{Workers: 2, BaselineRuns: 1, TimeoutPad: 500 * time.Millisecond}
+	m, err := r.Run(t.Context(), "testdata", "./label")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var always []string
+	for _, mu := range m.Mutants {
+		if mu.Always != "" {
+			always = append(always, fmt.Sprintf("%s → %s: always %s", mu.Original, mu.Mutated, mu.Always))
+		}
+	}
+	assert.EqualText(t, strings.Join(always, "\n"), `
+		name != "" → name < "": always false
+		name != "" → name >= "": always true
+	`)
+}

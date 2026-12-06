@@ -53,6 +53,59 @@ both. The rule is ROADMAP's:
 - A change to operators or filters is also checked on
   `data-faults-heldout/`.
 
+### How the gate is enforced
+
+A workflow that runs on `pull_request` is read from the PR branch. So
+a PR could change `internal/mutant` to lower M and, in the same PR,
+change `bench.yml` to exit 0. The `bench` check would be green. Two
+parts close this:
+
+- **`judge-guard`** (`.github/workflows/judge-guard.yml`) runs on
+  `pull_request_target`. GitHub reads that workflow from the base
+  branch, so a PR cannot edit it to pass. It builds `cmd/bench` from
+  the base checkout, then checks out the PR's files only to diff them,
+  and runs `bench -guard`. It fails when the PR changes the judge. The
+  judge includes `bench.yml`, `ci.yml` and `judge-guard.yml`. The job
+  has `contents: read` and runs no code from the PR (the "pwn request"
+  risk). `workflow_test.go` checks both.
+- **A ruleset on `main`** requires `ci`, `bench` and `judge-guard`.
+  Only the owner can set it. The owner is a bypass actor, so a judge
+  change merges only when the owner chooses to.
+
+The owner sets the ruleset once, after `judge-guard` has run on main
+(so the check name exists):
+
+```sh
+gh api -X POST repos/ibrhmkoz/alel/rulesets --input - <<'JSON'
+{
+  "name": "main gate",
+  "target": "branch",
+  "enforcement": "active",
+  "conditions": {"ref_name": {"include": ["~DEFAULT_BRANCH"], "exclude": []}},
+  "bypass_actors": [{"actor_id": 5, "actor_type": "RepositoryRole", "bypass_mode": "always"}],
+  "rules": [
+    {"type": "deletion"},
+    {"type": "non_fast_forward"},
+    {"type": "required_status_checks", "parameters": {
+      "strict_required_status_checks_policy": false,
+      "required_status_checks": [
+        {"context": "ci", "integration_id": 15368},
+        {"context": "bench", "integration_id": 15368},
+        {"context": "judge-guard", "integration_id": 15368}
+      ]}}
+  ]
+}
+JSON
+```
+
+`bench` runs for every PR and skips its steps itself when no mutant
+path changed. With a path filter on the event, the required check would
+stay pending for such a PR and block it.
+
+Ruleset "required workflows" would also work, but GitHub offers it only
+to organizations. This repo belongs to a user. A ruleset on a public
+user repo is available on the free plan.
+
 M is the one number for alel. When the last few merged changes to
 mutants do not move M, that side has plateaued. The flow then turns to
 the CLI's UX.
@@ -60,7 +113,8 @@ the CLI's UX.
 ## Consequences
 
 - Runs go the same way each time. A prompt change is a commit.
-- A PR that changes mutants cannot merge with a worse M.
+- A PR that changes mutants cannot merge with a worse M, and a PR
+  cannot skip the gate by editing its workflows. Both need the ruleset.
 - `make ci` stays fast. The ten minutes are paid only by PRs that touch
   mutants.
 - The backlog grows only through triage, with evidence for each item.

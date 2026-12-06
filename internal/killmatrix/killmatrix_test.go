@@ -487,6 +487,44 @@ func TestSchemataSideEffects(t *testing.T) {
 	}
 }
 
+// TestTimeoutBudget runs the loop fixture, whose M14 never ends. Without a
+// budget the timeout is run again at 3x the limit. With a spent budget it
+// is not.
+func TestTimeoutBudget(t *testing.T) {
+	t.Parallel()
+	base := killmatrix.Runner{Workers: 2, BaselineRuns: 1, TimeoutPad: 50 * time.Millisecond, Schemata: true, Select: true, FailFast: true, Confirm: true}
+
+	m := run(t, base, "testdata", "./loop")
+	assert.EqualText(t, fmt.Sprint(m.Unrechecked), "0")
+
+	capped := base
+	capped.TimeoutBudget = time.Nanosecond
+	m = run(t, capped, "testdata", "./loop")
+	assert.EqualText(t, fmt.Sprint(m.Unrechecked), "1")
+	assert.EqualText(t, formatVerdicts(m), `
+		M1 killed
+		M2 timeout
+		M3 killed
+		M4 killed
+		M5 killed
+		M6 survived
+		M7 killed
+		M8 killed
+		M9 killed
+		M10 build error
+	`)
+
+	negative := base
+	negative.TimeoutBudget = -time.Second
+	m = run(t, negative, "testdata", "./loop")
+	assert.EqualText(t, fmt.Sprint(m.Unrechecked), "0")
+
+	roomy := base
+	roomy.TimeoutBudget = time.Hour
+	m = run(t, roomy, "testdata", "./loop")
+	assert.EqualText(t, fmt.Sprint(m.Unrechecked), "0")
+}
+
 func TestIgnoredIsDedupedAndSorted(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()

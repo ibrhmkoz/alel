@@ -24,6 +24,8 @@ type options struct {
 	diff     *unidiff.Diff
 	diffRoot string
 	noCache  bool
+	// timeoutBudget caps the wall time spent on timed-out runs; 0 is no cap.
+	timeoutBudget time.Duration
 }
 
 // choose returns the indices of the mutants to run and of the lines
@@ -162,6 +164,13 @@ func report(m *killmatrix.Matrix, root string, read func(path string) ([]byte, e
 	fmt.Fprintf(&b, "%d mutants%s: %d killed, %d survived, %d not covered, %d timed out, %d did not build\n",
 		len(m.Mutants), of, count[killmatrix.VerdictKilled], count[killmatrix.VerdictSurvived], count[killmatrix.VerdictNotCovered],
 		count[killmatrix.VerdictTimeout], count[killmatrix.VerdictNoBuild])
+	switch m.Unrechecked {
+	case 0:
+	case 1:
+		fmt.Fprintf(&b, "timeout budget %s spent: 1 timeout was not run again. Raise -timeout-budget to check it.\n", m.TimeoutBudget)
+	default:
+		fmt.Fprintf(&b, "timeout budget %s spent: %d timeouts were not run again. Raise -timeout-budget to check them.\n", m.TimeoutBudget, m.Unrechecked)
+	}
 	return b.String()
 }
 

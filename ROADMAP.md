@@ -254,6 +254,35 @@ selection, `-j 1` and extreme runs), verdicts of three services
 
 ## Done
 
+### Timeout budget (`-timeout-budget`)
+
+Done (backlog item 13), opt-in, off by default. `-timeout-budget 30s`
+caps the wall time spent on timed-out test runs. Once they add up to it,
+a timeout is not run again at 3x the limit, and the report ends with
+`timeout budget 30s spent: N timeouts were not run again`. Verdicts of
+mutants that did not time out are untouched; M is unchanged with the flag
+off.
+
+Measured first:
+
+- Time the corpus spends in timed-out runs, first run only
+  (`docs/data-verdicts`, which ran with Confirm): cron 262 s of 8986 s of
+  test time (3%), retryablehttp 279 s of 2530 s (11%), yamux 14289 s of
+  34064 s (42%). yamux is the case the item meant: 351 of its mutants time
+  out. The recheck runs, 3x the limit each, are not in these numbers.
+- The CLI on retryablehttp (10 timeouts in 179 mutants, 2 CPUs, cold
+  cache): 633 s with no cap, 656 s with `-timeout-budget 10s`. The budget
+  was never spent: timeouts cost under 10 s of 633. The two reports
+  differ in 6 lines, 4 of them survivors, with no budget involved: that is
+  the run-to-run noise.
+- yamux through the CLI did not finish: 20 mutants in 20 minutes on this
+  VM, before the run was stopped.
+
+Why not on by default: the cap saves only on repositories like yamux,
+and it costs a check. A mutant that stalled once under load reads as
+timeout, which `-strict` passes, instead of survived or killed. Turn it
+on for a CI run on a service repository, and read the report line.
+
 ### Arid: the body of `func main`
 
 Done (backlog `main-wiring-not-covered`): in package main, the mutants of

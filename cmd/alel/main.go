@@ -41,6 +41,7 @@ func main() {
 	base := flag.String("diff", "", "only mutate lines changed since this git revision, working tree included")
 	jobs := flag.Int("j", runtime.NumCPU(), "mutants to run at once")
 	strict := flag.Bool("strict", false, "exit 1 when a mutant survives or is not covered (timeouts pass)")
+	flag.DurationVar(&o.timeoutBudget, "timeout-budget", 0, "wall time to spend on timed-out test runs; after it, a timeout is not run again (0: no cap)")
 	// CLI flag wiring in main() is not exercised by package unit tests.
 	flag.BoolVar(&o.noCache, "no-cache", false, "ignore and do not update the verdict cache")
 	verbose := flag.Bool("v", false, "log progress to stderr and print each file's killed/total mutants")
@@ -124,6 +125,9 @@ free text for reviewers; alel does not parse it. -arid runs ignored lines again.
 Timeouts: a test run that exceeds 3x its normal time + 100 ms is run again
 with 3x that limit. A mutant that times out both times is reported as
 timeout. It is not a kill, and -strict does not fail on it.
+-timeout-budget 30s caps the wall time spent on timed-out runs. Once they add
+up to it, a timeout is final: it is not run again, and the report says how
+many were not. A mutant that only stalled once can then read as timeout.
 `)
 }
 
@@ -185,8 +189,10 @@ func runner(o options, jobs int, log io.Writer) killmatrix.Runner {
 		FailFast:   true,
 		Infect:     true, // §19
 		Confirm:    true,
-		CacheDir:   cacheDir,
-		Choose:     func(path string, ms []mutant.Mutant) ([]int, []int) { return choose(o, path, ms) },
+		// Off unless asked: a cap can turn a survivor into a timeout.
+		TimeoutBudget: o.timeoutBudget,
+		CacheDir:      cacheDir,
+		Choose:        func(path string, ms []mutant.Mutant) ([]int, []int) { return choose(o, path, ms) },
 	}
 	if !o.all {
 		r.Pick = pick

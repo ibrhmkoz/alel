@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"io"
 	"testing"
+	"time"
 
 	"github.com/ibrhmkoz/alel/internal/killmatrix"
 	"github.com/ibrhmkoz/alel/pkg/assert"
@@ -79,4 +80,9 @@ func TestOutputOf(t *testing.T) {
 			t.Errorf("outputOf(json=%v, github=%v) = %s, want %s", tc.json, tc.github, s, tc.want)
 		}
 	}
+}
+
+func TestRunnerTimeoutBudget(t *testing.T) {
+	assert.EqualText(t, runner(options{noCache: true}, 2, io.Discard).TimeoutBudget.String(), "0s")
+	assert.EqualText(t, runner(options{noCache: true, timeoutBudget: 30 * time.Second}, 2, io.Discard).TimeoutBudget.String(), "30s")
 }

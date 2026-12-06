@@ -822,3 +822,56 @@ func TestReportKeepsTheConstantNoteToSurvivors(t *testing.T) {
 		2 mutants: 0 killed, 0 survived, 1 not covered, 1 timed out, 0 did not build
 	`)
 }
+
+func TestReportTimeoutBudget(t *testing.T) {
+	m := &killmatrix.Matrix{
+		Mutants: []killmatrix.Mutant{
+			{ID: 1, Path: "/src/a.go", Line: 4, Col: 6, Operator: mutant.ROR, Original: "b > 0", Mutated: "b >= 0", Compiled: true},
+		},
+		Results: []killmatrix.Result{
+			{MutantID: 1, TestID: 1, Status: killmatrix.Timeout},
+		},
+		TimeoutBudget: 30 * time.Second,
+		Unrechecked:   1,
+	}
+	lines := "package a\n\nfunc f(b int) bool {\n\treturn b > 0\n}\n"
+	got := report(m, "/src", func(string) ([]byte, error) { return []byte(lines), nil })
+	assert.EqualText(t, got, `
+		timeout  a.go:4  ROR  (no test failed in time; -strict passes it)
+		  -b > 0
+		  +b >= 0
+
+		1 mutants: 0 killed, 0 survived, 0 not covered, 1 timed out, 0 did not build
+		timeout budget 30s spent: 1 timeout was not run again. Raise -timeout-budget to check it.
+	`)
+}
+
+func TestReportTimeoutBudgetPlural(t *testing.T) {
+	m := &killmatrix.Matrix{
+		Mutants: []killmatrix.Mutant{
+			{ID: 1, Path: "/src/a.go", Line: 4, Col: 6, Operator: mutant.ROR, Original: "b > 0", Mutated: "b >= 0", Compiled: true},
+		},
+		Results:       []killmatrix.Result{{MutantID: 1, TestID: 1, Status: killmatrix.Killed}},
+		TimeoutBudget: 5 * time.Second,
+		Unrechecked:   3,
+	}
+	got := report(m, "/src", func(string) ([]byte, error) { return nil, nil })
+	assert.EqualText(t, got, `
+		1 mutants: 1 killed, 0 survived, 0 not covered, 0 timed out, 0 did not build
+		timeout budget 5s spent: 3 timeouts were not run again. Raise -timeout-budget to check them.
+	`)
+}
+
+func TestReportNoTimeoutBudgetLine(t *testing.T) {
+	m := &killmatrix.Matrix{
+		Mutants: []killmatrix.Mutant{
+			{ID: 1, Path: "/src/a.go", Line: 4, Col: 6, Operator: mutant.ROR, Original: "b > 0", Mutated: "b >= 0", Compiled: true},
+		},
+		Results:       []killmatrix.Result{{MutantID: 1, TestID: 1, Status: killmatrix.Killed}},
+		TimeoutBudget: 5 * time.Second,
+	}
+	got := report(m, "/src", func(string) ([]byte, error) { return nil, nil })
+	assert.EqualText(t, got, `
+		1 mutants: 1 killed, 0 survived, 0 not covered, 0 timed out, 0 did not build
+	`)
+}

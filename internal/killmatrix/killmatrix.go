@@ -24,6 +24,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"golang.org/x/tools/go/packages"
@@ -46,6 +47,10 @@ type Matrix struct {
 	Candidates int
 	// Ignored lists the lines left out by alel:ignore, with their reasons.
 	Ignored []Ignored
+	// TimeoutBudget is the budget the run had, 0 for none. Unrechecked
+	// counts the timeouts taken as final once it was spent.
+	TimeoutBudget time.Duration
+	Unrechecked   int
 }
 
 // Ignored is a line a //alel:ignore comment kept out of the run.
@@ -240,6 +245,10 @@ type Runner struct {
 	// baseline*TimeoutFactor + TimeoutPad. Defaults are 3 and 1s.
 	TimeoutFactor float64
 	TimeoutPad    time.Duration
+	// TimeoutBudget caps the wall time the run spends on timed-out test
+	// runs. Once they add up to it, a timeout is not run again at 3x the
+	// limit. 0 means no cap.
+	TimeoutBudget time.Duration
 	// Workers is how many mutants build and run at once. Default 1, which
 	// keeps the times in the matrix free of contention.
 	Workers int
@@ -293,7 +302,8 @@ type Runner struct {
 
 	// sem, when set, caps total concurrent build/test subprocesses across
 	// packages to Workers.
-	sem chan struct{}
+	sem    chan struct{}
+	budget *timeoutBudget
 }
 
 func (r Runner) acquire() { r.sem <- struct{}{} } //alel:ignore
@@ -336,7 +346,8 @@ func (r Runner) Run(ctx context.Context, dir string, patterns ...string) (*Matri
 	}
 
 	// Throttle total concurrent build/test subprocesses across packages.
-	r.sem = make(chan struct{}, r.Workers)  //alel:ignore
+	r.sem = make(chan struct{}, r.Workers) //alel:ignore
+	r.budget = &timeoutBudget{limit: r.TimeoutBudget}
 	pkgWorkers := min(len(pkgs), r.Workers) //alel:ignore
 	subs := make([]*Matrix, len(pkgs))
 	rechecks := make([]func() error, len(pkgs))
@@ -369,7 +380,7 @@ func (r Runner) Run(ctx context.Context, dir string, patterns ...string) (*Matri
 	if err := errors.Join(errs...); err != nil {
 		return nil, err
 	}
-	m := &Matrix{}
+	m := &Matrix{TimeoutBudget: r.TimeoutBudget, Unrechecked: int(r.budget.unrechecked.Load())}
 	// Ids go on from the last mutant's, not the count: Pick leaves
 	// candidates out, and a reused id would mix two mutants' results.
 	mOff, last := 0, 0
@@ -1134,7 +1145,7 @@ func (r Runner) runTestsFailFast(ctx context.Context, dir, bin string, mu *Mutan
 		if len(startedUnfinished) == 1 { //alel:ignore falling back to single runs changes cost, not verdicts
 			g := startedUnfinished[0]
 			if rep.TimedOut { //alel:ignore recordSingle reads the same timeout from rep; this path only confirms it first
-				if r.Confirm {
+				if r.Confirm && r.budget.allowRecheck(rep.Elapsed) {
 					// Under load a fast test can hit its deadline; recheck alone
 					// before letting an unconfirmed timeout stop FailFast.
 					limit := r.recheckLimit(g.baseMS)
@@ -1236,7 +1247,7 @@ func topFailed(g topGroup, rep gotest.Report) bool {
 }
 
 func (r Runner) recordSingle(ctx context.Context, dir, bin string, mu *Mutant, g topGroup, rep gotest.Report, results *[]Result) (bool, error) {
-	if rep.TimedOut && r.Confirm {
+	if rep.TimedOut && r.Confirm && r.budget.allowRecheck(rep.Elapsed) {
 		limit := r.recheckLimit(g.baseMS)
 		again := r.run(ctx, dir, bin, g.name, limit, mu.ID, "")
 		if ctx.Err() != nil {
@@ -1502,4 +1513,25 @@ func (m *Matrix) String() string {
 		}
 	}
 	return b.String()
+}
+
+// timeoutBudget adds up the wall time of timed-out runs across workers.
+// A nil budget, or one with limit 0, never runs out.
+type timeoutBudget struct {
+	limit       time.Duration
+	spent       atomic.Int64
+	unrechecked atomic.Int64
+}
+
+// allowRecheck books a timed-out run of the given length. It reports
+// whether the timeout may still be run again.
+func (b *timeoutBudget) allowRecheck(elapsed time.Duration) bool {
+	if b == nil || b.limit == 0 {
+		return true
+	}
+	if time.Duration(b.spent.Add(int64(elapsed))) < b.limit {
+		return true
+	}
+	b.unrechecked.Add(1)
+	return false
 }

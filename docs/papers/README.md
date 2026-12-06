@@ -35,3 +35,18 @@ Get these by hand if needed. The research read the parts named.
 | Luce & Suppes, *Representational Measurement Theory*, ch. 1 | Additive conjoint measurement | The conditions (Thomsen, Archimedean) under which a sum represents preferences | library |
 
 Not found by the research, so no claim rests on them: Krantz, Luce, Suppes & Tversky, *Foundations of Measurement*; Keeney & Raiffa's 1976 book; Debreu 1954; Derringer & Suich; Kohavi et al.'s book.
+
+## Books
+
+No one book covers this whole topic the way *Designing Data-Intensive Applications* covers data systems. The topic spans decision analysis, measurement theory, experimentation, incentives and reward hacking. Each field has its own book. Reading order:
+
+| Book | What it covers | Level | Checked |
+|---|---|---|---|
+| Kohavi, Tang & Xu, *Trustworthy Online Controlled Experiments* (2020) | Choosing metrics in industry: OEC, guardrail metrics, A/A tests. The closest to DDIA in style: practical, for engineers. | easy | from memory |
+| Hand, *Measurement Theory and Practice* (2004) | What measurement is: scale types, representational vs pragmatic measurement. Light, many historical examples. [Nature review](https://doi.org/10.1038/434022b), [Plus review](https://plus.maths.org/content/measurement-theory-and-practice) | medium | searched |
+| Keeney & Raiffa, *Decisions with Multiple Objectives* (1976) | The standard work on putting trade-offs in a formula: independence conditions, sum or product. `keeney-raiffa-1975-iiasa-wp-75-053.pdf` above is its draft. | hard | from memory; the research read only the 1975 draft |
+| Belton & Stewart, *Multiple Criteria Decision Analysis: An Integrated Approach* (2002) | Textbook of multi-criteria decisions, several schools side by side. [Springer](https://rd.springer.com/book/10.1007/b100605) | medium | searched |
+| Nisan et al. (eds.), *Algorithmic Game Theory* (2007) | Mechanism design and incentive compatibility: rules where gaming does not pay. The research used parts of ch. 9–10. | hard | from memory; parts read by the research |
+| Muller, *The Tyranny of Metrics* (2018) | Goodhart's law in real organizations. No theory, good motivation. | easy | from memory |
+
+Start with Kohavi. Then Hand and Keeney & Raiffa beside stops 2–4 of the roadmap. No book answers the composition question alone; for that, the roadmap and the papers above.

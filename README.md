@@ -96,7 +96,8 @@ Defaults come from measurements on 10 libraries and 3 services (`make measuremen
 | `pkg/fingerprint` | Hashes a package's files, embeds, `testdata/`, and deps for caching |
 | `pkg/assert` | Text comparison helpers with readable diffs |
 | `internal/mutant` | Finds mutants (`Find`), tags equivalent/arid ones, embeds them (`Embed`) |
-| `internal/killmatrix` | Runs tests against mutants and records verdicts or kill matrices |
+| `internal/killmatrix` | The kill matrix as data: three tables, read and written as ndjson |
+| `internal/mutate` | Runs tests against mutants and builds the kill matrix (`Runner`) |
 | `cmd/alel` | CLI |
 | `cmd/bench` | Scores `alel` builds (see [ROADMAP.md](ROADMAP.md)) |
 | `cmd/killmatrix`, `cmd/simulate`, `cmd/faults` | Measurement tools behind `docs/` |

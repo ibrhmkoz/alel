@@ -12,12 +12,12 @@ import (
 	"os"
 	"os/signal"
 
-	"github.com/ibrhmkoz/alel/internal/killmatrix"
+	"github.com/ibrhmkoz/alel/internal/mutate"
 )
 
 func main() {
 	out := flag.String("o", "killmatrix", "directory to write the tables to")
-	var r killmatrix.Runner
+	var r mutate.Runner
 	flag.IntVar(&r.Workers, "j", 1, "mutants to build and run at once; above 1, times in the matrix include contention")
 	flag.IntVar(&r.BaselineRuns, "runs", 3, "runs per test on the unmutated package, to find flaky tests")
 	flag.Float64Var(&r.TimeoutFactor, "timeout-factor", 3, "a run times out after baseline × factor + pad")
@@ -41,7 +41,7 @@ func main() {
 	}
 }
 
-func run(ctx context.Context, r killmatrix.Runner, out string, patterns []string) error {
+func run(ctx context.Context, r mutate.Runner, out string, patterns []string) error {
 	m, err := r.Run(ctx, ".", patterns...)
 	if err != nil {
 		return err

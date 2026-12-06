@@ -1,10 +1,11 @@
-package killmatrix
+package mutate
 
 import (
 	"fmt"
 	"strings"
 	"testing"
 
+	"github.com/ibrhmkoz/alel/internal/killmatrix"
 	"github.com/ibrhmkoz/alel/pkg/assert"
 	"github.com/ibrhmkoz/alel/pkg/gotest"
 )
@@ -21,7 +22,7 @@ func out(names ...string) []byte {
 	return []byte(b.String())
 }
 
-func showStates(tests []Test) string {
+func showStates(tests []killmatrix.Test) string {
 	var b strings.Builder
 	for _, t := range tests {
 		fmt.Fprintf(&b, "%s %s\n", t.Name, t.State)
@@ -45,7 +46,7 @@ func TestStates(t *testing.T) {
 }
 
 func TestTopFailed(t *testing.T) {
-	g := topGroup{name: "TestA", leaves: []Test{{Name: "TestA/x"}, {Name: "TestA/y"}}}
+	g := topGroup{name: "TestA", leaves: []killmatrix.Test{{Name: "TestA/x"}, {Name: "TestA/y"}}}
 	for _, c := range []struct {
 		out  []byte
 		want bool

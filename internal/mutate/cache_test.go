@@ -1,4 +1,4 @@
-package killmatrix_test
+package mutate_test
 
 import (
 	"fmt"
@@ -11,6 +11,7 @@ import (
 
 	"github.com/ibrhmkoz/alel/internal/killmatrix"
 	"github.com/ibrhmkoz/alel/internal/mutant"
+	"github.com/ibrhmkoz/alel/internal/mutate"
 	"github.com/ibrhmkoz/alel/pkg/assert"
 )
 
@@ -71,7 +72,7 @@ func TestCacheReusesAndInvalidates(t *testing.T) {
 	t.Parallel()
 	dir := copyDiscount(t)
 	cacheDir := t.TempDir()
-	r := killmatrix.Runner{
+	r := mutate.Runner{
 		Workers:      min(4, runtime.NumCPU()),
 		BaselineRuns: 1,
 		TimeoutPad:   500 * time.Millisecond,
@@ -208,7 +209,7 @@ func TestVIPAt100(t *testing.T) {
 func TestCacheInvalidatesOnRunner(t *testing.T) {
 	t.Parallel()
 	dir := copyDiscount(t)
-	r := killmatrix.Runner{
+	r := mutate.Runner{
 		Workers:      2,
 		BaselineRuns: 1,
 		TimeoutPad:   500 * time.Millisecond,
@@ -217,7 +218,7 @@ func TestCacheInvalidatesOnRunner(t *testing.T) {
 		FailFast:     true,
 		CacheDir:     t.TempDir(),
 	}
-	mustMiss := func(label string, rr killmatrix.Runner) {
+	mustMiss := func(label string, rr mutate.Runner) {
 		t.Helper()
 		m := run(t, rr, dir, ".")
 		if m.Mutants[0].BuildMS == 0 {
@@ -246,7 +247,7 @@ func TestCacheInvalidatesOnRunner(t *testing.T) {
 func TestCacheChoosesMore(t *testing.T) {
 	t.Parallel()
 	dir := copyDiscount(t)
-	r := killmatrix.Runner{
+	r := mutate.Runner{
 		Workers:      2,
 		BaselineRuns: 1,
 		TimeoutPad:   500 * time.Millisecond,
@@ -265,7 +266,7 @@ func TestCacheChoosesMore(t *testing.T) {
 
 func TestCacheKeepsVerdicts(t *testing.T) {
 	t.Parallel()
-	r := killmatrix.Runner{Workers: min(4, runtime.NumCPU()), BaselineRuns: 1, TimeoutPad: 500 * time.Millisecond, Schemata: true, Select: true, FailFast: true, CacheDir: t.TempDir()}
+	r := mutate.Runner{Workers: min(4, runtime.NumCPU()), BaselineRuns: 1, TimeoutPad: 500 * time.Millisecond, Schemata: true, Select: true, FailFast: true, CacheDir: t.TempDir()}
 	cold := run(t, r, "testdata", "./discount", "./loop", "./table")
 	warm := run(t, r, "testdata", "./discount", "./loop", "./table")
 	assert.EqualText(t, formatVerdicts(warm), formatVerdicts(cold))
@@ -292,7 +293,7 @@ func formatPassed(m *killmatrix.Matrix) string {
 func TestCacheKeepsPassCounts(t *testing.T) {
 	t.Parallel()
 	dir := copyDiscount(t)
-	r := killmatrix.Runner{Workers: 2, BaselineRuns: 1, TimeoutPad: 500 * time.Millisecond, Schemata: true, Select: true, FailFast: true, CacheDir: t.TempDir()}
+	r := mutate.Runner{Workers: 2, BaselineRuns: 1, TimeoutPad: 500 * time.Millisecond, Schemata: true, Select: true, FailFast: true, CacheDir: t.TempDir()}
 	cold := run(t, r, dir, ".")
 	assert.EqualText(t, formatPassed(cold), `
 		M5 survived, 3 pass [TestVIPOver100 TestRegularOver100 TestVIPUnder100]

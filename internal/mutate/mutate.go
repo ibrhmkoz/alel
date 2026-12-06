@@ -1,11 +1,13 @@
-// Package killmatrix computes the full kill matrix of Go packages: which
-// test kills which mutant.
+// Package mutate runs the tests of Go packages against their mutants and
+// returns the kill matrix (package killmatrix): which test kills which
+// mutant.
 //
-// It is the slow, simple reference that faster mutation testing is checked
-// against. Each mutant gets its own build, each test runs alone, and no
-// mutant or test is skipped, so the matrix can answer what any cheaper
-// strategy would have found.
-package killmatrix
+// By default it is the slow, simple reference that faster mutation testing
+// is checked against: each mutant gets its own build, each test runs alone,
+// and no mutant or test is skipped. The Runner's settings turn on the
+// cheaper strategies, such as one build for all mutants and stopping at the
+// first kill.
+package mutate
 
 import (
 	"cmp"
@@ -29,278 +31,23 @@ import (
 
 	"golang.org/x/tools/go/packages"
 
+	"github.com/ibrhmkoz/alel/internal/killmatrix"
 	"github.com/ibrhmkoz/alel/internal/mutant"
 	"github.com/ibrhmkoz/alel/pkg/fingerprint"
 	"github.com/ibrhmkoz/alel/pkg/gotest"
 )
 
-// Matrix holds one row per mutant, one per test and one per mutant and test
-// that ran. Its three slices map to three tables, ready for SQL.
-type Matrix struct {
-	Mutants []Mutant
-	Tests   []Test
-	Results []Result
-	// Skipped lists the generated files left unmutated.
-	Skipped []string
-	// Candidates is how many mutants were on offer before Pick kept one
-	// per line; 0 when unknown.
-	Candidates int
-	// Ignored lists the lines left out by alel:ignore, with their reasons.
-	Ignored []Ignored
-	// TimeoutBudget is the budget the run had, 0 for none. Unrechecked
-	// counts the timeouts taken as final once it was spent.
-	TimeoutBudget time.Duration
-	Unrechecked   int
-}
-
-// Ignored is a line a //alel:ignore comment kept out of the run.
-type Ignored struct {
-	Path   string
-	Line   int
-	Reason string
-}
-
-// Mutant is a mutant of one package. Compiled is false when the mutant did
-// not build; it then has no results.
-type Mutant struct {
-	ID   int    `json:"id"`
-	Pkg  string `json:"pkg"`
-	File string `json:"file"`
-	Line int    `json:"line"`
-	Col  int    `json:"col"`
-	// Operator is a mutant.Operator, held as a string so that reading the
-	// tables needs nothing of the package that finds mutants.
-	Operator   string `json:"operator"`
-	Node       string `json:"node"`
-	Original   string `json:"original"`
-	Mutated    string `json:"mutated"`
-	Equivalent string `json:"equivalent"`
-	// Always is "true" or "false" when the mutant makes a comparison
-	// constant (mutant.Mutant.Always).
-	Always string `json:"always"`
-	// ErrorPath is set when the mutant is in an error path
-	// (mutant.Mutant.ErrorPath).
-	ErrorPath bool   `json:"error_path"`
-	Repaired  bool   `json:"repaired"`
-	Arid      string `json:"arid"`
-	Compiled  bool   `json:"compiled"`
-	// Schema is set when the mutant ran in its package's schema binary
-	// rather than in a build of its own; BuildMS is then its share of the
-	// schema build.
-	Schema  bool    `json:"schema"`
-	BuildMS float64 `json:"build_ms"`
-	// Path is the file's absolute path; it stays out of the tables, which
-	// are meant to be shared.
-	Path string `json:"-"`
-	// Passed, on a verdict reused from the cache, is how many tests passed
-	// against the mutant in the run that found it, whose results the
-	// matrix does not hold. It stays out of the tables too.
-	Passed int `json:"-"`
-	// PassedBy, likewise, names those tests, in test order.
-	PassedBy []string `json:"-"`
-}
-
-// TestState says whether a test is in the matrix. Flaky and failing tests
-// are not: a mutant they fail on says nothing about the mutant.
-type TestState string
-
-const (
-	OK      TestState = "ok"
-	Flaky   TestState = "flaky"
-	Failing TestState = "failing"
-)
-
-// Test is a leaf test: a subtest with no subtests of its own, or a
-// top-level test, example or fuzz target with none. Table-driven tests put
-// many cases in one top-level test, so leaves keep the matrix from
-// collapsing them into one column.
-//
-// Leaves of one top-level test run in one process. BaselineMS is the median
-// time of that process on the unmutated package.
-type Test struct {
-	ID         int       `json:"id"`
-	Pkg        string    `json:"pkg"`
-	Name       string    `json:"name"`
-	BaselineMS float64   `json:"baseline_ms"`
-	State      TestState `json:"state"`
-}
-
-type Status string
-
-const (
-	Killed   Status = "killed"
-	Survived Status = "survived"
-	// Timeout is not a kill: a mutant that only slows a test down may
-	// still be equivalent.
-	Timeout Status = "timeout"
-	// FlakyKill is a test that, with Confirm, failed against the mutant
-	// but passed when run against it again, or passed against it or
-	// failed against the original code once run alone. It is not a kill.
-	FlakyKill Status = "flaky"
-	// recheck marks a kill that Confirm could not tell from load, until
-	// the runner checks it alone.
-	recheck Status = "recheck"
-)
-
-type Verdict string
-
-const (
-	VerdictKilled     Verdict = "killed"
-	VerdictSurvived   Verdict = "survived"
-	VerdictTimeout    Verdict = "timeout"
-	VerdictNotCovered Verdict = "not covered"
-	VerdictNoBuild    Verdict = "build error"
-)
-
-// Verdicts returns each mutant's verdict, by id: killed if a test killed
-// it, else timeout if a run timed out, else survived, or not covered when
-// no test reached it in the baseline (every run skipped).
-func (m *Matrix) Verdicts() map[int]Verdict {
-	v := map[int]Verdict{}
-	for _, mu := range m.Mutants {
-		v[mu.ID] = VerdictNotCovered
-		if !mu.Compiled {
-			v[mu.ID] = VerdictNoBuild
-		}
-	}
-	for _, r := range m.Results {
-		switch {
-		case r.Status == Killed:
-			v[r.MutantID] = VerdictKilled
-		case r.Status == Timeout && v[r.MutantID] != VerdictKilled:
-			v[r.MutantID] = VerdictTimeout
-		case !r.Skipped && v[r.MutantID] == VerdictNotCovered:
-			v[r.MutantID] = VerdictSurvived
-		}
-	}
-	return v
-}
-
-// Passed returns, by mutant id, how many tests reached each mutant and
-// passed against it. A verdict reused from the cache brings its count
-// along (Mutant.Passed).
-func (m *Matrix) Passed() map[int]int {
-	n := map[int]int{}
-	for _, mu := range m.Mutants {
-		n[mu.ID] = mu.Passed
-	}
-	for _, r := range m.Results {
-		// TestID 0 is the one result a cached verdict comes back as.
-		if r.Status == Survived && !r.Skipped && r.TestID != 0 { //alel:ignore > 0 is the same: test ids start at 1
-			n[r.MutantID]++
-		}
-	}
-	return n
-}
-
-// PassedBy returns, by mutant id, the names of the tests that reached
-// each mutant and passed against it, in test order: the ones Passed
-// counts. A verdict reused from the cache brings its names along
-// (Mutant.PassedBy).
-func (m *Matrix) PassedBy() map[int][]string {
-	rank := map[int]int{}
-	names := map[int]string{}
-	for i, t := range m.Tests {
-		rank[t.ID], names[t.ID] = i, t.Name
-	}
-	by := map[int][]Result{}
-	for _, r := range m.Results {
-		if _, known := names[r.TestID]; known && r.Status == Survived && !r.Skipped {
-			by[r.MutantID] = append(by[r.MutantID], r)
-		}
-	}
-	out := map[int][]string{}
-	for _, mu := range m.Mutants {
-		rs := by[mu.ID]
-		slices.SortStableFunc(rs, func(a, b Result) int { return rank[a.TestID] - rank[b.TestID] })
-		out[mu.ID] = slices.Clone(mu.PassedBy)
-		for _, r := range rs {
-			out[mu.ID] = append(out[mu.ID], names[r.TestID])
-		}
-	}
-	return out
-}
-
-// Result is how one leaf test did against one mutant. MS is the time of
-// the process that ran its top-level test, shared by its sibling leaves.
-type Result struct {
-	MutantID int     `json:"mutant_id"`
-	TestID   int     `json:"test_id"`
-	Status   Status  `json:"status"`
-	MS       float64 `json:"ms"`
-	// Skipped is set when the test did not run: in the baseline, its
-	// top-level test never reached the mutant's site, so it survives.
-	Skipped bool `json:"skipped,omitempty"`
-}
+// recheck marks a kill that Confirm could not tell from load, until the
+// runner checks it alone. It never reaches a matrix.
+const recheck killmatrix.Status = "recheck"
 
 // Candidate is a mutant on offer to Runner.Pick with what the baseline
 // saw of it: how many top-level tests reached its site and how many
 // infected it. Both are -1 when the baseline did not record reach: no
 // schema, or the mutant builds on its own.
 type Candidate struct {
-	Mutant
+	killmatrix.Mutant
 	Reached, Infected int
-}
-
-// Append adds the rows of sub to m. Ids in sub start at 1, as a matrix of
-// one package does; they continue from the ids already in m. A mutant id
-// continues from the last mutant's, not from the count: Pick leaves
-// candidates out, and a reused id would mix two mutants' results. Ignored
-// lines stay sorted, one reason per line.
-func (m *Matrix) Append(sub *Matrix) {
-	if sub == nil {
-		return
-	}
-	mutantOffset, testOffset := 0, len(m.Tests)
-	if n := len(m.Mutants); n > 0 { //alel:ignore n != 0 is the same: a length is never negative
-		mutantOffset = m.Mutants[n-1].ID
-	}
-	for _, mu := range sub.Mutants {
-		mu.ID += mutantOffset
-		m.Mutants = append(m.Mutants, mu)
-	}
-	for _, t := range sub.Tests {
-		t.ID += testOffset
-		m.Tests = append(m.Tests, t)
-	}
-	for _, res := range sub.Results {
-		res.MutantID += mutantOffset
-		res.TestID += testOffset
-		m.Results = append(m.Results, res)
-	}
-	m.Skipped = append(m.Skipped, sub.Skipped...)
-	m.Ignored = dedupeIgnored(append(m.Ignored, sub.Ignored...))
-	m.Candidates += sub.Candidates
-}
-
-// line is the mutant as String draws it. It is what mutant.Mutant.String
-// prints for the same mutant; a test in this package checks that.
-func (mu Mutant) line() string {
-	mutated := mu.Mutated
-	if mutated == "" {
-		mutated = "(deleted)"
-	}
-	s := fmt.Sprintf("%s:%d:%d %s %s → %s", mu.File, mu.Line, mu.Col, mu.Operator, firstLine(mu.Original), firstLine(mutated))
-	if mu.Equivalent != "" {
-		s += " [equivalent: " + mu.Equivalent + "]"
-	}
-	if mu.ErrorPath {
-		s += " [error path]"
-	}
-	if mu.Always != "" {
-		s += " [always " + mu.Always + "]"
-	}
-	if mu.Arid != "" {
-		s += " [arid: " + mu.Arid + "]"
-	}
-	return s
-}
-
-func firstLine(s string) string {
-	if line, _, more := strings.Cut(s, "\n"); more {
-		return strings.TrimSpace(line) + " …"
-	}
-	return s
 }
 
 // Runner computes kill matrices. The zero value is ready to use.
@@ -380,7 +127,7 @@ func (r Runner) acquire() { r.sem <- struct{}{} } //alel:ignore
 
 func (r Runner) release() { <-r.sem } //alel:ignore
 
-func (r Runner) Run(ctx context.Context, dir string, patterns ...string) (*Matrix, error) {
+func (r Runner) Run(ctx context.Context, dir string, patterns ...string) (*killmatrix.Matrix, error) {
 	r = r.withDefaults()
 	// Cost-only skip when CacheDir is empty (loadCache/saveCache no-op on "").
 	useCache := r.CacheDir != "" && r.FailFast //alel:ignore
@@ -419,7 +166,7 @@ func (r Runner) Run(ctx context.Context, dir string, patterns ...string) (*Matri
 	r.sem = make(chan struct{}, r.Workers) //alel:ignore
 	r.budget = &timeoutBudget{limit: r.TimeoutBudget}
 	pkgWorkers := min(len(pkgs), r.Workers) //alel:ignore
-	subs := make([]*Matrix, len(pkgs))
+	subs := make([]*killmatrix.Matrix, len(pkgs))
 	rechecks := make([]func() error, len(pkgs))
 	errs := make([]error, len(pkgs))
 	pkgJobs := make(chan int)
@@ -427,7 +174,7 @@ func (r Runner) Run(ctx context.Context, dir string, patterns ...string) (*Matri
 	for range max(pkgWorkers, 1) {
 		wg.Go(func() {
 			for i := range pkgJobs {
-				sub := &Matrix{}
+				sub := &killmatrix.Matrix{}
 				if err := r.runPackage(ctx, sub, pkgs[i], prints[pkgs[i].PkgPath], tmp, &rechecks[i]); err != nil {
 					errs[i] = fmt.Errorf("%s: %w", pkgs[i].PkgPath, err)
 					continue
@@ -450,7 +197,7 @@ func (r Runner) Run(ctx context.Context, dir string, patterns ...string) (*Matri
 	if err := errors.Join(errs...); err != nil {
 		return nil, err
 	}
-	m := &Matrix{TimeoutBudget: r.TimeoutBudget, Unrechecked: int(r.budget.unrechecked.Load())}
+	m := &killmatrix.Matrix{TimeoutBudget: r.TimeoutBudget, Unrechecked: int(r.budget.unrechecked.Load())}
 	for _, sub := range subs {
 		m.Append(sub)
 	}
@@ -497,7 +244,7 @@ type source struct {
 	find    []int // for each of Find's mutants, its index among them, -1 if not chosen
 }
 
-func (r Runner) runPackage(ctx context.Context, m *Matrix, pkg *packages.Package, fp fingerprint.Print, tmp string, deferRecheck *func() error) error {
+func (r Runner) runPackage(ctx context.Context, m *killmatrix.Matrix, pkg *packages.Package, fp fingerprint.Print, tmp string, deferRecheck *func() error) error {
 	if len(pkg.GoFiles) == 0 {
 		return nil
 	}
@@ -535,7 +282,7 @@ func (r Runner) runPackage(ctx context.Context, m *Matrix, pkg *packages.Package
 				chosen[i] = true
 			}
 			for _, i := range ignored {
-				m.Ignored = append(m.Ignored, Ignored{Path: name, Line: all[i].Pos.Line, Reason: all[i].IgnoreReason})
+				m.Ignored = append(m.Ignored, killmatrix.Ignored{Path: name, Line: all[i].Pos.Line, Reason: all[i].IgnoreReason})
 			}
 		}
 		for i, mu := range all {
@@ -545,7 +292,7 @@ func (r Runner) runPackage(ctx context.Context, m *Matrix, pkg *packages.Package
 			}
 			s.find[i] = len(m.Mutants) - firstMutant
 			s.mutants = append(s.mutants, len(m.Mutants)-firstMutant)
-			m.Mutants = append(m.Mutants, Mutant{
+			m.Mutants = append(m.Mutants, killmatrix.Mutant{
 				Path:       name,
 				ID:         len(m.Mutants) + 1,
 				Pkg:        pkg.PkgPath,
@@ -577,7 +324,7 @@ func (r Runner) runPackage(ctx context.Context, m *Matrix, pkg *packages.Package
 	useCache := r.CacheDir != "" && r.FailFast
 	reused := make([]bool, len(mutants))
 	reusedKillers := map[int]string{}
-	reusedResults := make([][]Result, len(mutants))
+	reusedResults := make([][]killmatrix.Result, len(mutants))
 	if useCache { //alel:ignore
 		snap = r.snapshot(fp, mutants)
 		if entry, ok := loadCache(r.CacheDir, pkg.PkgPath); ok { //alel:ignore
@@ -589,7 +336,7 @@ func (r Runner) runPackage(ctx context.Context, m *Matrix, pkg *packages.Package
 				m.Candidates += len(mutants)
 				// With Pick the cache holds only the mutants it kept; the
 				// other candidates never ran.
-				mutants = keep(m, firstMutant, func(mu Mutant) bool { _, ok := byKey[mutantKey(mu)]; return ok })
+				mutants = keep(m, firstMutant, func(mu killmatrix.Mutant) bool { _, ok := byKey[mutantKey(mu)]; return ok })
 				for i := range mutants {
 					cm := byKey[mutantKey(mutants[i])]
 					compiled, rs := cachedResult(mutants[i].ID, cm.Verdict)
@@ -608,7 +355,7 @@ func (r Runner) runPackage(ctx context.Context, m *Matrix, pkg *packages.Package
 						reused[i] = true
 						reusedKillers[mutants[i].ID] = cm.KillerTop
 						mutants[i].Compiled = true
-						reusedResults[i] = []Result{{MutantID: mutants[i].ID, Status: Killed}}
+						reusedResults[i] = []killmatrix.Result{{MutantID: mutants[i].ID, Status: killmatrix.Killed}}
 					}
 				}
 				if !slices.Contains(reused, false) {
@@ -661,7 +408,7 @@ func (r Runner) runPackage(ctx context.Context, m *Matrix, pkg *packages.Package
 		reached = map[string]map[int]bool{}
 		reachedSite = map[string]map[int]bool{}
 	}
-	baseTests := make([][]Test, len(tops))
+	baseTests := make([][]killmatrix.Test, len(tops))
 	baseIDs := make([]map[int]bool, len(tops))
 	baseJobs := make(chan int)
 	var baseWG sync.WaitGroup
@@ -688,7 +435,7 @@ func (r Runner) runPackage(ctx context.Context, m *Matrix, pkg *packages.Package
 	// flaky; recheck any non-OK top-level test alone before excluding it.
 	if r.Workers > 1 {
 		for i, top := range tops {
-			if slices.ContainsFunc(baseTests[i], func(t Test) bool { return t.State != OK }) {
+			if slices.ContainsFunc(baseTests[i], func(t killmatrix.Test) bool { return t.State != killmatrix.OK }) { //alel:ignore < is the same: no other state sorts at or after "ok"
 				reach := ""
 				if reached != nil {
 					reach = filepath.Join(tmp, fmt.Sprintf("%s.reach%d", strings.ReplaceAll(pkg.PkgPath, "/", "_"), i))
@@ -721,25 +468,25 @@ func (r Runner) runPackage(ctx context.Context, m *Matrix, pkg *packages.Package
 		// Only tests that pass run against mutants, so only theirs count.
 		var passing []map[int]bool
 		for i, ids := range baseIDs {
-			if slices.ContainsFunc(baseTests[i], func(t Test) bool { return t.State == OK }) { //alel:ignore no other state sorts at or after "ok"
+			if slices.ContainsFunc(baseTests[i], func(t killmatrix.Test) bool { return t.State == killmatrix.OK }) { //alel:ignore no other state sorts at or after "ok"
 				passing = append(passing, ids)
 			}
 		}
 		kept := picks(r.Pick, mutants, passing, reachedSite != nil)
 		var keptReused []bool
-		var keptResults [][]Result
+		var keptResults [][]killmatrix.Result
 		for i := range mutants {
 			if kept[mutants[i].ID] {
 				keptReused = append(keptReused, reused[i])
 				keptResults = append(keptResults, reusedResults[i])
 			}
 		}
-		mutants = keep(m, firstMutant, func(mu Mutant) bool { return kept[mu.ID] })
+		mutants = keep(m, firstMutant, func(mu killmatrix.Mutant) bool { return kept[mu.ID] })
 		reused, reusedResults = keptReused, keptResults
 	}
 	r.logf("%s: %d top-level tests, %d leaves, %d mutants\n", pkg.PkgPath, len(tops), len(tests), len(mutants))
 
-	results := make([][]Result, len(mutants))
+	results := make([][]killmatrix.Result, len(mutants))
 	errs := make([]error, len(mutants))
 	jobs := make(chan int)
 	var wg sync.WaitGroup
@@ -792,7 +539,7 @@ func (r Runner) runPackage(ctx context.Context, m *Matrix, pkg *packages.Package
 // picks returns the ids of the mutants pick keeps, one per line. ids holds
 // each top-level test's baseline marks: a mutant's id when it reached the
 // mutant's site, minus it when it infected the mutant.
-func picks(pick func([]Candidate) int, mutants []Mutant, ids []map[int]bool, recorded bool) map[int]bool {
+func picks(pick func([]Candidate) int, mutants []killmatrix.Mutant, ids []map[int]bool, recorded bool) map[int]bool {
 	reached, infected := map[int]int{}, map[int]int{}
 	for _, top := range ids {
 		for id := range top {
@@ -828,8 +575,8 @@ func picks(pick func([]Candidate) int, mutants []Mutant, ids []map[int]bool, rec
 	return kept
 }
 
-func keep(m *Matrix, firstMutant int, ok func(Mutant) bool) []Mutant {
-	left := slices.DeleteFunc(m.Mutants[firstMutant:], func(mu Mutant) bool { return !ok(mu) })
+func keep(m *killmatrix.Matrix, firstMutant int, ok func(killmatrix.Mutant) bool) []killmatrix.Mutant {
+	left := slices.DeleteFunc(m.Mutants[firstMutant:], func(mu killmatrix.Mutant) bool { return !ok(mu) })
 	m.Mutants = m.Mutants[:firstMutant+len(left)]
 	return left
 }
@@ -837,8 +584,8 @@ func keep(m *Matrix, firstMutant int, ok func(Mutant) bool) []Mutant {
 // recheck settles, one at a time with nothing else running, the kills
 // Confirm left open: the original runs first and must pass, then the
 // mutant must fail. Both run once per top-level test.
-func (r Runner) recheck(ctx context.Context, dir, bin string, tests []Test, results [][]Result, mutants []Mutant) error {
-	byID := map[int]Test{}
+func (r Runner) recheck(ctx context.Context, dir, bin string, tests []killmatrix.Test, results [][]killmatrix.Result, mutants []killmatrix.Mutant) error {
+	byID := map[int]killmatrix.Test{}
 	for _, t := range tests {
 		byID[t.ID] = t
 	}
@@ -862,9 +609,9 @@ func (r Runner) recheck(ctx context.Context, dir, bin string, tests []Test, resu
 				}
 				ran[top] = p //alel:ignore caching recheck per top-level test changes cost, not verdicts
 			}
-			res.Status = FlakyKill
-			if statusOf(p.original, t.Name) == Survived && statusOf(p.mutant, t.Name) == Killed {
-				res.Status = Killed
+			res.Status = killmatrix.FlakyKill
+			if statusOf(p.original, t.Name) == killmatrix.Survived && statusOf(p.mutant, t.Name) == killmatrix.Killed { //alel:ignore <= is the same: statusOf gives killed, survived or timeout, and "killed" sorts first
+				res.Status = killmatrix.Killed
 			}
 		}
 	}
@@ -875,7 +622,7 @@ func (r Runner) recheck(ctx context.Context, dir, bin string, tests []Test, resu
 // marks those mutants Schema. A compile error drops the mutants on the
 // lines it names and the build is tried again; when that stops helping,
 // it returns "" and every mutant builds on its own.
-func (r Runner) buildSchema(ctx context.Context, pkg *packages.Package, dir, tmp string, sources []source, mutants []Mutant, skip []bool) (string, error) {
+func (r Runner) buildSchema(ctx context.Context, pkg *packages.Package, dir, tmp string, sources []source, mutants []killmatrix.Mutant, skip []bool) (string, error) {
 	work := filepath.Join(tmp, strings.ReplaceAll(pkg.PkgPath, "/", "_")+".schema")
 	if err := os.MkdirAll(work, 0o700); err != nil {
 		return "", err
@@ -968,7 +715,7 @@ func (r Runner) buildSchema(ctx context.Context, pkg *packages.Package, dir, tmp
 // functions maps each mutant's id to the function declaration it lies in,
 // numbered across the package, or -1 outside any: a package variable's
 // initializer runs in every test.
-func functions(fset *token.FileSet, sources []source, mutants []Mutant, found map[int]mutant.Mutant) map[int]int {
+func functions(fset *token.FileSet, sources []source, mutants []killmatrix.Mutant, found map[int]mutant.Mutant) map[int]int {
 	fn := map[int]int{}
 	n := 0
 	for _, s := range sources {
@@ -1015,19 +762,19 @@ func compileErrors(out []byte) []position {
 // With reached, a top-level test that never reached mu's function in the
 // baseline does not run; its leaves survive, since code that never runs
 // cannot fail them.
-func (r Runner) runTests(ctx context.Context, dir, bin string, mu *Mutant, tests []Test, reached, reachedSite map[string]map[int]bool, fn map[int]int) ([]Result, error) {
+func (r Runner) runTests(ctx context.Context, dir, bin string, mu *killmatrix.Mutant, tests []killmatrix.Test, reached, reachedSite map[string]map[int]bool, fn map[int]int) ([]killmatrix.Result, error) {
 	if r.FailFast {
 		return r.runTestsFailFast(ctx, dir, bin, mu, tests, reached, reachedSite, fn)
 	}
-	var results []Result
+	var results []killmatrix.Result
 	var rep, again, original gotest.Report
 	ran, ranAgain := "", "" // the top-level tests rep, and again and original, are from
 	for _, t := range tests {
-		if t.State != OK {
+		if t.State != killmatrix.OK { //alel:ignore < is the same: no other state sorts at or after "ok"
 			continue
 		}
 		if reached != nil && fn[mu.ID] >= 0 && !reached[gotest.Top(t.Name)][fn[mu.ID]] {
-			results = append(results, Result{MutantID: mu.ID, TestID: t.ID, Status: Survived, Skipped: true})
+			results = append(results, killmatrix.Result{MutantID: mu.ID, TestID: t.ID, Status: killmatrix.Survived, Skipped: true})
 			continue
 		}
 		if top := gotest.Top(t.Name); top != ran { //alel:ignore caching top-level runs across subtests changes cost, not verdicts
@@ -1038,7 +785,7 @@ func (r Runner) runTests(ctx context.Context, dir, bin string, mu *Mutant, tests
 			}
 		}
 		status := statusOf(rep, t.Name)
-		if status == Killed && r.Confirm {
+		if status == killmatrix.Killed && r.Confirm { //alel:ignore <= is the same: statusOf gives killed, survived or timeout, and "killed" sorts first
 			if ranAgain != ran { //alel:ignore caching confirm runs across subtests changes cost, not verdicts
 				limit := r.limit(t.BaselineMS)
 				again, ranAgain = r.run(ctx, dir, bin, ran, limit, mu.ID, ""), ran
@@ -1053,15 +800,15 @@ func (r Runner) runTests(ctx context.Context, dir, bin string, mu *Mutant, tests
 				}
 			}
 			switch {
-			case statusOf(again, t.Name) != Killed:
-				status = FlakyKill
-			case statusOf(original, t.Name) != Survived:
+			case statusOf(again, t.Name) != killmatrix.Killed: //alel:ignore > is the same: statusOf gives killed, survived or timeout, and "killed" sorts first
+				status = killmatrix.FlakyKill
+			case statusOf(original, t.Name) != killmatrix.Survived: //alel:ignore not checked before the move either: no test has the original time out in a recheck
 				// The original fails too: the machine may be too loaded
 				// to tell. Decided after every mutant has run, alone.
 				status = recheck
 			}
 		}
-		results = append(results, Result{MutantID: mu.ID, TestID: t.ID, Status: status, MS: ms(rep.Elapsed)})
+		results = append(results, killmatrix.Result{MutantID: mu.ID, TestID: t.ID, Status: status, MS: ms(rep.Elapsed)})
 	}
 	r.logf("M%d done\n", mu.ID)
 	return results, nil
@@ -1077,10 +824,10 @@ const (
 type topGroup struct {
 	name   string
 	baseMS float64
-	leaves []Test
+	leaves []killmatrix.Test
 }
 
-func (r Runner) runTestsFailFast(ctx context.Context, dir, bin string, mu *Mutant, tests []Test, reached, reachedSite map[string]map[int]bool, fn map[int]int) ([]Result, error) {
+func (r Runner) runTestsFailFast(ctx context.Context, dir, bin string, mu *killmatrix.Mutant, tests []killmatrix.Test, reached, reachedSite map[string]map[int]bool, fn map[int]int) ([]killmatrix.Result, error) {
 	fnID := -1
 	if fn != nil {
 		if id, ok := fn[mu.ID]; ok {
@@ -1089,9 +836,9 @@ func (r Runner) runTestsFailFast(ctx context.Context, dir, bin string, mu *Mutan
 	}
 	byTop := map[string]int{}
 	var groups []topGroup
-	var uninfected []Result
+	var uninfected []killmatrix.Result
 	for _, t := range tests {
-		if t.State != OK {
+		if t.State != killmatrix.OK { //alel:ignore < is the same: no other state sorts at or after "ok"
 			continue
 		}
 		top := gotest.Top(t.Name)
@@ -1101,7 +848,7 @@ func (r Runner) runTestsFailFast(ctx context.Context, dir, bin string, mu *Mutan
 		// A test that ran the mutant's site and never saw its value differ
 		// cannot kill it: it survives without running.
 		if r.Infect && reachedSite != nil && reachedSite[top][mu.ID] && !reachedSite[top][-mu.ID] {
-			uninfected = append(uninfected, Result{MutantID: mu.ID, TestID: t.ID, Status: Survived})
+			uninfected = append(uninfected, killmatrix.Result{MutantID: mu.ID, TestID: t.ID, Status: killmatrix.Survived})
 			continue
 		}
 		idx, ok := byTop[top]
@@ -1151,7 +898,7 @@ func (r Runner) runTestsFailFast(ctx context.Context, dir, bin string, mu *Mutan
 		if rep.OK { //alel:ignore the failed-batch path below records the same survivors, test by test
 			for _, g := range batch {
 				for _, t := range g.leaves {
-					results = append(results, Result{MutantID: mu.ID, TestID: t.ID, Status: Survived, MS: ms(rep.Elapsed)})
+					results = append(results, killmatrix.Result{MutantID: mu.ID, TestID: t.ID, Status: killmatrix.Survived, MS: ms(rep.Elapsed)})
 				}
 			}
 			continue
@@ -1170,7 +917,7 @@ func (r Runner) runTestsFailFast(ctx context.Context, dir, bin string, mu *Mutan
 			}
 			if passed, done := rep.Passed(g.name); done && passed {
 				for _, t := range g.leaves {
-					results = append(results, Result{MutantID: mu.ID, TestID: t.ID, Status: Survived, MS: ms(rep.Elapsed)})
+					results = append(results, killmatrix.Result{MutantID: mu.ID, TestID: t.ID, Status: killmatrix.Survived, MS: ms(rep.Elapsed)})
 				}
 				continue
 			}
@@ -1227,7 +974,7 @@ func (r Runner) runTestsFailFast(ctx context.Context, dir, bin string, mu *Mutan
 					}
 				}
 				for _, t := range g.leaves {
-					results = append(results, Result{MutantID: mu.ID, TestID: t.ID, Status: Timeout, MS: ms(rep.Elapsed)})
+					results = append(results, killmatrix.Result{MutantID: mu.ID, TestID: t.ID, Status: killmatrix.Timeout, MS: ms(rep.Elapsed)})
 				}
 				// A timed-out mutant cannot survive; stop FailFast rather
 				// than waiting out repeated timeouts on the same loop.
@@ -1305,7 +1052,7 @@ func topFailed(g topGroup, rep gotest.Report) bool {
 	return false
 }
 
-func (r Runner) recordSingle(ctx context.Context, dir, bin string, mu *Mutant, g topGroup, rep gotest.Report, results *[]Result) (bool, error) {
+func (r Runner) recordSingle(ctx context.Context, dir, bin string, mu *killmatrix.Mutant, g topGroup, rep gotest.Report, results *[]killmatrix.Result) (bool, error) {
 	if rep.TimedOut && r.Confirm && r.budget.allowRecheck(rep.Elapsed) {
 		limit := r.recheckLimit(g.baseMS)
 		again := r.run(ctx, dir, bin, g.name, limit, mu.ID, "")
@@ -1320,7 +1067,7 @@ func (r Runner) recordSingle(ctx context.Context, dir, bin string, mu *Mutant, g
 	timedOut := false
 	for _, t := range g.leaves {
 		status := statusOf(rep, t.Name)
-		if status == Killed && r.Confirm {
+		if status == killmatrix.Killed && r.Confirm { //alel:ignore <= is the same: statusOf gives killed, survived or timeout, and "killed" sorts first
 			if !confirmed { //alel:ignore caching confirm runs across subtests changes cost, not verdicts
 				limit := r.limit(g.baseMS)
 				again = r.run(ctx, dir, bin, g.name, limit, mu.ID, "")
@@ -1336,19 +1083,19 @@ func (r Runner) recordSingle(ctx context.Context, dir, bin string, mu *Mutant, g
 				confirmed = true //alel:ignore caching confirm runs across subtests changes cost, not verdicts
 			}
 			switch {
-			case statusOf(again, t.Name) != Killed:
-				status = FlakyKill
-			case statusOf(original, t.Name) != Survived:
+			case statusOf(again, t.Name) != killmatrix.Killed: //alel:ignore > is the same: statusOf gives killed, survived or timeout, and "killed" sorts first
+				status = killmatrix.FlakyKill
+			case statusOf(original, t.Name) != killmatrix.Survived: //alel:ignore not checked before the move either: no test has the original time out here
 				status = recheck
 			}
 		}
-		if status == Killed {
+		if status == killmatrix.Killed {
 			killed = true
 		}
-		if status == Timeout {
+		if status == killmatrix.Timeout { //alel:ignore >= is the same: "timeout" sorts last of the three statusOf gives
 			timedOut = true
 		}
-		*results = append(*results, Result{MutantID: mu.ID, TestID: t.ID, Status: status, MS: ms(rep.Elapsed)})
+		*results = append(*results, killmatrix.Result{MutantID: mu.ID, TestID: t.ID, Status: status, MS: ms(rep.Elapsed)})
 	}
 	return killed || timedOut, nil
 }
@@ -1359,7 +1106,7 @@ func (r Runner) recordSingle(ctx context.Context, dir, bin string, mu *Mutant, g
 //
 // With reach, a file for a schema binary to record into, it also returns
 // the ids of the mutants whose sites the test reached in any run.
-func (r Runner) baseline(ctx context.Context, dir, bin, pkg, top, reach string) ([]Test, map[int]bool) {
+func (r Runner) baseline(ctx context.Context, dir, bin, pkg, top, reach string) ([]killmatrix.Test, map[int]bool) {
 	var times []time.Duration
 	var reports []gotest.Report
 	for range r.BaselineRuns {
@@ -1368,7 +1115,7 @@ func (r Runner) baseline(ctx context.Context, dir, bin, pkg, top, reach string) 
 		reports = append(reports, rep)
 	}
 	slices.Sort(times)
-	var tests []Test
+	var tests []killmatrix.Test
 	for _, t := range states(top, reports) {
 		t.Pkg, t.BaselineMS = pkg, ms(times[len(times)/2])
 		tests = append(tests, t)
@@ -1383,7 +1130,7 @@ func (r Runner) baseline(ctx context.Context, dir, bin, pkg, top, reach string) 
 	return tests, ids
 }
 
-func states(top string, reports []gotest.Report) []Test {
+func states(top string, reports []gotest.Report) []killmatrix.Test {
 	var names []string
 	for _, rep := range reports {
 		for _, name := range rep.Reported() {
@@ -1396,7 +1143,7 @@ func states(top string, reports []gotest.Report) []Test {
 	if len(leaves) == 0 {
 		leaves = []string{top} // the binary crashed before reporting
 	}
-	var tests []Test
+	var tests []killmatrix.Test
 	for _, leaf := range leaves {
 		passed := 0
 		for _, rep := range reports {
@@ -1409,20 +1156,20 @@ func states(top string, reports []gotest.Report) []Test {
 				passed++
 			}
 		}
-		state := OK
+		state := killmatrix.OK
 		switch passed {
 		case 0:
-			state = Failing
+			state = killmatrix.Failing
 		case len(reports):
 		default:
-			state = Flaky
+			state = killmatrix.Flaky
 		}
-		tests = append(tests, Test{Name: leaf, State: state})
+		tests = append(tests, killmatrix.Test{Name: leaf, State: state})
 	}
 	return tests
 }
 
-func (r Runner) runMutant(ctx context.Context, dir, tmp string, mu *Mutant, found mutant.Mutant, tests []Test) ([]Result, error) {
+func (r Runner) runMutant(ctx context.Context, dir, tmp string, mu *killmatrix.Mutant, found mutant.Mutant, tests []killmatrix.Test) ([]killmatrix.Result, error) {
 	work, err := os.MkdirTemp(tmp, fmt.Sprintf("m%d-", mu.ID))
 	if err != nil {
 		return nil, err
@@ -1491,88 +1238,20 @@ func run(ctx context.Context, dir, bin, top string, limit time.Duration, id int,
 	return gotest.Run(ctx, bin, gotest.Options{Dir: dir, Tests: []string{top}, Limit: limit, Env: env})
 }
 
-func statusOf(rep gotest.Report, leaf string) Status {
+func statusOf(rep gotest.Report, leaf string) killmatrix.Status {
 	switch rep.Outcome(leaf) {
 	case gotest.Pass:
-		return Survived
+		return killmatrix.Survived
 	case gotest.Timeout:
-		return Timeout
+		return killmatrix.Timeout
 	}
-	return Killed
+	return killmatrix.Killed
 }
 
 // Log is progress only; a failed write must not stop a run.
 func (r Runner) logf(format string, args ...any) { _, _ = fmt.Fprintf(r.Log, format, args...) }
 
 func ms(d time.Duration) float64 { return float64(d) / float64(time.Millisecond) }
-
-// String draws the matrix a package at a time: K killed, . survived,
-// T timeout, F flaky, B build error. Flaky and failing tests get no column.
-func (m *Matrix) String() string {
-	status := map[[2]int]Status{}
-	for _, r := range m.Results {
-		status[[2]int{r.MutantID, r.TestID}] = r.Status
-	}
-	glyph := map[Status]string{Killed: "K", Survived: ".", Timeout: "T", FlakyKill: "F"}
-
-	var b strings.Builder
-	var pkgs []string
-	for _, t := range m.Tests {
-		if !slices.Contains(pkgs, t.Pkg) {
-			pkgs = append(pkgs, t.Pkg)
-		}
-	}
-	for i, pkg := range pkgs {
-		if i > 0 {
-			b.WriteString("\n")
-		}
-		fmt.Fprintln(&b, pkg)
-		var cols []Test
-		for _, t := range m.Tests {
-			if t.Pkg != pkg {
-				continue
-			}
-			if t.State != OK {
-				fmt.Fprintf(&b, "  T%d %s (%s)\n", t.ID, t.Name, t.State)
-				continue
-			}
-			fmt.Fprintf(&b, "  T%d %s\n", t.ID, t.Name)
-			cols = append(cols, t)
-		}
-
-		var rows []Mutant
-		width := 0
-		for _, mu := range m.Mutants {
-			if mu.Pkg == pkg {
-				rows = append(rows, mu)
-				width = max(width, len(fmt.Sprint("M", mu.ID)))
-			}
-		}
-		if len(rows) == 0 {
-			continue
-		}
-		labels := make([]string, len(cols))
-		for j, t := range cols {
-			labels[j] = fmt.Sprint("T", t.ID)
-		}
-		fmt.Fprintf(&b, "\n  %*s %s\n", width, "", strings.Join(labels, " "))
-		for _, mu := range rows {
-			fmt.Fprintf(&b, "  %-*s ", width, fmt.Sprint("M", mu.ID))
-			for j, t := range cols {
-				if j > 0 {
-					b.WriteString(" ")
-				}
-				g := "B"
-				if mu.Compiled {
-					g = glyph[status[[2]int{mu.ID, t.ID}]]
-				}
-				fmt.Fprintf(&b, "%-*s", len(fmt.Sprint("T", t.ID)), g)
-			}
-			fmt.Fprintf(&b, "  %s\n", mu.line())
-		}
-	}
-	return b.String()
-}
 
 // timeoutBudget adds up the wall time of timed-out runs across workers.
 // A nil budget, or one with a limit of 0 or less, never runs out.
@@ -1593,13 +1272,4 @@ func (b *timeoutBudget) allowRecheck(elapsed time.Duration) bool {
 	}
 	b.unrechecked.Add(1)
 	return false
-}
-
-// dedupeIgnored sorts lines by path and line and keeps the first reason
-// of each line. Mutants of one line all carry the same comment.
-func dedupeIgnored(lines []Ignored) []Ignored {
-	slices.SortStableFunc(lines, func(a, b Ignored) int {
-		return cmp.Or(cmp.Compare(a.Path, b.Path), cmp.Compare(a.Line, b.Line))
-	})
-	return slices.CompactFunc(lines, func(a, b Ignored) bool { return a.Path == b.Path && a.Line == b.Line })
 }

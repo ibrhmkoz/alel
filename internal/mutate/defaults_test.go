@@ -1,4 +1,4 @@
-package killmatrix_test
+package mutate_test
 
 import (
 	"fmt"
@@ -8,6 +8,7 @@ import (
 
 	"github.com/ibrhmkoz/alel/internal/killmatrix"
 	"github.com/ibrhmkoz/alel/internal/mutant"
+	"github.com/ibrhmkoz/alel/internal/mutate"
 	"github.com/ibrhmkoz/alel/pkg/assert"
 )
 
@@ -38,7 +39,7 @@ func TestTransient(t *testing.T) {
 `,
 	})
 	// Pick x >= 0 on F (skipping index 0, which would kill TestF if s.find[0] != -1).
-	r := killmatrix.Runner{
+	r := mutate.Runner{
 		Schemata: true,
 		Choose: func(_ string, ms []mutant.Mutant) ([]int, []int) {
 			for i, m := range ms {
@@ -169,7 +170,7 @@ func TestRecheck3x(t *testing.T) {
 		}
 		return keep, nil
 	}
-	r := killmatrix.Runner{
+	r := mutate.Runner{
 		Workers:       4,
 		BaselineRuns:  3,
 		TimeoutFactor: 1,
@@ -257,7 +258,7 @@ func TestA(t *testing.T) {
 func TestB(t *testing.T) { if !F(2) { t.Fatal() } }
 `,
 	})
-	r := killmatrix.Runner{
+	r := mutate.Runner{
 		Workers:      2,
 		BaselineRuns: 3, // median keeps both tests <50ms so they run in one batch
 		TimeoutPad:   500 * time.Millisecond,

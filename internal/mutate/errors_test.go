@@ -1,4 +1,4 @@
-package killmatrix_test
+package mutate_test
 
 import (
 	"bytes"
@@ -14,6 +14,7 @@ import (
 
 	"github.com/ibrhmkoz/alel/internal/killmatrix"
 	"github.com/ibrhmkoz/alel/internal/mutant"
+	"github.com/ibrhmkoz/alel/internal/mutate"
 	"github.com/ibrhmkoz/alel/pkg/assert"
 )
 
@@ -77,7 +78,7 @@ func TestRunErrors(t *testing.T) {
 		t.Parallel()
 		ctx, cancel := context.WithCancel(t.Context())
 		cancel()
-		r := killmatrix.Runner{Workers: 1, BaselineRuns: 1}
+		r := mutate.Runner{Workers: 1, BaselineRuns: 1}
 		if _, err := r.Run(ctx, "testdata", "./discount"); err == nil {
 			t.Fatal("expected error for cancelled context, got nil")
 		}
@@ -89,7 +90,7 @@ func TestRunErrors(t *testing.T) {
 			"go.mod": "module parseerr\n\ngo 1.21\n",
 			"bad.go": "package parseerr\nfunc f( {\n",
 		})
-		r := killmatrix.Runner{Workers: 1, BaselineRuns: 1}
+		r := mutate.Runner{Workers: 1, BaselineRuns: 1}
 		if _, err := r.Run(t.Context(), dir, "."); err == nil {
 			t.Fatal("expected package error, got nil")
 		}
@@ -106,7 +107,7 @@ func TestMain(m *testing.M) { os.Exit(1) }
 func TestF(t *testing.T) { if !F(1) { t.Fatal() } }
 `,
 		})
-		r := killmatrix.Runner{Workers: 1, BaselineRuns: 1, Schemata: true}
+		r := mutate.Runner{Workers: 1, BaselineRuns: 1, Schemata: true}
 		if _, err := r.Run(t.Context(), dir, "."); err == nil {
 			t.Fatal("expected list tests error, got nil")
 		}
@@ -116,7 +117,7 @@ func TestF(t *testing.T) { if !F(1) { t.Fatal() } }
 		t.Parallel()
 		ctx, cancel := context.WithCancel(t.Context())
 		defer cancel()
-		r := killmatrix.Runner{
+		r := mutate.Runner{
 			Workers:      1,
 			BaselineRuns: 1,
 			Schemata:     true,
@@ -135,7 +136,7 @@ func TestF(t *testing.T) { if !F(1) { t.Fatal() } }
 		t.Parallel()
 		ctx, cancel := context.WithCancel(t.Context())
 		defer cancel()
-		r := killmatrix.Runner{
+		r := mutate.Runner{
 			Workers:      1,
 			BaselineRuns: 1,
 			Schemata:     false,
@@ -174,7 +175,7 @@ func TestA(t *testing.T) { %s; _ = F(1) }
 			})
 			ctx, cancel := cancelOnFile(t, filepath.Join(dir, "hit"))
 			defer cancel()
-			r := killmatrix.Runner{Workers: tc.workers, BaselineRuns: 1, Schemata: false, Choose: func(_ string, _ []mutant.Mutant) ([]int, []int) { return []int{0}, nil }}
+			r := mutate.Runner{Workers: tc.workers, BaselineRuns: 1, Schemata: false, Choose: func(_ string, _ []mutant.Mutant) ([]int, []int) { return []int{0}, nil }}
 			if _, err := r.Run(ctx, dir, "."); err == nil {
 				t.Fatalf("expected cancellation error in %s", tc.name)
 			}
@@ -268,7 +269,7 @@ func BadErr(n int) code { return code(strconv.Itoa(n)) }
 		}
 		var logBuf bytes.Buffer
 		start := time.Now()
-		r := killmatrix.Runner{
+		r := mutate.Runner{
 			Workers:      6,
 			BaselineRuns: 3, // median keeps fast tests <50ms so TestA/TestC always batch into runBatch
 			TimeoutPad:   500 * time.Millisecond,
@@ -394,7 +395,7 @@ import "testing"
 func TestA(t *testing.T) {}
 `,
 		})
-		r := killmatrix.Runner{
+		r := mutate.Runner{
 			Workers:      1,
 			BaselineRuns: 1,
 			TimeoutPad:   500 * time.Millisecond,
@@ -414,16 +415,5 @@ func TestA(t *testing.T) {}
 		if len(m.Results) != 1 || m.Results[0].Skipped {
 			t.Fatalf("results = %+v, want 1 non-skipped result for package-var mutant", m.Results)
 		}
-	})
-
-	t.Run("Matrix.String with tests and zero mutants", func(t *testing.T) {
-		t.Parallel()
-		m := &killmatrix.Matrix{
-			Tests: []killmatrix.Test{{ID: 1, Pkg: "p", Name: "TestA", State: killmatrix.OK}},
-		}
-		assert.Prints(t, m, `
-			p
-			  T1 TestA
-		`)
 	})
 }

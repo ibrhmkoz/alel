@@ -11,6 +11,7 @@ import (
 
 	"github.com/ibrhmkoz/alel/internal/killmatrix"
 	"github.com/ibrhmkoz/alel/internal/mutant"
+	"github.com/ibrhmkoz/alel/internal/mutate"
 )
 
 // parseExplainTarget splits "file:line" into the file's absolute path, relative
@@ -35,7 +36,7 @@ func parseExplainTarget(dir, s string) (file string, line int, err error) {
 // every one of them and every test against each, so the matrix shows who
 // reaches the line and how each test fares. Without FailFast nothing is
 // cached, which suits: a cached verdict holds no per-test results.
-func explainRunner(r killmatrix.Runner, file string, line int) killmatrix.Runner {
+func explainRunner(r mutate.Runner, file string, line int) mutate.Runner {
 	r.FailFast = false
 	r.Pick = nil
 	chosen := r.Choose
@@ -146,7 +147,7 @@ func packageOf(dir, file string) string {
 // explainAt runs the tests against the mutants of target's line only, in
 // the module at dir, and returns explain's answer. Without packages given
 // it builds only the target's own. The working tree is not touched.
-func explainAt(ctx context.Context, r killmatrix.Runner, dir, target string, patterns []string) (string, error) {
+func explainAt(ctx context.Context, r mutate.Runner, dir, target string, patterns []string) (string, error) {
 	file, line, err := parseExplainTarget(dir, target)
 	if err != nil {
 		return "", err

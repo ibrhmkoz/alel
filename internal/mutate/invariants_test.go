@@ -1,4 +1,4 @@
-package killmatrix_test
+package mutate_test
 
 import (
 	"fmt"
@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/ibrhmkoz/alel/internal/killmatrix"
+	"github.com/ibrhmkoz/alel/internal/mutate"
 )
 
 // checkMatrix fails t where m breaks a rule every matrix keeps, however
@@ -148,7 +149,7 @@ func TestStoredMatrices(t *testing.T) {
 	}
 }
 
-func run(t *testing.T, r killmatrix.Runner, dir string, patterns ...string) *killmatrix.Matrix {
+func run(t *testing.T, r mutate.Runner, dir string, patterns ...string) *killmatrix.Matrix {
 	t.Helper()
 	m, err := r.Run(t.Context(), dir, patterns...)
 	if err != nil {

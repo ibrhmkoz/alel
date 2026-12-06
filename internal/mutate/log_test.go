@@ -1,11 +1,11 @@
-package killmatrix_test
+package mutate_test
 
 import (
 	"sync/atomic"
 	"testing"
 	"time"
 
-	"github.com/ibrhmkoz/alel/internal/killmatrix"
+	"github.com/ibrhmkoz/alel/internal/mutate"
 )
 
 // overlapWriter notes whether a write ever began before the last one ended;
@@ -29,7 +29,7 @@ func (w *overlapWriter) Write(p []byte) (int, error) {
 func TestRunWritesLogOneLineAtATime(t *testing.T) {
 	t.Parallel()
 	w := &overlapWriter{}
-	r := killmatrix.Runner{Workers: 4, BaselineRuns: 1, Schemata: true, Log: w}
+	r := mutate.Runner{Workers: 4, BaselineRuns: 1, Schemata: true, Log: w}
 	if _, err := r.Run(t.Context(), "testdata", "./discount", "./table", "./loop", "./batch"); err != nil {
 		t.Fatal(err)
 	}

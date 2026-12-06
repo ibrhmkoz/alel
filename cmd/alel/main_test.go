@@ -21,7 +21,7 @@ func TestRunnerConfirmsKills(t *testing.T) {
 	if r.Pick != nil {
 		t.Fatal("-all picks no mutant per line")
 	}
-	m, err := r.Run(t.Context(), "../../internal/killmatrix/testdata", "./flaky")
+	m, err := r.Run(t.Context(), "../../internal/mutate/testdata", "./flaky")
 	if err != nil {
 		t.Fatal(err)
 	}

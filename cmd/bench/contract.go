@@ -2,6 +2,7 @@ package main
 
 import (
 	"fmt"
+	"path"
 	"slices"
 )
 
@@ -10,17 +11,25 @@ import (
 // more test gaps (docs/research/the-metric.md §7). A broken contract
 // fails the gate whatever M says.
 
+// site is a line of a file, with the file spelled as the reference reads
+// it: "./p.go" and "x/../p.go" are p.go, as in toolKey. A contract that
+// read the raw name would let a build spell one file two ways.
+type site struct {
+	file string
+	line int
+}
+
+func siteOf(v verdict) site {
+	return site{path.Join("/", path.Dir(v.File), path.Base(v.File))[1:], v.Line}
+}
+
 // crowded names the lines where a default-mode run reports more than one
 // mutant, as "file:line has n mutants". Default mode keeps one per line.
 // Extra killed mutants lift D and dilute the error rate per stable mutant.
 func crowded(vs []verdict) []string {
-	type site struct {
-		file string
-		line int
-	}
 	count := map[site]int{}
 	for _, v := range vs {
-		count[site{v.File, v.Line}]++
+		count[siteOf(v)]++
 	}
 	var out []string
 	for s, n := range count {
@@ -32,18 +41,30 @@ func crowded(vs []verdict) []string {
 	return out
 }
 
-// outsideAll names the mutants of a default-mode run that a -all run of
-// the same build lacks, as "file:line is not in -all". The verdict does
-// not matter: only whether the mutant exists.
+// outsideAll names where a default-mode run and a -all run of the same
+// build part: a mutant default mode shows that -all lacks ("file:line is
+// not in -all"), and a line -all has that default mode drops ("file:line is
+// missing from default"). Default mode shows one mutant of each line -all
+// shows. The verdict does not matter: only whether the mutant exists.
 func outsideAll(def, all []verdict) []string {
 	inAll := map[string]bool{}
+	linesOfAll := map[site]bool{}
 	for _, v := range all {
 		inAll[toolKey(v)] = true
+		linesOfAll[siteOf(v)] = true
 	}
+	linesOfDefault := map[site]bool{}
 	var out []string
 	for _, v := range def {
+		linesOfDefault[siteOf(v)] = true
 		if !inAll[toolKey(v)] {
-			out = append(out, fmt.Sprintf("%s:%d is not in -all", v.File, v.Line))
+			s := siteOf(v)
+			out = append(out, fmt.Sprintf("%s:%d is not in -all", s.file, s.line))
+		}
+	}
+	for s := range linesOfAll {
+		if !linesOfDefault[s] {
+			out = append(out, fmt.Sprintf("%s:%d is missing from default", s.file, s.line))
 		}
 	}
 	slices.Sort(out)

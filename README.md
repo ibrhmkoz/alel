@@ -97,6 +97,7 @@ Defaults come from measurements on 10 libraries and 3 services (`make measuremen
 | `pkg/assert` | Text comparison helpers with readable diffs |
 | `internal/mutant` | Finds mutants (`Find`) and tags equivalent and arid ones |
 | `internal/arid` | Finds the spans of a Go file no one writes a test for: logging, metrics, tracing, capacity hints |
+| `internal/unused` | Finds the variables and imports that removing a piece of code would leave unused |
 | `internal/schemata` | Builds many mutants into one source file (`Embed`) and reads what a run reached |
 | `internal/killmatrix` | The kill matrix as data: three tables, read and written as ndjson |
 | `internal/mutate` | Runs tests against mutants and builds the kill matrix (`Runner`) |

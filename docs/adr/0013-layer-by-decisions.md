@@ -1,6 +1,6 @@
 # ADR-0013: Layer mutation testing by decisions
 
-- **Status:** Proposed
+- **Status:** Accepted
 - **Date:** 2026-12-06
 - **Deciders:** Ibrahim Koz
 
@@ -566,3 +566,6 @@ findings hold. These points change how the steps are done:
    and the `-explain wants file:line` messages stay in `cmd/alel` (they name a
    flag). `packageOf` and the missing-file check (`os.Stat`) move to
    `alel.Explain`; the `-explain: ` prefix is added by `cmd/alel`.
+
+agy (the reviewer) agreed with all seven notes. Where a step above says
+`internal/mutate/mutate.go` for the thin file, read `internal/mutate/run.go`.

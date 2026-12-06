@@ -63,16 +63,18 @@ type Ignored struct {
 // Mutant is a mutant of one package. Compiled is false when the mutant did
 // not build; it then has no results.
 type Mutant struct {
-	ID         int             `json:"id"`
-	Pkg        string          `json:"pkg"`
-	File       string          `json:"file"`
-	Line       int             `json:"line"`
-	Col        int             `json:"col"`
-	Operator   mutant.Operator `json:"operator"`
-	Node       string          `json:"node"`
-	Original   string          `json:"original"`
-	Mutated    string          `json:"mutated"`
-	Equivalent string          `json:"equivalent"`
+	ID   int    `json:"id"`
+	Pkg  string `json:"pkg"`
+	File string `json:"file"`
+	Line int    `json:"line"`
+	Col  int    `json:"col"`
+	// Operator is a mutant.Operator, held as a string so that reading the
+	// tables needs nothing of the package that finds mutants.
+	Operator   string `json:"operator"`
+	Node       string `json:"node"`
+	Original   string `json:"original"`
+	Mutated    string `json:"mutated"`
+	Equivalent string `json:"equivalent"`
 	// Always is "true" or "false" when the mutant makes a comparison
 	// constant (mutant.Mutant.Always).
 	Always string `json:"always"`
@@ -96,8 +98,6 @@ type Mutant struct {
 	Passed int `json:"-"`
 	// PassedBy, likewise, names those tests, in test order.
 	PassedBy []string `json:"-"`
-
-	m mutant.Mutant
 }
 
 // TestState says whether a test is in the matrix. Flaky and failing tests
@@ -240,6 +240,67 @@ type Result struct {
 type Candidate struct {
 	Mutant
 	Reached, Infected int
+}
+
+// Append adds the rows of sub to m. Ids in sub start at 1, as a matrix of
+// one package does; they continue from the ids already in m. A mutant id
+// continues from the last mutant's, not from the count: Pick leaves
+// candidates out, and a reused id would mix two mutants' results. Ignored
+// lines stay sorted, one reason per line.
+func (m *Matrix) Append(sub *Matrix) {
+	if sub == nil {
+		return
+	}
+	mutantOffset, testOffset := 0, len(m.Tests)
+	if n := len(m.Mutants); n > 0 { //alel:ignore n != 0 is the same: a length is never negative
+		mutantOffset = m.Mutants[n-1].ID
+	}
+	for _, mu := range sub.Mutants {
+		mu.ID += mutantOffset
+		m.Mutants = append(m.Mutants, mu)
+	}
+	for _, t := range sub.Tests {
+		t.ID += testOffset
+		m.Tests = append(m.Tests, t)
+	}
+	for _, res := range sub.Results {
+		res.MutantID += mutantOffset
+		res.TestID += testOffset
+		m.Results = append(m.Results, res)
+	}
+	m.Skipped = append(m.Skipped, sub.Skipped...)
+	m.Ignored = dedupeIgnored(append(m.Ignored, sub.Ignored...))
+	m.Candidates += sub.Candidates
+}
+
+// line is the mutant as String draws it. It is what mutant.Mutant.String
+// prints for the same mutant; a test in this package checks that.
+func (mu Mutant) line() string {
+	mutated := mu.Mutated
+	if mutated == "" {
+		mutated = "(deleted)"
+	}
+	s := fmt.Sprintf("%s:%d:%d %s %s → %s", mu.File, mu.Line, mu.Col, mu.Operator, firstLine(mu.Original), firstLine(mutated))
+	if mu.Equivalent != "" {
+		s += " [equivalent: " + mu.Equivalent + "]"
+	}
+	if mu.ErrorPath {
+		s += " [error path]"
+	}
+	if mu.Always != "" {
+		s += " [always " + mu.Always + "]"
+	}
+	if mu.Arid != "" {
+		s += " [arid: " + mu.Arid + "]"
+	}
+	return s
+}
+
+func firstLine(s string) string {
+	if line, _, more := strings.Cut(s, "\n"); more {
+		return strings.TrimSpace(line) + " …"
+	}
+	return s
 }
 
 // Runner computes kill matrices. The zero value is ready to use.
@@ -390,31 +451,9 @@ func (r Runner) Run(ctx context.Context, dir string, patterns ...string) (*Matri
 		return nil, err
 	}
 	m := &Matrix{TimeoutBudget: r.TimeoutBudget, Unrechecked: int(r.budget.unrechecked.Load())}
-	// Ids go on from the last mutant's, not the count: Pick leaves
-	// candidates out, and a reused id would mix two mutants' results.
-	mOff, last := 0, 0
 	for _, sub := range subs {
-		tOff := len(m.Tests)
-		for _, mu := range sub.Mutants {
-			mu.ID += mOff
-			last = mu.ID
-			m.Mutants = append(m.Mutants, mu)
-		}
-		for _, t := range sub.Tests {
-			t.ID += tOff
-			m.Tests = append(m.Tests, t)
-		}
-		for _, res := range sub.Results {
-			res.MutantID += mOff
-			res.TestID += tOff
-			m.Results = append(m.Results, res)
-		}
-		m.Skipped = append(m.Skipped, sub.Skipped...)
-		m.Ignored = append(m.Ignored, sub.Ignored...)
-		m.Candidates += sub.Candidates
-		mOff = last
+		m.Append(sub)
 	}
-	m.Ignored = dedupeIgnored(m.Ignored)
 	return m, nil
 }
 
@@ -465,6 +504,9 @@ func (r Runner) runPackage(ctx context.Context, m *Matrix, pkg *packages.Package
 	dir := filepath.Dir(pkg.GoFiles[0])
 
 	firstMutant := len(m.Mutants)
+	// found holds each row's mutant by the row's id. Rows are dropped in
+	// place (keep), so a slice beside them would drift.
+	found := map[int]mutant.Mutant{}
 	var sources []source
 	for _, f := range pkg.Syntax {
 		name := pkg.Fset.File(f.Pos()).Name()
@@ -480,23 +522,23 @@ func (r Runner) runPackage(ctx context.Context, m *Matrix, pkg *packages.Package
 			return err
 		}
 		s := source{name: name, src: src, file: f}
-		found := mutant.Find(pkg.Fset, f, src, pkg.TypesInfo)
-		s.find = make([]int, len(found))
-		chosen := make([]bool, len(found))
+		all := mutant.Find(pkg.Fset, f, src, pkg.TypesInfo)
+		s.find = make([]int, len(all))
+		chosen := make([]bool, len(all))
 		if r.Choose == nil {
 			for i := range chosen {
 				chosen[i] = true
 			}
 		} else {
-			keep, ignored := r.Choose(name, found)
+			keep, ignored := r.Choose(name, all)
 			for _, i := range keep {
 				chosen[i] = true
 			}
 			for _, i := range ignored {
-				m.Ignored = append(m.Ignored, Ignored{Path: name, Line: found[i].Pos.Line, Reason: found[i].IgnoreReason})
+				m.Ignored = append(m.Ignored, Ignored{Path: name, Line: all[i].Pos.Line, Reason: all[i].IgnoreReason})
 			}
 		}
-		for i, mu := range found {
+		for i, mu := range all {
 			s.find[i] = -1
 			if !chosen[i] {
 				continue
@@ -510,7 +552,7 @@ func (r Runner) runPackage(ctx context.Context, m *Matrix, pkg *packages.Package
 				File:       filepath.Base(name),
 				Line:       mu.Pos.Line,
 				Col:        mu.Pos.Column,
-				Operator:   mu.Operator,
+				Operator:   string(mu.Operator),
 				Node:       mu.Node,
 				Original:   mu.Original,
 				Mutated:    mu.Mutated,
@@ -519,8 +561,8 @@ func (r Runner) runPackage(ctx context.Context, m *Matrix, pkg *packages.Package
 				ErrorPath:  mu.ErrorPath,
 				Repaired:   mu.Repaired,
 				Arid:       mu.Arid,
-				m:          mu,
 			})
+			found[len(m.Mutants)] = mu
 		}
 		sources = append(sources, s)
 	}
@@ -581,7 +623,7 @@ func (r Runner) runPackage(ctx context.Context, m *Matrix, pkg *packages.Package
 		}
 	}
 
-	fn := functions(pkg.Fset, sources, mutants)
+	fn := functions(pkg.Fset, sources, mutants, found)
 
 	bin := filepath.Join(tmp, strings.ReplaceAll(pkg.PkgPath, "/", "_")+".test")
 	schema := ""
@@ -708,7 +750,7 @@ func (r Runner) runPackage(ctx context.Context, m *Matrix, pkg *packages.Package
 					results[i], errs[i] = r.runTests(ctx, dir, schema, &mutants[i], tests, reached, reachedSite, fn)
 					continue
 				}
-				results[i], errs[i] = r.runMutant(ctx, dir, tmp, &mutants[i], tests)
+				results[i], errs[i] = r.runMutant(ctx, dir, tmp, &mutants[i], found[mutants[i].ID], tests)
 			}
 		})
 	}
@@ -926,7 +968,7 @@ func (r Runner) buildSchema(ctx context.Context, pkg *packages.Package, dir, tmp
 // functions maps each mutant's id to the function declaration it lies in,
 // numbered across the package, or -1 outside any: a package variable's
 // initializer runs in every test.
-func functions(fset *token.FileSet, sources []source, mutants []Mutant) map[int]int {
+func functions(fset *token.FileSet, sources []source, mutants []Mutant, found map[int]mutant.Mutant) map[int]int {
 	fn := map[int]int{}
 	n := 0
 	for _, s := range sources {
@@ -942,7 +984,7 @@ func functions(fset *token.FileSet, sources []source, mutants []Mutant) map[int]
 			mu := mutants[k]
 			fn[mu.ID] = -1
 			for _, d := range decls {
-				if off := mu.m.Pos.Offset; off >= d.from && off < d.to {
+				if off := found[mu.ID].Pos.Offset; off >= d.from && off < d.to {
 					fn[mu.ID] = d.id
 				}
 			}
@@ -1380,7 +1422,7 @@ func states(top string, reports []gotest.Report) []Test {
 	return tests
 }
 
-func (r Runner) runMutant(ctx context.Context, dir, tmp string, mu *Mutant, tests []Test) ([]Result, error) {
+func (r Runner) runMutant(ctx context.Context, dir, tmp string, mu *Mutant, found mutant.Mutant, tests []Test) ([]Result, error) {
 	work, err := os.MkdirTemp(tmp, fmt.Sprintf("m%d-", mu.ID))
 	if err != nil {
 		return nil, err
@@ -1393,7 +1435,7 @@ func (r Runner) runMutant(ctx context.Context, dir, tmp string, mu *Mutant, test
 		return nil, err
 	}
 	mutated := filepath.Join(work, mu.File)
-	if err := os.WriteFile(mutated, mu.m.Apply(src), 0o600); err != nil {
+	if err := os.WriteFile(mutated, found.Apply(src), 0o600); err != nil {
 		return nil, err
 	}
 	overlay, err := json.Marshal(map[string]map[string]string{"Replace": {file: mutated}})
@@ -1526,7 +1568,7 @@ func (m *Matrix) String() string {
 				}
 				fmt.Fprintf(&b, "%-*s", len(fmt.Sprint("T", t.ID)), g)
 			}
-			fmt.Fprintf(&b, "  %s\n", mu.m)
+			fmt.Fprintf(&b, "  %s\n", mu.line())
 		}
 	}
 	return b.String()

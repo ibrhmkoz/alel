@@ -303,16 +303,16 @@ func measure(ctx context.Context, repo, tree, parent, commit, dir string, change
 		}
 		for i, mu := range compiled {
 			c := countOf(counts, mu)
-			_ = details.Encode(detail{Repo: f.Repo, Commit: commit, Pkg: f.Pkg, File: mu.File, Line: mu.Line, Col: mu.Col, Operator: string(mu.Operator), Original: mu.Original, Mutated: mu.Mutated, Equivalent: mu.Equivalent, Arid: mu.Arid, Killable: !kills[i].Empty(), Coupled: slices.Contains(coupled, i), OnFix: onFix[mu.File][mu.Line], Reached: c[0], Infected: c[1]}) //alel:ignore the driver runs only on the corpus
+			_ = details.Encode(detail{Repo: f.Repo, Commit: commit, Pkg: f.Pkg, File: mu.File, Line: mu.Line, Col: mu.Col, Operator: mu.Operator, Original: mu.Original, Mutated: mu.Mutated, Equivalent: mu.Equivalent, Arid: mu.Arid, Killable: !kills[i].Empty(), Coupled: slices.Contains(coupled, i), OnFix: onFix[mu.File][mu.Line], Reached: c[0], Infected: c[1]}) //alel:ignore the driver runs only on the corpus
 		}
 	}
 	for _, i := range coupled {
 		mu := compiled[i]
 		f.Coupled++
-		f.Operators[string(mu.Operator)]++
+		f.Operators[mu.Operator]++ //alel:ignore the driver runs only on the corpus
 		if onFix[mu.File][mu.Line] {
 			f.CoupledOnFix++
-			f.OnFixOperators[string(mu.Operator)]++
+			f.OnFixOperators[mu.Operator]++ //alel:ignore the driver runs only on the corpus
 		}
 	}
 	return "ok", nil

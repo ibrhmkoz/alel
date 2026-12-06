@@ -170,7 +170,7 @@ func oldSuite(top string, revealing []string) (run bool, skip string) {
 }
 
 func countOf(counts map[string][2]int, mu killmatrix.Mutant) [2]int {
-	if c, ok := counts[mutantKey(mu.File, mu.Line, mu.Col, string(mu.Operator), mu.Original, mu.Mutated)]; ok {
+	if c, ok := counts[mutantKey(mu.File, mu.Line, mu.Col, mu.Operator, mu.Original, mu.Mutated)]; ok {
 		return c
 	}
 	return [2]int{-1, -1}

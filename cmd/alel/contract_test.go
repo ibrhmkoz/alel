@@ -81,10 +81,10 @@ func TestDefaultModeReportsOneMutantPerLineAndIsInsideAll(t *testing.T) {
 	}
 	inAll := map[[6]string]bool{}
 	for _, mu := range all.Mutants {
-		inAll[[6]string{mu.File, fmt.Sprint(mu.Line), fmt.Sprint(mu.Col), string(mu.Operator), mu.Original, mu.Mutated}] = true
+		inAll[[6]string{mu.File, fmt.Sprint(mu.Line), fmt.Sprint(mu.Col), mu.Operator, mu.Original, mu.Mutated}] = true
 	}
 	for _, mu := range def.Mutants {
-		if !inAll[[6]string{mu.File, fmt.Sprint(mu.Line), fmt.Sprint(mu.Col), string(mu.Operator), mu.Original, mu.Mutated}] {
+		if !inAll[[6]string{mu.File, fmt.Sprint(mu.Line), fmt.Sprint(mu.Col), mu.Operator, mu.Original, mu.Mutated}] {
 			t.Errorf("default mode reports %s:%d %s → %s, which -all does not", mu.File, mu.Line, mu.Original, mu.Mutated)
 		}
 	}

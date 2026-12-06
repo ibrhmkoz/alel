@@ -72,6 +72,7 @@ func cli(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 	jobs := fs.Int("j", 8, "the -j each build runs with")
 	seeds := fs.Int("seeds", 10, "simulations per repository for D")
 	out := fs.String("o", "", "if set, a file to append one JSON row per run and per build to")
+	contractRepo := fs.String("contract-repo", "shlex", "repository where each build also runs with -all, so default mode can be checked to lie inside it; empty skips the check")
 	only := fs.String("repos", strings.Join(repos, ","), "repositories to run")
 	noise := fs.Float64("noise", defaultNoise, "with two builds, the relative drop in M of the second below the first that still counts as noise")
 	guard := fs.String("guard", "", "instead of running: exit 4 if HEAD changes the judge (cmd/bench, docs/data*, docs/labels, docs/corpus.sh) against this base")
@@ -105,7 +106,7 @@ func cli(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 		_, _ = fmt.Fprintln(stderr, "bench:", err)
 		return 2
 	}
-	b := bench{corpus: *corpus, ref: *ref, rerun: *rerun, reps: *reps, jobs: *jobs, seeds: *seeds, noise: *noise, confirmReps: *confirmReps, repos: strings.Split(*only, ","), stdout: stdout, stderr: stderr}
+	b := bench{corpus: *corpus, ref: *ref, rerun: *rerun, reps: *reps, jobs: *jobs, seeds: *seeds, noise: *noise, confirmReps: *confirmReps, contractRepo: *contractRepo, repos: strings.Split(*only, ","), stdout: stdout, stderr: stderr}
 	if *trees != "" {
 		if b.faults, err = readFaults(*trees, *faultDetail); err != nil {
 			_, _ = fmt.Fprintln(stderr, "bench:", err)
@@ -153,6 +154,7 @@ type bench struct {
 	reps, jobs, seeds  int
 	noise              float64
 	confirmReps        int
+	contractRepo       string
 	now                func() time.Time // nil reads the wall clock
 	tools              toolchain
 	repos              []string
@@ -222,6 +224,7 @@ func (b bench) measure(ctx context.Context, bins []bin, refs map[string]*referen
 	walls := map[[2]string][]float64{}
 	worst := map[[2]string]score{}
 	mostUnknown := map[[2]string]int{}
+	outside := map[[2]string][]string{}
 	// Rep 0 is not timed. It warms the operating system's file cache and the
 	// module cache, not the Go build cache: each run gets its own copy of
 	// one bench warmed. Builds take turns, in
@@ -238,10 +241,17 @@ func (b bench) measure(ctx context.Context, bins []bin, refs map[string]*referen
 				if err != nil {
 					return nil, fmt.Errorf("%s on %s: %w", bn.name, repo, err)
 				}
+				k := [2]string{bn.name, repo}
 				if rep < 1 {
+					if repo == b.contractRepo {
+						all, _, err := b.mutantOn(ctx, bn, filepath.Join(b.corpus, repo), "./...", "-all")
+						if err != nil {
+							return nil, fmt.Errorf("%s -all on %s: %w", bn.name, repo, err)
+						}
+						outside[k] = outsideAll(vs, all)
+					}
 					continue
 				}
-				k := [2]string{bn.name, repo}
 				walls[k] = append(walls[k], wall)
 				// A rep's verdicts can differ under load; the worst rep counts.
 				s := refs[repo].grade(repo, vs, b.seeds)
@@ -262,6 +272,7 @@ func (b bench) measure(ctx context.Context, bins []bin, refs map[string]*referen
 			k := [2]string{bn.name, repo}
 			s := worst[k]
 			s.Unknown = mostUnknown[k]
+			s.Contract = append(s.Contract, outside[k]...)
 			s.Bin = bn.name
 			med := median(walls[k])
 			total += med
@@ -331,8 +342,9 @@ func (b bench) clock() time.Time {
 // mutantOn runs the build once and returns its verdicts and its wall
 // seconds. The wall time is the build's own: the sandbox is made before
 // the clock starts and removed after it stops.
-func (b bench) mutantOn(ctx context.Context, bn bin, dir, pattern string) ([]verdict, float64, error) {
-	cmd := exec.CommandContext(ctx, bn.path, "-no-cache", "-json", "-j", fmt.Sprint(b.jobs), pattern)
+func (b bench) mutantOn(ctx context.Context, bn bin, dir, pattern string, flags ...string) ([]verdict, float64, error) {
+	args := append([]string{"-no-cache", "-json", "-j", fmt.Sprint(b.jobs)}, flags...)
+	cmd := exec.CommandContext(ctx, bn.path, append(args, pattern)...)
 	box, err := b.tools.newSandbox()
 	if err != nil {
 		return nil, 0, err

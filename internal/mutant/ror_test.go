@@ -36,15 +36,15 @@ func f(xs []int) {
 }
 `
 	assert.EqualText(t, rors(find(t, "r.go", src)), `
-		r.go:5:9 ROR i > 0 → i < 0
+		r.go:5:9 ROR i > 0 → i < 0 [always false]
 		r.go:5:9 ROR i > 0 → i <= 0
-		r.go:5:9 ROR i > 0 → i >= 0
+		r.go:5:9 ROR i > 0 → i >= 0 [always true]
 		r.go:5:9 ROR i > 0 → i == 0
 		r.go:5:9 ROR i > 0 → i != 0 [equivalent: smallest value compared]
-		r.go:6:9 ROR i == 0 → i < 0
+		r.go:6:9 ROR i == 0 → i < 0 [always false]
 		r.go:6:9 ROR i == 0 → i <= 0 [equivalent: smallest value compared]
 		r.go:6:9 ROR i == 0 → i > 0
-		r.go:6:9 ROR i == 0 → i >= 0
+		r.go:6:9 ROR i == 0 → i >= 0 [always true]
 		r.go:6:9 ROR i == 0 → i != 0
 	`)
 }
@@ -193,19 +193,19 @@ func f(x int, u uint, n uint, dst, src []byte) {
 		r.go:5:8 ROR u == 5 → u > 5
 		r.go:5:8 ROR u == 5 → u >= 5
 		r.go:5:8 ROR u == 5 → u != 5
-		r.go:6:8 ROR n == 0 → n < 0
+		r.go:6:8 ROR n == 0 → n < 0 [always false]
 		r.go:6:8 ROR n == 0 → n <= 0 [equivalent: smallest value compared]
 		r.go:6:8 ROR n == 0 → n > 0
-		r.go:6:8 ROR n == 0 → n >= 0
+		r.go:6:8 ROR n == 0 → n >= 0 [always true]
 		r.go:6:8 ROR n == 0 → n != 0
 		r.go:7:21 ROR copy(dst, src) > 0 → copy(dst, src) < 0
 		r.go:7:21 ROR copy(dst, src) > 0 → copy(dst, src) <= 0
 		r.go:7:21 ROR copy(dst, src) > 0 → copy(dst, src) >= 0
 		r.go:7:21 ROR copy(dst, src) > 0 → copy(dst, src) == 0
 		r.go:7:21 ROR copy(dst, src) > 0 → copy(dst, src) != 0
-		r.go:8:15 ROR cap(dst) > 0 → cap(dst) < 0
+		r.go:8:15 ROR cap(dst) > 0 → cap(dst) < 0 [always false]
 		r.go:8:15 ROR cap(dst) > 0 → cap(dst) <= 0
-		r.go:8:15 ROR cap(dst) > 0 → cap(dst) >= 0
+		r.go:8:15 ROR cap(dst) > 0 → cap(dst) >= 0 [always true]
 		r.go:8:15 ROR cap(dst) > 0 → cap(dst) == 0
 		r.go:8:15 ROR cap(dst) > 0 → cap(dst) != 0 [equivalent: smallest value compared]
 	`)
@@ -386,5 +386,37 @@ func f(xs []int) {
 	}
 	assert.EqualText(t, strings.Join(got, "\n"), `
 		r.go:5:9 ROR i != 0 → i > 0
+	`)
+}
+
+// A comparison with the smallest value of x's type can be true or false for
+// every x. The mutant then turns the condition into a constant, which tests
+// can only tell from the original by running the branch both ways.
+func TestComparisonThatIsAlwaysTrueOrFalse(t *testing.T) {
+	src := `package p
+
+func f(s string, n uint, k int, xs []int) {
+	_ = s == ""
+	_ = n > 0
+	_ = k > 0
+	_ = len(xs) != 0
+	_ = 0 == n
+}
+`
+	var got []string
+	for _, m := range find(t, "r.go", src) {
+		if m.Operator == mutant.ROR && m.Always != "" {
+			got = append(got, m.String())
+		}
+	}
+	assert.EqualText(t, strings.Join(got, "\n"), `
+		r.go:4:8 ROR s == "" → s < "" [always false]
+		r.go:4:8 ROR s == "" → s >= "" [always true]
+		r.go:5:8 ROR n > 0 → n < 0 [always false]
+		r.go:5:8 ROR n > 0 → n >= 0 [always true]
+		r.go:7:14 ROR len(xs) != 0 → len(xs) < 0 [always false]
+		r.go:7:14 ROR len(xs) != 0 → len(xs) >= 0 [always true]
+		r.go:8:8 ROR 0 == n → 0 <= n [always true]
+		r.go:8:8 ROR 0 == n → 0 > n [always false]
 	`)
 }

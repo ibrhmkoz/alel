@@ -110,7 +110,7 @@ func (m Mutant) Apply(src []byte) []byte {
 // Only a keyword can touch a span's start that way; nothing in Go's syntax
 // follows an expression without a separator, so its end needs no check.
 func Fit(src []byte, from int, text string) string {
-	if text != "" && from > 0 && word(src[from-1]) && word(text[0]) { //alel:ignore only a deleted statement is empty, and none follows a word
+	if text != "" && from > 0 && word(src[from-1]) && word(text[0]) {
 		return " " + text
 	}
 	return text

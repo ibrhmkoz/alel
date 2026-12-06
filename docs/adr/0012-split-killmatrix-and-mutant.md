@@ -312,9 +312,9 @@ is small, and the item gets cheaper.
   entries and an empty `Dir`.
 - **Step 4.** The package is `internal/schemata` (not `pkg/`: it names
   `ALEL`). `mutant` exports `Change`, `Relational`, `Arithmetic`, `Negate`,
-  `Fit`. `Reach`, `ParseReach`, `Tally` replace the decoders in `baseline`,
-  `runPackage`, `picks` and the fail-fast check (`cmd/faults` keeps its own
-  until its step). A branch of `embeddable` that handled a deleted `return`
+  `Fit`. `Reach` (opaque: reached and infected ids, 0 skipped), `ParseReach`, `Tally` replace the decoders in `baseline`,
+  `runPackage`, `picks` and the fail-fast check (`cmd/faults` keeps its own,
+  which counts the lines of the file, not the ids in it). A branch of `embeddable` that handled a deleted `return`
   was dead, since `Find` never deletes one, and is gone.
 - **Step 11, last: names.** The owner wants short, warm, one-word names in
   the style of BurntSushi's libraries (`walkdir`, `memchr`, `globset`,

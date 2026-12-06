@@ -527,8 +527,8 @@ func (r Runner) runPackage(ctx context.Context, m *killmatrix.Matrix, pkg *packa
 }
 
 // picks returns the ids of the mutants pick keeps, one per line. ids holds
-// each top-level test's baseline marks: a mutant's id when it reached the
-// mutant's site, minus it when it infected the mutant.
+// each top-level test's baseline reach: which mutants' sites it ran and
+// which of them it infected.
 func picks(pick func([]Candidate) int, mutants []killmatrix.Mutant, ids []schemata.Reach, recorded bool) map[int]bool {
 	reached, infected := schemata.Tally(ids)
 	type line struct {

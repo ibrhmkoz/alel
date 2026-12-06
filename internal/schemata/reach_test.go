@@ -30,12 +30,12 @@ func TestParseReachReadsOneMarkPerLine(t *testing.T) {
 
 func TestParseReachSkipsWhatIsNotAMark(t *testing.T) {
 	t.Parallel()
-	reach := schemata.ParseReach([]byte("5\nx\n\n 6 \n7x\n"))
+	reach := schemata.ParseReach([]byte("5\nx\n0\n\n 6 \n7x\n"))
 	if got, want := reach.Sites(), []int{5, 6}; !reflect.DeepEqual(got, want) {
 		t.Errorf("Sites() = %v, want %v", got, want)
 	}
-	if reach.Reached(0) {
-		t.Error("a line that is not a number reached site 0")
+	if reach.Reached(0) || reach.Infected(0) {
+		t.Error("a line that is not a number, or 0, is a mark")
 	}
 }
 
@@ -56,15 +56,16 @@ func TestParseReachOfNothingReachesNothing(t *testing.T) {
 func TestTallyCountsTestsPerSite(t *testing.T) {
 	t.Parallel()
 	reached, infected := schemata.Tally([]schemata.Reach{
+		schemata.ParseReach([]byte("1\n1\n-1\n-1\n")),
 		schemata.ParseReach([]byte("1\n-1\n2\n")),
 		schemata.ParseReach([]byte("1\n")),
 		schemata.ParseReach([]byte("1\n-1\n")),
-		nil,
+		{},
 	})
-	if want := map[int]int{1: 3, 2: 1}; !reflect.DeepEqual(reached, want) {
+	if want := map[int]int{1: 4, 2: 1}; !reflect.DeepEqual(reached, want) {
 		t.Errorf("reached = %v, want %v", reached, want)
 	}
-	if want := map[int]int{1: 2}; !reflect.DeepEqual(infected, want) {
+	if want := map[int]int{1: 3}; !reflect.DeepEqual(infected, want) {
 		t.Errorf("infected = %v, want %v", infected, want)
 	}
 }

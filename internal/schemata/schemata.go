@@ -223,9 +223,9 @@ func (e *embedder) span(s *site) span {
 	case *ast.IfStmt:
 		return e.spanOf(n.Cond)
 	case *ast.ReturnStmt:
-		if s.op == mutant.ERR { //alel:ignore <= is the same: a return site is ERR or SDL, and "SDL" sorts after "ERR"
-			return e.spanOf(n.Results[len(n.Results)-1])
-		}
+		// Find does not delete a return, so this is an ERR site: only the
+		// returned error changes.
+		return e.spanOf(n.Results[len(n.Results)-1])
 	}
 	return e.spanOf(s.node)
 }
@@ -377,7 +377,7 @@ func (e *embedder) embeddable(m mutant.Mutant) bool {
 	case *ast.AssignStmt:
 		// A switch is a statement: x += y in a for loop's post or an if's
 		// init cannot become one.
-		return m.Operator == mutant.SDL || e.listed[n] //alel:ignore >= is the same: no operator sorts after "SDL"
+		return e.listed[n]
 	case *ast.BinaryExpr:
 		if e.info.Types[n].Value != nil || e.typeParam(n.X) || e.typeParam(n.Y) || !e.unify(n.X, n.Y) {
 			return false

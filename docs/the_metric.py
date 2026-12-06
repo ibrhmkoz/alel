@@ -36,6 +36,24 @@ import the_metric_claude as C
 # ---------------------------------------------------------------------------
 
 
+def paired_time_sigma() -> float:
+    """Pooled sd of ln(total T of head / total T of main) across the 3 reps of
+    each paired bench file (docs/data-bench/v2-*.ndjson)."""
+    sds = []
+    for path in C.v2_files():
+        bins = C.load_bench(path)
+        for head in [k for k in bins if k != "main"]:
+            reps = sorted({r for cell in bins[head].values() for r in cell["reps"]})
+            ratios = []
+            for r in reps:
+                th = sum(c["reps"][r] for c in bins[head].values() if r in c["reps"])
+                tm = sum(c["reps"][r] for c in bins["main"].values() if r in c["reps"])
+                ratios.append(math.log(th / tm))
+            if len(ratios) >= 3:
+                sds.append(statistics.stdev(ratios))
+    return math.sqrt(statistics.mean(x * x for x in sds))
+
+
 class Band:
     """Smallest change that counts, per axis, from the repo's bench logs."""
 
@@ -45,6 +63,16 @@ class Band:
         self.j = noise.j  # units of J
         self.verdict_sigma = sigma_e
         self.time_sigma = sigma_t
+        self.sigma_e = sigma_e  # weighted verdict units; override to model a stable reference
+        self.time_pair_sigma = paired_time_sigma()  # sd of ln(T_head / T_main) over reps
+        self.z = 2.0
+
+    def margin(self, scale: float, data) -> float:
+        """Smallest ln V that counts. One constant per price scale, so the
+        rule stays an order: ACCEPT iff ln V - margin > 0. Time and verdict
+        noise are added, not combined in quadrature (a conservative choice)."""
+        kappa_unit = A.C_HIDDEN / data.total_ref_gaps / 5 * scale  # ln V per weighted verdict unit
+        return self.z * (A.W_SPEED * self.time_pair_sigma / math.sqrt(3) + kappa_unit * self.sigma_e)
 
 
 def sign_p(c, base, data) -> tuple[int, int, float]:
@@ -155,7 +183,7 @@ def comb_tchebycheff(z: list[float], rho: float = 0.05) -> float:
 # --- the metric: the composition -------------------------------------------
 
 
-def credited(c, base, data, band: "Band", scale: float = 1.0, single_cell: float | None = None) -> dict:
+def credited_v1(c, base, data, band: "Band", scale: float = 1.0, single_cell: float | None = None) -> dict:
     """ln V as the decision rule credits it. `scale` multiplies the verdict
     prices. `single_cell` is the verdict band in ln V (default one hidden gap)."""
     ax, b0 = measure(c, base, data)
@@ -180,6 +208,66 @@ def credited(c, base, data, band: "Band", scale: float = 1.0, single_cell: float
     out["ln"] = comb_guard_times_value(True, value)
     out["wins"], out["losses"] = wins, losses
     return out
+
+
+def value_speed_geo(c, base) -> float:
+    """ratio scale, unit free per repo: ln of the geometric mean of per-repo
+    speedups. Unlike sqrt(R_geo * R_sum) it is invariant when each repo's
+    time is rescaled on its own."""
+    return -sum(math.log(c.repo_wall_s[r] / base.repo_wall_s[r]) for r in A.REPOS) / len(A.REPOS)
+
+
+GAP_FLOOR = 0.80  # per repository: share of pure-gap lines that must stay shown, against the anchor
+SLOWDOWN_CAP = 1.50  # no repository may get 50% slower. Policy: the merged R2b slowed bloom 1.43x; attack A6 needs 3x.
+
+
+def guard_gap_floor(c, base) -> bool:
+    """Hold-constant guard (Zhuang Prop 2): do not gut the survivors shown.
+    Loose on purpose: a priced version distorted the 3:1 trade (see attack S4)."""
+    return all(c.repo_pure_gap_lines[r] >= GAP_FLOOR * base.repo_pure_gap_lines[r] for r in A.REPOS)
+
+
+def guard_repo_slowdown(c, base) -> bool:
+    """Hold-constant guard: no single repository gets much slower."""
+    return all(c.repo_wall_s[r] <= SLOWDOWN_CAP * base.repo_wall_s[r] for r in A.REPOS)
+
+
+def credited(c, base, data, band: "Band", scale: float = 1.0, single_cell: float | None = None) -> dict:
+    """ln V as the rule credits it, NET of the margin. Exact sum of the parts,
+    no dead band inside it. A gain on a sampled axis (J, labels) counts only
+    if proven. Accept iff the result is above zero."""
+    ax, b0 = measure(c, base, data)
+    out = {"broken": guard_contract(ax), "terms": {}}
+    if min(b0["q_fault"], b0["q_surv"], b0["q_speed"]) <= 0:
+        out["ln"] = -math.inf  # a degenerate anchor (for example 'report nothing') cannot be a reference
+        return out
+    held = guard_gap_floor(c, base) and guard_repo_slowdown(c, base)
+    if out["broken"] or not guard_positive(ax) or not held:
+        if not out["broken"] and not held:
+            out["broken"] = ["gap floor or repo slowdown"]
+        out["ln"] = comb_guard_times_value(False, 0.0)
+        return out
+    wins, losses, p = sign_p(c, base, data)
+    dj = ax["j_fault"] - b0["j_fault"]
+    t = out["terms"]
+    t["J"] = A.W_FAULT * A.W_FAULT_J * comb_gain_needs_proof(value_fault_j(ax, b0), dj >= band.j)
+    t["gap"] = 0.0  # a guard now, not a priced term
+    t["surv"] = A.W_SURV * comb_gain_needs_proof(value_survivors(ax, b0), p < 0.05)
+    t["fid"] = value_fidelity(ax, b0, scale)
+    t["speed"] = A.W_SPEED * value_speed_geo(c, base)
+    exact = comb_weighted_log_sum([(1.0, v) for v in t.values()])
+    out["exact"] = exact
+    out["margin"] = band.margin(scale, data)
+    out["ln"] = comb_guard_times_value(True, exact - out["margin"])
+    out["wins"], out["losses"] = wins, losses
+    return out
+
+
+def decide_dual(c, anchor, main, data, band, scale: float = 1.0) -> bool:
+    """Accept iff the build beats the fixed blessed anchor AND the current
+    main. The first bounds drift; the second stops a build from spending a
+    surplus an earlier merge banked."""
+    return credited(c, anchor, data, band, scale)["ln"] > 0 and credited(c, main, data, band, scale)["ln"] > 0
 
 
 def accepted(c, base, data, band: Band, scale: float = 1.0) -> bool:
@@ -242,6 +330,37 @@ def section_rows(data, base, scenarios, band) -> None:
     print(f"Attack, naive and BAD rows: {n_bad}. Closed: {len(stats['closed'])}. Open: {len(stats['open'])} ({', '.join(stats['open'])}).\n")
 
 
+def interval_for(data, base, scenarios, band) -> tuple[float, float]:
+    """(lo, hi) of the price scale that fits every decision a price can decide."""
+    grid = [0.01 * 1.15**i for i in range(80)]
+    rej, acc = [], []
+    for c in scenarios:
+        if c.structural_limit:
+            continue
+        co = coefficients(c, base, data, band)
+        if co is None:
+            continue
+        if c.kind in BAD_KINDS and any(co[0] + x * co[1] <= 0 for x in grid):
+            rej.append(co)
+        elif (c.kind == "GOOD" or (c.kind == "REAL" and "raw rep" not in c.name)) and any(co[0] + x * co[1] > 0 for x in grid):
+            acc.append(co)
+    lo, hi = 0.0, math.inf
+    for a, b in rej:  # a + s*b <= 0
+        if b > 0:
+            hi = min(hi, -a / b)
+        elif a > 0:
+            lo = max(lo, 0.0)
+    for a, b in rej:
+        if b < 0:
+            lo = max(lo, -a / b)
+    for a, b in acc:  # a + s*b > 0
+        if b < 0:
+            hi = min(hi, -a / b)
+        elif b > 0:
+            lo = max(lo, -a / b)
+    return lo, hi
+
+
 def section_interval(data, base, scenarios, band) -> float:
     print("## Elicitation by counterexample, on V\n")
     print("Credited ln V is linear in the verdict price scale s (s = 1 is C_HIDDEN = 16, C_FALSE = 14, C_TIMEOUT = 7). Each decision the owner already holds is one inequality in s.\n")
@@ -254,10 +373,16 @@ def section_interval(data, base, scenarios, band) -> float:
             if co is None:
                 continue  # closed by a contract at every price
             must_reject.append((c.name, *co))
-        elif c.kind in ("GOOD",) or (c.kind == "REAL" and "clean" in c.name):
+        elif c.kind == "GOOD" or (c.kind == "REAL" and "raw rep" not in c.name):
             if co is None:
                 continue
             must_accept.append((c.name, *co))
+    grid = [0.01 * 1.15**i for i in range(80)]  # 0.01 .. about 700
+    def reachable(a, b, want_accept):
+        return any(((a + x * b) > 0) == want_accept for x in grid)
+    skipped = [n for n, a, b in must_reject if not reachable(a, b, False)] + [n for n, a, b in must_accept if not reachable(a, b, True)]
+    must_reject = [r for r in must_reject if reachable(r[1], r[2], False)]
+    must_accept = [r for r in must_accept if reachable(r[1], r[2], True)]
     lo, hi, bl, bh = 0.0, math.inf, "", ""
     # accept needs credited ln V = a + s*b > 0; reject needs it <= 0
     constraints = [(n, -a, -b, "reject") for n, a, b in must_reject] + [(n, a, b, "accept") for n, a, b in must_accept]
@@ -271,7 +396,9 @@ def section_interval(data, base, scenarios, band) -> float:
                 hi, bh = -alpha / beta, n
         elif alpha < 0 or (kind == "accept" and alpha <= 0):
             stuck.append(n)
-    print(f"- Must reject: {len(must_reject)} rows. Must accept: {len(must_accept)} rows (GOOD and clean real merges).")
+    print(f"- Must reject: {len(must_reject)} rows. Must accept: {len(must_accept)} rows (GOOD and real merges that a price can decide).")
+    if skipped:
+        print(f"- No price decides these (the margin or the guards decide): {'; '.join(n.split(' (')[0] for n in skipped)}.")
     print(f"- Scale at least **{lo:.2f}** (binding row: {bl}).")
     print(f"- Scale at most **{'no limit' if hi == math.inf else f'{hi:.2f}'}** (binding row: {bh or '-'}).")
     if stuck:
@@ -281,6 +408,16 @@ def section_interval(data, base, scenarios, band) -> float:
         gap = s * A.C_HIDDEN / data.total_ref_gaps
         return math.exp(gap / A.W_SPEED) - 1
 
+    old_sigma = band.sigma_e
+    print("\nDoes one price fit the owner's decisions, as the verdict noise falls? (Rows a price can decide only.)\n")
+    print("| verdict noise sd (units) | margin at s = 1.5 | scale must be at least | scale must be at most | one price fits? |")
+    print("|---:|---:|---:|---:|---|")
+    for sg in (3.1, 1.0, 0.3, 0.1, 0.03, 0.0):
+        band.sigma_e = sg
+        l2, h2 = interval_for(data, base, scenarios, band)
+        print(f"| {sg} | {band.margin(1.5, data):.4f} | {l2:.2f} | {'no limit' if h2 == math.inf else f'{h2:.2f}'} | {'yes' if l2 <= h2 else 'NO'} |")
+    band.sigma_e = old_sigma
+    print()
     print(f"- At the lower bound one hidden gap costs {lo * A.C_HIDDEN / data.total_ref_gaps * 100:.2f}% of V, worth a {100 * speedup(lo):.0f}% speedup. At agy's scale 1 it is {100 * speedup(1):.0f}%. At scale 1.5 (proposed) it is {100 * speedup(1.5):.0f}%.\n")
     return lo
 
@@ -380,7 +517,7 @@ def section_creep(band: Band) -> None:
     print("|---:|---|---|---:|---:|---:|")
     for sigma_e in (3.1, 1.0, 0.3):
         for rule in ("charge every unit", "one-cell band"):
-            for anchor in ("moving", "fixed"):
+            for anchor in ("moving", "fixed", "dual"):
                 merges = lost = rejected = wins = 0.0
                 seeds = 100
                 for seed in range(seeds):
@@ -390,8 +527,8 @@ def section_creep(band: Band) -> None:
                         loss = rng.expovariate(1 / 4) if rng.random() < 0.5 else 0.0
                         effect = rng.gauss(-0.003, 0.02)
                         # what the rule compares: the parent (moving) or the blessed anchor (fixed)
-                        ref_time = cum_time if anchor == "fixed" else 0.0
-                        ref_loss = cum_loss if anchor == "fixed" else 0.0
+                        ref_time = cum_time if anchor in ("fixed", "dual") else 0.0
+                        ref_loss = cum_loss if anchor in ("fixed", "dual") else 0.0
                         t_hat = ref_time + effect + rng.gauss(0, sd_time)
                         e_hat = ref_loss + loss + rng.gauss(0, sigma_e)
                         time_term = -A.W_SPEED * t_hat if -t_hat > band.time else 0.0
@@ -401,7 +538,14 @@ def section_creep(band: Band) -> None:
                             q_term = 0.0 if abs(e_hat) < 5.0 else -kappa * e_hat  # one hidden gap = 5 units
                         pure = loss == 0.0 and -effect > band.time
                         wins += pure
-                        if time_term + q_term > 0:
+                        ok = time_term + q_term > 0
+                        if anchor == "dual":  # must also beat the parent
+                            t_par = effect + rng.gauss(0, sd_time)
+                            e_par = loss + rng.gauss(0, sigma_e)
+                            tt = -A.W_SPEED * t_par if -t_par > band.time else 0.0
+                            qq = -kappa * e_par if (rule == "charge every unit" or abs(e_par) >= 5.0) else 0.0
+                            ok = ok and tt + qq > 0
+                        if ok:
                             merges += 1
                             cum_loss += loss
                             cum_time += effect
@@ -555,12 +699,119 @@ def section_parts(data, base, scenarios, band) -> None:
     print(f"- Rows the whole accepts although no part rises: {opened_by_whole}.\n")
 
 
+def section_audit(data, base, scenarios, band) -> None:
+    """Regression tests for the attacks of docs/research/the-metric-attack.md.
+    Each is a build made from the anchor by a named change. v1 is the rule of
+    the first merged version (symmetric dead bands, fixed anchor only)."""
+    def bump(c, f=0, t=0, h=0, tf=1.0, repo="sjson"):
+        return replace(
+            c,
+            repo_false={**c.repo_false, repo: c.repo_false[repo] + f},
+            repo_timeout={**c.repo_timeout, repo: c.repo_timeout[repo] + t},
+            repo_hidden={**c.repo_hidden, repo: c.repo_hidden[repo] + h},
+            repo_wall_s={r: v * tf for r, v in c.repo_wall_s.items()},
+        )
+
+    s = 1.5
+    clone = next(c for c in scenarios if c.name.startswith("REAL #32"))
+    b_ = bump(base, f=3, tf=0.96)
+    c_ = bump(replace(b_, repo_false={**b_.repo_false, "decimal": b_.repo_false["decimal"] + 3}), tf=0.96)
+    rows = [
+        ("A1 +3 false gaps, -4% time", bump(base, f=3, tf=0.96), base),
+        ("A2 +7 timeouts, -4% time", bump(base, t=7, tf=0.96), base),
+        ("A3 +1 hidden gap, -4% time", bump(base, h=1, tf=0.96), base),
+        ("S1 -5 lib negatives, +3 false gaps, +3% slower", replace(bump(base, f=3, tf=1.03), fpr_lib=base.fpr_lib - 5 / data.lib_neg), base),
+        ("S2 step 1: B vs A", b_, base),
+        ("S2 step 2: C vs B", c_, b_),
+        ("S2 step 3: A vs C", base, c_),
+        ("S3 sabotage after #32 merged, vs the fixed anchor", bump(clone, f=2, h=1, tf=1.05), base),
+        ("S3 same build, vs main", bump(clone, f=2, h=1, tf=1.05), clone),
+        ("A6 shlex 3x slower, sjson -45%", replace(base, repo_wall_s={**base.repo_wall_s, "shlex": base.repo_wall_s["shlex"] * 3, "sjson": base.repo_wall_s["sjson"] * 0.55}), base),
+    ]
+    for k in (3, 8, 14):
+        f = (k + 1) / 50
+        rows.append((
+            f"S4 equivalence filter {k}:1",
+            replace(base, tpr_lib=(data.lib_base_tp - 1) / data.lib_pos, fpr_lib=(data.lib_base_fp - k) / data.lib_neg,
+                    repo_pure_gap_lines={r: round(v * (1 - f)) for r, v in base.repo_pure_gap_lines.items()}),
+            base,
+        ))
+    print("## Audit: the attacks of the-metric-attack.md, on the first rule (v1) and the revised rule (v2)\n")
+    print(f"Scale {s}. Verdict noise sd {band.sigma_e:.1f} units, paired time sd {C.pct(band.time_pair_sigma)}, margin {band.margin(s, data):.4f} in ln V. ACCEPT means the rule takes the build.\n")
+    print("| Attack | v1 credited ln V | v1 | v2 credited ln V (net of margin) | v2 |")
+    print("|---|---:|---|---:|---|")
+    for name, c, ref in rows:
+        v1 = credited_v1(c, ref, data, band, s)["ln"]
+        v2 = credited(c, ref, data, band, s)["ln"]
+        f = lambda x: "-inf" if x == -math.inf else f"{x:+.4f}"  # noqa: E731
+        print(f"| {name} | {f(v1)} | {'ACCEPT' if v1 > 0 else 'reject'} | {f(v2)} | {'ACCEPT' if v2 > 0 else 'reject'} |")
+    dual = decide_dual(bump(clone, f=2, h=1, tf=1.05), base, clone, data, band, s)
+    print(f"\nS3 with the dual rule (fixed anchor AND main): {'ACCEPT' if dual else 'reject'}.\n")
+    # S2 cycle, v1 and v2, over the three comparisons
+    def cyc(fn):
+        return fn(b_, base) > 0 and fn(c_, b_) > 0 and fn(base, c_) > 0
+    print(f"Strict 3-cycle B>A, C>B, A>C: v1 {cyc(lambda x, y: credited_v1(x, y, data, band, s)['ln'])}, v2 {cyc(lambda x, y: credited(x, y, data, band, s)['ln'])}.")
+    # random cycle search over scenarios (v2)
+    rng = random.Random(5)
+    found = 0
+    trials = 4000
+    for _ in range(trials):
+        x, y, z = (rng.choice(scenarios) for _ in range(3))
+        if credited(y, x, data, band, s)["ln"] > 0 and credited(z, y, data, band, s)["ln"] > 0 and credited(x, z, data, band, s)["ln"] > 0:
+            found += 1
+    print(f"Random search for 3-cycles over scenario triples (v2): {found} in {trials}.\n")
+    # per-repo scale invariance
+    rngp = random.Random(9)
+    flips_geo = flips_blend = 0
+    n = 4000
+    for _ in range(n):
+        k = {r: rngp.uniform(0.5, 2.0) for r in A.REPOS}
+        wa = {r: rngp.uniform(1, 30) for r in A.REPOS}
+        wb = {r: rngp.uniform(1, 30) for r in A.REPOS}
+        wr = {r: 10.0 for r in A.REPOS}
+        def geo(w):
+            return math.exp(sum(math.log(w[r] / wr[r]) for r in A.REPOS) / 10)
+        def blend(w):
+            return math.sqrt(geo(w) * sum(w.values()) / sum(wr.values()))
+        ws = lambda w: {r: w[r] * k[r] for r in A.REPOS}  # noqa: E731
+        flips_geo += (geo(wa) < geo(wb)) != (geo(ws(wa)) < geo(ws(wb)))
+        # the blend's reference must also be rescaled
+        def blend2(w, kk):
+            wrr = {r: wr[r] * kk[r] for r in A.REPOS}
+            g = math.exp(sum(math.log(w[r] / wrr[r]) for r in A.REPOS) / 10)
+            return math.sqrt(g * sum(w.values()) / sum(wrr.values()))
+        ones = {r: 1.0 for r in A.REPOS}
+        flips_blend += (blend2(wa, ones) < blend2(wb, ones)) != (blend2(ws(wa), k) < blend2(ws(wb), k))
+    print(f"Per-repo unit change, order flips: geometric mean of per-repo ratios {100 * flips_geo / n:.2f}%, sqrt(R_geo * R_sum) {100 * flips_blend / n:.2f}%.\n")
+    # Jensen on ln U
+    print("Strict properness through ln (S5): for a batch with usefulness p, base U = 0.5, alpha = 1/3:")
+    print("| p | E[U_show] vs U_hide (linear) | E[ln U_show] vs ln U_hide |")
+    print("|---:|---|---|")
+    u_pos, u_neg, uh = 0.70, 0.5 - 0.2 / 3, 0.5  # a useful survivor adds 0.2, a noisy one costs 0.2/3 (alpha = 1/3)
+    for pr in (0.25, 0.28, 0.32, 0.36):
+        lin = pr * u_pos + (1 - pr) * u_neg
+        lg = pr * math.log(u_pos) + (1 - pr) * math.log(u_neg)
+        print(f"| {pr:.2f} | {'SHOW' if lin > uh else 'hide'} ({lin:.4f} vs {uh}) | {'SHOW' if lg > math.log(uh) else 'hide'} ({lg:.4f} vs {math.log(uh):.4f}) |")
+    lo, hi = 0.0, 1.0
+    for _ in range(60):
+        mid = (lo + hi) / 2
+        if mid * math.log(u_pos) + (1 - mid) * math.log(u_neg) > math.log(uh):
+            hi = mid
+        else:
+            lo = mid
+    print(f"\nBreak-even usefulness: 0.25 on the linear scale, {hi:.3f} when the optimizer maximises E[ln U]. The ln makes it risk averse about showing.")
+    print()
+
+
 def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("--section", default="all")
+    parser.add_argument("--sigma-e", type=float, default=None, help="verdict noise sd in weighted units; 0.3 models a stable reference")
     args = parser.parse_args()
     want = lambda name: args.section in ("all", name)  # noqa: E731
     band = Band()
+    if args.sigma_e is not None:
+        band.sigma_e = args.sigma_e
     data = A.load_corpus()
     base, scenarios = A.build_scenarios(data)
     data_c = C.base.load_corpus()
@@ -586,6 +837,8 @@ def main() -> None:
         section_framework(data, base, scenarios, band)
     if want("parts"):
         section_parts(data, base, scenarios, band)
+    if want("audit"):
+        section_audit(data, base, scenarios, band)
     if want("creep"):
         section_creep(band)
     if want("ladder"):

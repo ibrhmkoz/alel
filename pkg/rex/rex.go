@@ -202,13 +202,19 @@ func (s *Session) Kill(ctx context.Context) error {
 // Start runs argv in dir, in a new tab labeled label. The tab becomes
 // the active one. Start returns once the program first reports, so no
 // text sent to it is lost. If the program never reports, Start waits
-// until ctx ends. It still returns the block.
+// until ctx ends. It still returns the block, unless ctx ended before
+// rex run answered. Then the block is nil.
 func (s *Session) Start(ctx context.Context, label, dir string, argv ...string) (*Block, error) {
 	var out struct {
 		Blocks []string `json:"block_ids"`
 	}
 	args := append([]string{"run", "-s", s.id, "-c", dir, "--label", label, "--json", "--"}, argv...)
 	if err := command.Decode(ctx, &out, s.server.argv(args...)...); err != nil {
+		// A deadline that ends inside rex run kills it. Report the
+		// deadline, as poll does, not "signal: killed".
+		if ctx.Err() != nil {
+			return nil, fmt.Errorf("start %s: %w", label, ctx.Err())
+		}
 		return nil, err
 	}
 	if len(out.Blocks) == 0 {

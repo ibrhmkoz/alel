@@ -242,14 +242,18 @@ func TestOnARealVM(t *testing.T) {
 	short, cancel := context.WithTimeout(ctx, 15*time.Second)
 	quiet, err := vm.Start(short, "sleep", "sleep", "600")
 	cancel()
-	if !errors.Is(err, context.DeadlineExceeded) || quiet == nil {
-		t.Fatalf("Start of a silent program: %v, want the deadline and a tab", err)
+	if !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("Start of a silent program: %v, want the deadline", err)
 	}
-	status, err = quiet.Status(ctx)
-	if err != nil {
-		t.Fatal(err)
+	// Over a slow ssh the deadline can end inside rex run. Then there is
+	// no tab to look at, and the deadline error is all Start owes us.
+	if quiet != nil {
+		status, err = quiet.Status(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		assert.Prints(t, status, "[-]")
 	}
-	assert.Prints(t, status, "[-]")
 
 	// List and Info read the same tabs, in Rex's order.
 	info, err = vm.Info(ctx)

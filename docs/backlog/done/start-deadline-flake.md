@@ -1,7 +1,6 @@
 ---
 title: "petek e2e: Start of a silent program flakes on a slow ssh"
-status: in-progress
-assignee: start-deadline-flake
+status: done
 labels: [petek, e2e]
 ---
 

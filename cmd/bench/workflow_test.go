@@ -39,15 +39,21 @@ func TestWorkflowPathsAreTheMutantDeps(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// The filter is not a `paths:` key: GitHub then skips the whole job, and
+	// a required check that never runs blocks every PR that skips it. The job
+	// always runs and decides itself, from the BENCH_PATHS block.
+	if strings.Contains(string(data), "\n    paths:") {
+		t.Error("bench.yml filters the pull_request event by paths; the job must always report")
+	}
 	var got []string
 	inPaths := false
 	for line := range strings.Lines(string(data)) {
 		line = strings.TrimSpace(line)
 		switch {
-		case line == "paths:":
+		case line == "BENCH_PATHS: |":
 			inPaths = true
-		case inPaths && strings.HasPrefix(line, "- "):
-			got = append(got, strings.Trim(strings.TrimPrefix(line, "- "), `'"`))
+		case inPaths && line != "" && !strings.Contains(line, ":"):
+			got = append(got, line)
 		default:
 			inPaths = false
 		}

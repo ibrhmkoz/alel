@@ -4,6 +4,8 @@ Kendi hızında öğrenmek için. 10 durak var, sırayla git. Her durakta dört 
 
 Kaynak: `docs/research/the-metric.md` ve onun okuduğu metinler. Bir sonuç orada okunmadıysa "okunmadı" diye işaretli.
 
+Makaleler: `make papers` hepsini `docs/papers/`'a indirir. Her makalenin okunacak kısmı `docs/papers/README.md`'de.
+
 Alıştırmalar alel'in gerçek verisiyle yapılır: `uv run python docs/the_metric.py --section ...`
 
 ---

@@ -81,6 +81,11 @@ load:
 measurements:
 	uv run marimo run docs/measurements.py
 
+# The papers behind the metric (docs/papers/README.md). Only the CC ones
+# are committed; the rest are downloaded and ignored by git.
+papers:
+	docs/papers/fetch.sh
+
 # The tag the next release takes, or nothing; see internal/nextversion.
 next-version:
 	@go run ./internal/nextversion

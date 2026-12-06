@@ -1,0 +1,7 @@
+# Licenses allow redistribution only for these (CC BY, CC BY-NC-SA).
+# The rest come from fetch.sh.
+*.pdf
+*.tmp
+!zhuang-2020-misaligned-ai.pdf
+!sikdar-2021-sequential-mechanisms.pdf
+!manheim-2018-goodhart.pdf

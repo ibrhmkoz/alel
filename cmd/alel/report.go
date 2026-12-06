@@ -166,6 +166,9 @@ func report(m *killmatrix.Matrix, root string, read func(path string) ([]byte, e
 		}
 		v := verdicts[mu.ID]
 		fmt.Fprintf(&b, "%s  %s:%d  %s", v, rel, mu.Line, mu.Operator)
+		if v == killmatrix.VerdictSurvived {
+			b.WriteString(alwaysNote(mu.Always, "  (", ")"))
+		}
 		n, tests := passed[mu.ID], "tests pass"
 		if n == 1 {
 			tests = "test passes"
@@ -175,7 +178,6 @@ func report(m *killmatrix.Matrix, root string, read func(path string) ([]byte, e
 			b.WriteString("  (no test runs this function)")
 		case killmatrix.VerdictSurvived:
 			fmt.Fprintf(&b, "  (%d %s with it%s)", n, tests, reachingNames(passedBy[mu.ID]))
-			b.WriteString(alwaysHint(mu.Always))
 		case killmatrix.VerdictTimeout:
 			b.WriteString("  (no test failed in time; -strict passes it)")
 		}
@@ -192,18 +194,16 @@ func report(m *killmatrix.Matrix, root string, read func(path string) ([]byte, e
 	return b.String()
 }
 
-// alwaysHint says a survivor made its condition constant, and what that
-// means. The constant takes one case away, and no test needs it. The case
-// is no hint of redundant code: on the corpus most such survivors are
-// missing tests (ROADMAP).
-func alwaysHint(always string) string {
-	switch always {
-	case "true":
-		return "  now always true: no test needs the false case"
-	case "false":
-		return "  now always false: no test needs the true case"
+// alwaysNote says a survivor made a comparison constant, or nothing. It
+// speaks of the comparison, which may be one part of a larger condition.
+// The constant takes one case away, and the survivor shows no test
+// needed it. That is no sign of redundant code: on the corpus most such
+// survivors are missing tests (ROADMAP).
+func alwaysNote(always, before, after string) string {
+	if always == "" {
+		return ""
 	}
-	return ""
+	return before + "comparison always " + always + after
 }
 
 // diffSkipped keeps the skipped files a -diff run touches, so the count
@@ -371,6 +371,8 @@ func reportGitHub(m *killmatrix.Matrix, root string) string {
 		}
 		msg := mu.Original + " -> " + mutated
 		switch v {
+		case killmatrix.VerdictSurvived:
+			msg += alwaysNote(mu.Always, " (", ")")
 		case killmatrix.VerdictNotCovered:
 			msg += " (no test runs this function)"
 		case killmatrix.VerdictTimeout:

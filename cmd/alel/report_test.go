@@ -770,11 +770,13 @@ func TestIgnoredLinesPathOutsideRoot(t *testing.T) {
 
 // A comparison with the smallest value turns the condition into a constant.
 // The line shows >= "" or < 0, which takes a moment to read as always true
-// or always false. The report says it, and what it means: no test checks
-// the case the mutant took away.
-func TestReportSaysWhenASurvivorMakesTheConditionConstant(t *testing.T) {
+// or always false. The note sits before the test names, which can run
+// long, and speaks of the comparison: it may be one part of a larger
+// condition.
+func TestReportSaysWhenASurvivorMakesAComparisonConstant(t *testing.T) {
 	src := "package p\n\nfunc label(name string, n uint) string {\n\tif name != \"\" {\n\t\treturn name\n\t}\n\tif n > 0 {\n\t\treturn \"many\"\n\t}\n\treturn \"\"\n}\n"
 	m := &killmatrix.Matrix{
+		Tests: []killmatrix.Test{{ID: 1, Name: "TestLabel"}},
 		Mutants: []killmatrix.Mutant{
 			{ID: 1, Path: "/src/p.go", Line: 4, Col: 12, Operator: mutant.ROR, Original: `name != ""`, Mutated: `name >= ""`, Always: "true", Compiled: true},
 			{ID: 2, Path: "/src/p.go", Line: 7, Col: 7, Operator: mutant.ROR, Original: "n > 0", Mutated: "n < 0", Always: "false", Compiled: true},
@@ -788,18 +790,50 @@ func TestReportSaysWhenASurvivorMakesTheConditionConstant(t *testing.T) {
 	}
 	read := func(path string) ([]byte, error) { return []byte(src), nil }
 	assert.EqualText(t, report(m, "/src", read), `
-		survived  p.go:4  ROR  (1 test passes with it)  now always true: no test needs the false case
+		survived  p.go:4  ROR  (comparison always true)  (1 test passes with it: TestLabel)
 		  -	if name != "" {
 		  +	if name >= "" {
 
-		survived  p.go:7  ROR  (1 test passes with it)  now always false: no test needs the true case
+		survived  p.go:7  ROR  (comparison always false)  (1 test passes with it: TestLabel)
 		  -	if n > 0 {
 		  +	if n < 0 {
 
-		survived  p.go:7  ROR  (1 test passes with it)
+		survived  p.go:7  ROR  (1 test passes with it: TestLabel)
 		  -	if n > 0 {
 		  +	if n <= 0 {
 
 		3 mutants: 0 killed, 3 survived, 0 not covered, 0 timed out, 0 did not build
+	`)
+	assert.EqualText(t, reportGitHub(m, "/src"), `
+		::warning file=p.go,line=4,col=12,title=survived (ROR)::name != "" -> name >= "" (comparison always true)
+		::warning file=p.go,line=7,col=7,title=survived (ROR)::n > 0 -> n < 0 (comparison always false)
+		::warning file=p.go,line=7,col=7,title=survived (ROR)::n > 0 -> n <= 0
+	`)
+}
+
+// Only a survivor gets the note: a mutant no test runs or none failed in
+// time says something else.
+func TestReportKeepsTheConstantNoteToSurvivors(t *testing.T) {
+	src := "package p\n\nfunc f(s string) bool {\n\treturn s != \"\"\n}\n"
+	m := &killmatrix.Matrix{
+		Mutants: []killmatrix.Mutant{
+			{ID: 1, Path: "/src/p.go", Line: 4, Col: 11, Operator: mutant.ROR, Original: `s != ""`, Mutated: `s >= ""`, Always: "true", Compiled: true},
+			{ID: 2, Path: "/src/p.go", Line: 4, Col: 11, Operator: mutant.ROR, Original: `s != ""`, Mutated: `s < ""`, Always: "false", Compiled: true},
+		},
+		Results: []killmatrix.Result{
+			{MutantID: 1, TestID: 1, Status: killmatrix.Timeout},
+		},
+	}
+	read := func(path string) ([]byte, error) { return []byte(src), nil }
+	assert.EqualText(t, report(m, "/src", read), `
+		not covered  p.go:4  ROR  (no test runs this function)
+		  -	return s != ""
+		  +	return s < ""
+
+		timeout  p.go:4  ROR  (no test failed in time; -strict passes it)
+		  -	return s != ""
+		  +	return s >= ""
+
+		2 mutants: 0 killed, 0 survived, 1 not covered, 1 timed out, 0 did not build
 	`)
 }

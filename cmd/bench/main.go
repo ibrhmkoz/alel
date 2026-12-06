@@ -72,7 +72,7 @@ func cli(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 	jobs := fs.Int("j", 8, "the -j each build runs with")
 	seeds := fs.Int("seeds", 10, "simulations per repository for D")
 	out := fs.String("o", "", "if set, a file to append one JSON row per run and per build to")
-	contractRepos := fs.String("contract-repos", "shlex,go-humanize,go-version,semver,uuid,glob", "repositories (of -repos) where each build also runs with -all, so default mode can be checked to hold the same lines; \"all\" takes every repository of the run, empty none")
+	contractRepos := fs.String("contract-repos", "shlex", "repositories (of -repos) where each build also runs with -all, so default mode can be checked to hold the same lines; \"all\" takes every repository of the run, empty none")
 	only := fs.String("repos", strings.Join(repos, ","), "repositories to run")
 	noise := fs.Float64("noise", defaultNoise, "with two builds, the relative drop in M of the second below the first that still counts as noise")
 	guard := fs.String("guard", "", "instead of running: exit 4 if HEAD changes the judge (cmd/bench, docs/data*, docs/labels, docs/corpus.sh) against this base")

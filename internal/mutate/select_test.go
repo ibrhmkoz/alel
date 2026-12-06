@@ -1,0 +1,55 @@
+package mutate_test
+
+import (
+	"runtime"
+	"testing"
+	"time"
+
+	"github.com/ibrhmkoz/alel/internal/mutate"
+)
+
+// A package variable's initializer runs in every test, so a test reaches
+// it without reaching any function. A mutant there is killed by the test
+// that checks the variable, though no function holds it.
+func TestSelectRunsEveryTestAgainstAMutantInAPackageVariable(t *testing.T) {
+	t.Parallel()
+	dir := writeModule(t, map[string]string{
+		"go.mod": "module fixture\n\ngo 1.27\n",
+		"limit.go": `package limit
+
+var Limit = 10 - 3
+
+func Double(n int) int { return n * 2 }
+`,
+		"limit_test.go": `package limit
+
+import "testing"
+
+func TestLimit(t *testing.T) {
+	if Limit != 7 {
+		t.Fatal(Limit)
+	}
+}
+
+func TestDouble(t *testing.T) {
+	if Double(2) != 4 {
+		t.Fatal("double")
+	}
+}
+`,
+	})
+	r := mutate.Runner{
+		Workers:      min(2, runtime.NumCPU()),
+		BaselineRuns: 1,
+		TimeoutPad:   500 * time.Millisecond,
+		Schemata:     true,
+		Select:       true,
+		FailFast:     true,
+	}
+	m := run(t, r, dir, ".")
+	for _, mu := range m.Mutants {
+		if mu.Line == 3 && m.Verdicts()[mu.ID] != "killed" {
+			t.Errorf("M%d on line 3: %s, want killed", mu.ID, m.Verdicts()[mu.ID])
+		}
+	}
+}

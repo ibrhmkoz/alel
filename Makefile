@@ -1,4 +1,4 @@
-.PHONY: ci check lint vet golangci test mutate bench e2e load measurements next-version snapshot vm vm-agent vm-rm vm-ls vm-refresh
+.PHONY: aa ci check lint vet golangci test mutate bench e2e load measurements next-version snapshot vm vm-agent vm-rm vm-ls vm-refresh
 
 # Make 4 keeps each parallel job's output together; macOS ships 3.81.
 SYNC := $(if $(filter 4.% 5.%,$(MAKE_VERSION)),--output-sync=target)
@@ -77,6 +77,11 @@ e2e:
 # minutes and both machine slots, so not beside make e2e.
 load:
 	PETEK_LOAD=1 go test -count=1 -race -timeout 40m -run 'TestLoad$$' -v ./pkg/petek
+
+# The scripts under docs/ that read data with DuckDB (docs/aa_noise.py,
+# docs/the_metric.py), against their tests. make ci skips them: it has no uv.
+aa:
+	AA_REQUIRE_UV=1 go test -count=1 -run 'TestAANoiseTable|TestMetricMarginUsesMeasuredTimeNoise' ./cmd/bench
 
 measurements:
 	uv run marimo run docs/measurements.py

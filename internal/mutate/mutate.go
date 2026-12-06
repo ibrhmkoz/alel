@@ -613,7 +613,8 @@ func (r Runner) buildSchema(ctx context.Context, pkg *packages.Package, dir, tmp
 		Dir:     dir,
 		Work:    filepath.Join(tmp, strings.ReplaceAll(pkg.PkgPath, "/", "_")+".schema"),
 		// Embed's helpers are generic; a file older than Go 1.18 cannot call them.
-		OldGo: pkg.Module == nil || pkg.Module.GoVersion == "" || version.Compare("go"+pkg.Module.GoVersion, "go1.21") < 0, //alel:ignore < is the same: version.Compare of "go" is below any version
+		// An empty version compares as below any other.
+		OldGo: pkg.Module == nil || version.Compare("go"+pkg.Module.GoVersion, "go1.21") < 0, //alel:ignore != is the same in effect: the shim on a newer module changes nothing
 		Build: r.build,
 	}
 	for _, s := range sources {

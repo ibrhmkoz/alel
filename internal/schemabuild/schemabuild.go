@@ -27,7 +27,7 @@ const maxAttempts = 5
 // File is a source file of the package and where its mutants sit in the
 // caller's list.
 type File struct {
-	Name string
+	Name string // the file's path on disk
 	Src  []byte
 	AST  *ast.File
 	// Find has, for each mutant mutant.Find returns for the file, its index in
@@ -36,7 +36,8 @@ type File struct {
 }
 
 // Mutant is what Build needs to know of one mutant: the id its helpers are
-// switched on by, the base name and line of the file it is in, and Skip to
+// switched on by, the base name (not the path) and line of the file it is in,
+// as the compiler names them, and Skip to
 // leave it out of the binary (it may still be in a file that is embedded).
 type Mutant struct {
 	ID   int

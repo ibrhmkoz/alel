@@ -117,7 +117,7 @@ func TestBuildLeavesOutWhatTheCallerSkips(t *testing.T) {
 	}
 }
 
-// Shadowing _mutOrd makes the ROR line of a.go fail the schema build. The
+// Shadowing _mutOrd makes the ROR line of b.go fail the schema build. The
 // next attempt leaves that line out and b.go stays in.
 func TestBuildDropsTheMutantsOnTheLinesTheCompilerNames(t *testing.T) {
 	t.Parallel()
@@ -152,6 +152,9 @@ func TestBuildGivesUpWhenNoMutantIsToBlame(t *testing.T) {
 	}
 	if result.Bin != "" || result.Attempts != 1 || len(result.Output) == 0 {
 		t.Errorf("Bin = %q, Attempts = %d, Output = %q; want no binary, 1 attempt and the compiler's words", result.Bin, result.Attempts, result.Output)
+	}
+	if len(result.Embedded) != len(p.input.Mutants) {
+		t.Errorf("len(Embedded) = %d, want %d", len(result.Embedded), len(p.input.Mutants))
 	}
 	for k, in := range result.Embedded {
 		if in {
@@ -236,24 +239,80 @@ func TestBuildFailsWhenTheWorkDirectoryIsAFile(t *testing.T) {
 	}
 }
 
-func TestBuildOfAnOldModuleShimsTheGenericHelpers(t *testing.T) {
+// Two files: the compiler blames b.go line 3, a.go also has a mutant on line 3
+// and another on an earlier line of b.go.
+func TestBuildDropsOnlyTheFileAndLineTheCompilerNames(t *testing.T) {
 	t.Parallel()
-	p := load(t, map[string]string{"a.go": "package p\n\nfunc A(x int) bool { return x > 0 }\n"}, []string{"a.go"}, ror)
-	p.input.OldGo = true
-	seen := ""
-	p.input.Build = func(ctx context.Context, dir, bin, overlayFile string) ([]byte, error) {
-		data, err := os.ReadFile(filepath.Join(p.input.Work, "a.go"))
-		if err != nil {
-			t.Error(err)
-		}
-		seen = string(data)
-		return gotest.Build(ctx, dir, bin, overlayFile)
-	}
-	if _, err := schemabuild.Build(t.Context(), p.input); err != nil {
+	p := load(t, map[string]string{
+		"a.go": "package p\n\nfunc A(x int) bool { return x < 5 }\n",
+		"b.go": "package p\n\nfunc Good(x int) bool { return x < 7 }\n\nfunc Bad(x int) bool { _mutOrd := 0; _ = _mutOrd; return x > 0 }\n",
+	}, []string{"a.go", "b.go"}, func(m mutant.Mutant) bool {
+		return m.Mutated == "x > 5" || m.Mutated == "x > 7" || m.Mutated == "x < 0"
+	})
+	result, err := schemabuild.Build(t.Context(), p.input)
+	if err != nil {
 		t.Fatal(err)
 	}
-	if want := "//go:build go1.21"; !strings.Contains(seen, want) {
-		t.Errorf("a.go in work has no %q line:\n%s", want, seen)
+	if want := []bool{true, true, false}; !reflect.DeepEqual(result.Embedded, want) {
+		t.Errorf("Embedded = %v, want %v (attempts %d, output %s)", result.Embedded, want, result.Attempts, result.Output)
+	}
+}
+
+// A mutant the caller skipped is not to blame, even on the line the compiler
+// names: dropping it would waste an attempt.
+func TestBuildDoesNotRetryForAMutantThatIsNotInTheBinary(t *testing.T) {
+	t.Parallel()
+	p := load(t, map[string]string{"a.go": "package p\n\nfunc A(x int) bool { return x > 0 }\n"}, []string{"a.go"}, ror)
+	for k := range p.input.Mutants {
+		p.input.Mutants[k].Skip = true
+	}
+	builds := 0
+	p.input.Build = func(_ context.Context, _, _, _ string) ([]byte, error) {
+		builds++
+		return []byte("./a.go:3:1: boom\n"), os.ErrInvalid
+	}
+	result, err := schemabuild.Build(t.Context(), p.input)
+	if err != nil || builds != 1 || result.Attempts != 1 || len(result.Embedded) != len(p.input.Mutants) {
+		t.Errorf("builds = %d, Attempts = %d, len(Embedded) = %d, err = %v; want 1, 1, %d, nil", builds, result.Attempts, len(result.Embedded), err, len(p.input.Mutants))
+	}
+}
+
+// The id a mutant is given is the one that switches it on.
+func TestBuildSwitchesAMutantOnByItsId(t *testing.T) {
+	t.Parallel()
+	p := load(t, map[string]string{
+		"a.go":      "package p\n\nfunc A(x int) bool { return x > 0 }\n",
+		"a_test.go": "package p\n\nimport \"testing\"\n\nfunc TestA(t *testing.T) {\n\tif !A(1) {\n\t\tt.Fatal(\"A(1) is false\")\n\t}\n}\n",
+	}, []string{"a.go"}, func(m mutant.Mutant) bool { return m.Mutated == "x < 0" })
+	p.input.Mutants[0].ID = 41
+	result, err := schemabuild.Build(t.Context(), p.input)
+	if err != nil || result.Bin == "" {
+		t.Fatalf("Build = %+v, %v", result, err)
+	}
+	for id, wantOK := range map[string]bool{"0": true, "41": false, "1": true} {
+		report := gotest.Run(t.Context(), result.Bin, gotest.Options{Dir: p.dir, Tests: []string{"TestA"}, Env: []string{"ALEL=" + id}})
+		if report.OK != wantOK {
+			t.Errorf("ALEL=%s: OK = %v, want %v", id, report.OK, wantOK)
+		}
+	}
+}
+
+func TestBuildShimsOnlyOldModules(t *testing.T) {
+	t.Parallel()
+	for _, old := range []bool{true, false} {
+		p := load(t, map[string]string{"a.go": "package p\n\nfunc A(x int) bool { return x > 0 }\n"}, []string{"a.go"}, ror)
+		p.input.OldGo = old
+		result, err := schemabuild.Build(t.Context(), p.input)
+		if err != nil || result.Bin == "" {
+			t.Fatalf("OldGo=%v: Build = %+v, %v", old, result, err)
+		}
+		data, err := os.ReadFile(filepath.Join(p.input.Work, "a.go"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if has := strings.Contains(string(data), "//go:build go1.21"); has != old {
+			t.Errorf("OldGo=%v: //go:build go1.21 present = %v", old, has)
+		}
 	}
 }
 

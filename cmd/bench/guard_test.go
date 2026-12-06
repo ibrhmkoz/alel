@@ -54,6 +54,8 @@ func TestGuardFailsWhenTheJudgeChanges(t *testing.T) {
 		"docs/corpus.sh",
 		"scripts/bench",
 		".github/workflows/bench.yml",
+		".github/workflows/ci.yml",
+		".github/workflows/judge-guard.yml",
 		".github/actions/toolchain/action.yml",
 		"pkg/adequacy/adequacy.go",
 		"go.mod",

@@ -10,8 +10,8 @@ import (
 
 // judge lists what scores a build: this command and the repo packages it
 // imports, the reference matrices and held-out faults (docs/data*), the
-// labels, the corpus pins, the scripts and workflow that run them, and the
-// module files. The gate reads them from the base commit. A pull request
+// labels, the corpus pins, the scripts and workflows that run them or
+// enforce them (bench, ci, judge-guard), and the module files. The gate reads them from the base commit. A pull request
 // that changes one cannot be judged by its own change.
 //
 // Packages that cmd/bench reaches only through internal/killmatrix, such as
@@ -26,6 +26,8 @@ var judge = []string{
 	"docs/corpus.sh",
 	"scripts/bench",
 	".github/workflows/bench.yml",
+	".github/workflows/ci.yml",
+	".github/workflows/judge-guard.yml",
 	".github/actions/toolchain/",
 	"go.mod",
 	"go.sum",

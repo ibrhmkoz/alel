@@ -14,6 +14,8 @@ on:
     paths:
       - '.github/actions/toolchain/**'
       - '.github/workflows/bench.yml'
+      - '.github/workflows/ci.yml'
+      - '.github/workflows/judge-guard.yml'
       - 'cmd/alel/**'
       - 'cmd/bench/**'
       - 'docs/corpus.sh'

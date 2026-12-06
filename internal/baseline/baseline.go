@@ -24,14 +24,14 @@ import (
 // The caller decides how many runs go at once, and what a run costs.
 type Run func(ctx context.Context, top, reach string) gotest.Report
 
-// Measure runs top runs times and returns its leaves, each with the median
+// Measure runs top runs times (at least once) and returns its leaves, each with the median
 // time of the runs as BaselineMS. With reach, a file for a schema binary to
 // record into, it also returns what the test reached in any run. The file
 // is absent when the test reached no site, or when none is recorded.
 func Measure(ctx context.Context, run Run, pkg, top string, runs int, reach string) ([]killmatrix.Test, schemata.Reach) {
 	var times []time.Duration
 	var reports []gotest.Report
-	for range runs {
+	for range max(runs, 1) {
 		report := run(ctx, top, reach)
 		times = append(times, report.Elapsed)
 		reports = append(reports, report)

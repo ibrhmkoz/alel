@@ -143,3 +143,47 @@ func showTimes(tests []killmatrix.Test) string {
 	}
 	return b.String()
 }
+
+func TestMeasureRunsAtLeastOnce(t *testing.T) {
+	t.Parallel()
+	for _, runs := range []int{0, -3} {
+		calls := 0
+		run := func(_ context.Context, _, _ string) gotest.Report {
+			calls++
+			return report(time.Millisecond, "TestA")
+		}
+		tests, _ := baseline.Measure(t.Context(), run, "p", "TestA", runs, "")
+		if calls != 1 || len(tests) != 1 {
+			t.Errorf("runs=%d: ran %d times, %d tests; want 1 and 1", runs, calls, len(tests))
+		}
+	}
+}
+
+func TestMeasureKeepsFractionsOfAMillisecond(t *testing.T) {
+	t.Parallel()
+	run := func(_ context.Context, _, _ string) gotest.Report { return report(1500*time.Microsecond, "TestA") }
+	tests, _ := baseline.Measure(t.Context(), run, "p", "TestA", 1, "")
+	assert.EqualText(t, showTimes(tests), "p TestA ok 1.5\n")
+}
+
+func TestMeasurePassesTheContextToEachRun(t *testing.T) {
+	t.Parallel()
+	type key struct{}
+	ctx := context.WithValue(t.Context(), key{}, "marker")
+	run := func(ctx context.Context, _, _ string) gotest.Report {
+		if ctx.Value(key{}) != "marker" {
+			t.Error("run got another context")
+		}
+		return report(time.Millisecond, "TestA")
+	}
+	baseline.Measure(ctx, run, "p", "TestA", 2, "")
+}
+
+// A leaf that one run did not report did not pass in it, even when that run
+// reported other tests and exited 0.
+func TestAMissingLeafInARunThatReportedOthersIsFlaky(t *testing.T) {
+	t.Parallel()
+	first := gotest.Parse(out("TestA"), true, false)
+	second := gotest.Parse(out("TestB"), true, false)
+	assert.EqualText(t, showStates(baseline.States("TestA", []gotest.Report{first, second})), "TestA flaky\nTestB flaky\n")
+}

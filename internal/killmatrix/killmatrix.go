@@ -248,6 +248,9 @@ type Candidate struct {
 // candidates out, and a reused id would mix two mutants' results. Ignored
 // lines stay sorted, one reason per line.
 func (m *Matrix) Append(sub *Matrix) {
+	if sub == nil {
+		return
+	}
 	mutantOffset, testOffset := 0, len(m.Tests)
 	if n := len(m.Mutants); n > 0 { //alel:ignore n != 0 is the same: a length is never negative
 		mutantOffset = m.Mutants[n-1].ID

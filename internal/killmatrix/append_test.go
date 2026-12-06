@@ -85,3 +85,12 @@ func TestAppendSumsCounts(t *testing.T) {
 		t.Errorf("skipped = %v, want %v", total.Skipped, want)
 	}
 }
+
+func TestAppendNilChangesNothing(t *testing.T) {
+	t.Parallel()
+	total := &killmatrix.Matrix{Candidates: 3}
+	total.Append(nil)
+	if total.Candidates != 3 {
+		t.Errorf("candidates = %d, want 3", total.Candidates)
+	}
+}

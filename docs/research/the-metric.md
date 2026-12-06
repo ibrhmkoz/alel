@@ -197,7 +197,7 @@ measure(build, anchor)                       # the only data reader
 comb_weighted_log_sum(...)                   # exact ln V, no per-axis band
 guards: contract ∧ positive ∧ gap floor (each repo keeps ≥ 80% of its pure-gap lines)
         ∧ repo slowdown (no repo > 1.5× the anchor)
-margin: z · (0.08·σ_time/√3 + κ·σ_verdict), z = 2          # one constant
+margin: z · (0.08·σ_time/√3 + κ·σ_verdict), z = 2          # one constant; σ_time = 0.0111 (G, measured)
 decide: ACCEPT iff ln V − margin > 0 against the fixed anchor AND against main
 ```
 
@@ -210,7 +210,7 @@ Changes from the first version, each forced by an attack in section 10: no per-a
 3. Compute exact ln V against the fixed blessed anchor and against main. Subtract the margin from each.
 4. Accept iff both results are above zero. Print the parts, not only the sum.
 
-Noise inputs, from our logs: paired time sd of ln(T head / T main) is 1.7% per rep (12 paired runs; agy computed the same, and the 3-rep band is 2.0%, not the 3.1% I used before: **agy's attack E1 holds**). Verdict noise sd is 3.1 weighted units across main builds. J: 2 SE = 0.071. At scale 1.5 the margin is **0.041 in ln V** at today's verdict noise, **0.005** at noise 0.3 and 0.003 at 0.1.
+Noise inputs, from our logs: paired time sd of ln(T head / T main) is **1.31% per rep** (25 A/A pairs per repo on ubuntu-latest, `docs/data-bench/aa/`; the 1.7% from 12 local files was high; for the geometric mean the metric uses, G, it is **1.11%**). With 3 reps the sd is about 1.31%/√3 = 0.76%, and the 2-sd band 1.5% (agy's attack E1 holds against the 3.1% used before). Single repositories are noisier and heavy-tailed (decimal kurtosis 10.1, worst rep +16.9%; sjson 13.2), so a rule on one repository's one rep fires on noise. Verdict noise sd is 3.1 weighted units across main builds. J: 2 SE = 0.071. At scale 1.5 the margin is **0.041 in ln V** at today's verdict noise, **0.005** at noise 0.3 and 0.003 at 0.1.
 
 ### 5.3 What it does on our data
 
@@ -271,7 +271,7 @@ Order matters. 1–4 come before any autonomous loop.
 | 1 | **Add** contract tests: one mutant per line, unknown keys ≤ base, `default ⊆ -all` on a sample, scoring on `choose()` before pick, a synthetic flaky test for Confirm | new `bench-contracts` | the guards; closes #4, #9, #11, #14, #19, #23 |
 | 2 | **Change** `bench-gate-required`: fresh `HOME`/cache per rep, read-only corpus, judge from the base commit, required check | `bench-gate-required` | closes #10, #13 |
 | 3 | **Add** a stable reference: rebuild `ref.stable` from 5–10 exhaustive runs, drop flaky cells; take each verdict as the majority of the paired reps; target verdict noise sd ≤ 0.1 units | new `bench-reference-stable` | the precondition for the rule to certify small wins and for the owner's prices to be consistent (section 6) |
-| 4 | **Add** 25 A/A paired runs per repo on the CI runner | new `bench-aa-variance` | confirms the paired time sd (1.7% per rep from 12 files; the gate's 0.5% band looks too tight) |
+| 4 | **Add** 25 A/A paired runs per repo on the CI runner | new `bench-aa-variance` | **Done** (PR for `bench-aa-variance`): paired time sd is 1.31% per rep for T and 1.11% for G, not 1.7%; the time term of the margin is 0.0010 (z·0.08·0.0111/√3), 0.0005 less than with 1.7%, so the margin at today's verdict noise goes from 0.041 to 0.040; the gate's 0.5% band is 3.7 sd of M, not too tight. Heavy tails on single repos |
 | 5 | **Add** the metric to `cmd/bench` in Go: the parts above, the guards (including the 80% gap floor and the 1.5× per-repo slowdown cap), the margin, the dual anchor (fixed and main) and a `bless` command. Print M v2 beside it. Port the scenario table and the audit table as regression tests | new `bench-v` | the metric itself |
 | 6 | **Change** item 12: blind labels and faults outside the repo, one-bit answers, mined faults on all 10 repos (closes #30 and A5: 468 mixed lines, 1,011 survivors on 4 repos). The Ladder table says 10,000 blind items for ε+η of 0.14. Today there are 92 | `12-adjudicated-label-pool` | #15, #25, #30, A5 |
 | 7 | **Add** a drift audit on fresh libraries and the rule to re-bless the anchor | new `bench-drift-audit` | bounds the one-band drift |

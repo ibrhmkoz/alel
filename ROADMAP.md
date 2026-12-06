@@ -54,6 +54,33 @@ between runs (1.218 to 1.247 on the runner, a quiet-hour effect), which
 is why builds run in turns and only the delta counts. Four runs is few:
 when a PR is blocked or passed by a delta near 0.5%, add A/A runs here.
 
+The time part was measured again with 25 paired reps per repository (five
+dispatches of `bench.yml` on ubuntu-latest, 5 reps each: runs
+[47640361547](https://github.com/ibrhmkoz/alel/actions/runs/47640361547),
+[47640363652](https://github.com/ibrhmkoz/alel/actions/runs/47640363652),
+[47640366137](https://github.com/ibrhmkoz/alel/actions/runs/47640366137),
+[47640368471](https://github.com/ibrhmkoz/alel/actions/runs/47640368471),
+[47640370800](https://github.com/ibrhmkoz/alel/actions/runs/47640370800);
+rows in `docs/data-bench/aa/`, table from
+`uv run python -I docs/aa_noise.py 'docs/data-bench/aa/*.ndjson'`).
+The sd of ln(new/base) for one rep:
+
+- **T** (summed time): **1.31%**. The 1.7% from 12 local files was high.
+- **G** (geometric mean over the repositories, the metric's speed term):
+  **1.11%**.
+- **One repository**: 0.95% (sjson) to 5.9% (glob); 2.2% to 4.0% for
+  bloom, decimal, uuid and go-version.
+- **Heavy tails** on single repositories: decimal (kurtosis 10.1, worst
+  rep +16.9%) and sjson (13.2). T has kurtosis 3.1 and a worst rep of
+  4.4%, 3.4 sd. A rule on one repository's one rep fires on noise. The
+  median of 3 reps, which T uses, damps it.
+
+The gate's band stays at 0.5%. T is a median of 3 reps, so its sd is
+about 1.31%/√3 = 0.76% in ln T, and M moves as T^-0.18: 0.14% of M, with
+the band 3.7 sd wide. The old band was not too tight for time. D and F
+add their own noise (verdicts, `bench-reference-stable`); this run did not
+measure them.
+
 Merge a change when M rises beyond the noise of interleaved reps on a
 quiet machine; keep the constants, the corpus commits and the reference
 matrices frozen, or the numbers stop being comparable. Held out, never

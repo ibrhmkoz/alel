@@ -166,6 +166,9 @@ func report(m *killmatrix.Matrix, root string, read func(path string) ([]byte, e
 		}
 		v := verdicts[mu.ID]
 		fmt.Fprintf(&b, "%s  %s:%d  %s", v, rel, mu.Line, mu.Operator)
+		if v == killmatrix.VerdictSurvived {
+			b.WriteString(alwaysNote(mu.Always, "  (", ")"))
+		}
 		n, tests := passed[mu.ID], "tests pass"
 		if n == 1 {
 			tests = "test passes"
@@ -189,6 +192,18 @@ func report(m *killmatrix.Matrix, root string, read func(path string) ([]byte, e
 		len(m.Mutants), of, count[killmatrix.VerdictKilled], count[killmatrix.VerdictSurvived], count[killmatrix.VerdictNotCovered],
 		count[killmatrix.VerdictTimeout], count[killmatrix.VerdictNoBuild])
 	return b.String()
+}
+
+// alwaysNote says a survivor made a comparison constant, or nothing. It
+// speaks of the comparison, which may be one part of a larger condition.
+// The constant takes one case away, and the survivor shows no test
+// needed it. That is no sign of redundant code: on the corpus most such
+// survivors are missing tests (ROADMAP).
+func alwaysNote(always, before, after string) string {
+	if always == "" {
+		return ""
+	}
+	return before + "comparison always " + always + after
 }
 
 // diffSkipped keeps the skipped files a -diff run touches, so the count
@@ -356,6 +371,8 @@ func reportGitHub(m *killmatrix.Matrix, root string) string {
 		}
 		msg := mu.Original + " -> " + mutated
 		switch v {
+		case killmatrix.VerdictSurvived:
+			msg += alwaysNote(mu.Always, " (", ")")
 		case killmatrix.VerdictNotCovered:
 			msg += " (no test runs this function)"
 		case killmatrix.VerdictTimeout:

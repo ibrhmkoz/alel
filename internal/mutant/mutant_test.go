@@ -318,16 +318,16 @@ func spin(n int) {
 func empty(s []int, u uint) bool { return len(s) == 0 || u != 0 }
 `,
 			want: `
-				discount.go:3:50 ROR len(s) == 0 → len(s) < 0
+				discount.go:3:50 ROR len(s) == 0 → len(s) < 0 [always false]
 				discount.go:3:50 ROR len(s) == 0 → len(s) <= 0 [equivalent: smallest value compared]
 				discount.go:3:50 ROR len(s) == 0 → len(s) > 0
-				discount.go:3:50 ROR len(s) == 0 → len(s) >= 0
+				discount.go:3:50 ROR len(s) == 0 → len(s) >= 0 [always true]
 				discount.go:3:50 ROR len(s) == 0 → len(s) != 0
 				discount.go:3:55 COR len(s) == 0 || u != 0 → len(s) == 0 && u != 0
-				discount.go:3:60 ROR u != 0 → u < 0
+				discount.go:3:60 ROR u != 0 → u < 0 [always false]
 				discount.go:3:60 ROR u != 0 → u <= 0
 				discount.go:3:60 ROR u != 0 → u > 0 [equivalent: smallest value compared]
-				discount.go:3:60 ROR u != 0 → u >= 0
+				discount.go:3:60 ROR u != 0 → u >= 0 [always true]
 				discount.go:3:60 ROR u != 0 → u == 0
 			`,
 		},
@@ -338,10 +338,10 @@ func empty(s []int, u uint) bool { return len(s) == 0 || u != 0 }
 func set(s string) bool { return s != "" }
 `,
 			want: `
-				discount.go:3:36 ROR s != "" → s < ""
+				discount.go:3:36 ROR s != "" → s < "" [always false]
 				discount.go:3:36 ROR s != "" → s <= ""
 				discount.go:3:36 ROR s != "" → s > "" [equivalent: smallest value compared]
-				discount.go:3:36 ROR s != "" → s >= ""
+				discount.go:3:36 ROR s != "" → s >= "" [always true]
 				discount.go:3:36 ROR s != "" → s == ""
 			`,
 		},
@@ -367,8 +367,8 @@ func last(a [16]byte, s []byte) byte {
 func any(n uint) bool { return 0 < n }
 `,
 			want: `
-				discount.go:3:34 ROR 0 < n → 0 <= n
-				discount.go:3:34 ROR 0 < n → 0 > n
+				discount.go:3:34 ROR 0 < n → 0 <= n [always true]
+				discount.go:3:34 ROR 0 < n → 0 > n [always false]
 				discount.go:3:34 ROR 0 < n → 0 >= n
 				discount.go:3:34 ROR 0 < n → 0 == n
 				discount.go:3:34 ROR 0 < n → 0 != n [equivalent: smallest value compared]

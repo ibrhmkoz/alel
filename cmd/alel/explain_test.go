@@ -284,10 +284,10 @@ func TestExplainAtReportsWhatItCannotRun(t *testing.T) {
 
 func TestExplainRunnerKeepsOnlyTheLinesMutantsInTheFile(t *testing.T) {
 	base := killmatrix.Runner{
-		Choose: func(path string, ms []mutant.Mutant) []int { return []int{0, 1, 2} },
+		Choose: func(path string, ms []mutant.Mutant) ([]int, []int) { return []int{0, 1, 2}, []int{3} },
 	}
 	ms := []mutant.Mutant{at(3, "a", ""), at(4, "b", ""), at(4, "c", "")}
 	r := explainRunner(base, "/src/p.go", 4)
-	assert.EqualText(t, fmt.Sprint(r.Choose("/src/p.go", ms)), "[1 2]")
-	assert.EqualText(t, fmt.Sprint(r.Choose("/src/q.go", ms)), "[]")
+	assert.EqualText(t, fmt.Sprint(r.Choose("/src/p.go", ms)), "[1 2] []")
+	assert.EqualText(t, fmt.Sprint(r.Choose("/src/q.go", ms)), "[] []")
 }

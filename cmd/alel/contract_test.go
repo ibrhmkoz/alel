@@ -108,5 +108,5 @@ func TestScoringSetIsChooseNotPick(t *testing.T) {
 	}
 	ms := []mutant.Mutant{at(3, "a", ""), at(3, "b", ""), at(4, "c", "smallest value compared"), at(5, "d", "")}
 	assert.EqualText(t, fmt.Sprint(def.Choose("p.go", ms)), fmt.Sprint(all.Choose("p.go", ms)))
-	assert.EqualText(t, fmt.Sprint(all.Choose("p.go", ms)), "[0 1 3]")
+	assert.EqualText(t, fmt.Sprint(all.Choose("p.go", ms)), "[0 1 3] []")
 }

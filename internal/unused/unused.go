@@ -28,7 +28,7 @@ type use struct {
 	expr string
 }
 
-// Of finds the uses in file. info must hold the Defs, Uses and Types of file.
+// Of finds the uses in file. info must hold the Defs and Uses of file.
 func Of(file *ast.File, info *types.Info) Uses {
 	assigned := map[*ast.Ident]bool{}
 	params := map[*types.Var]bool{}
@@ -121,8 +121,8 @@ func (u Uses) Orphans(n ast.Node) (exprs []string, ok bool) {
 		if obj.Pos() >= n.Pos() && obj.Pos() < n.End() {
 			continue // declared in n, removed with it
 		}
-		// uses come in map order: take the first expression in the source,
-		// so that a mutant reads the same every run.
+		// Uses come in map order. Take the first expression in the source, so
+		// that the answer is the same every run.
 		first, expr, exprAt := token.NoPos, "", token.NoPos
 		for _, x := range uses {
 			if x.pos < n.Pos() || x.pos >= n.End() {

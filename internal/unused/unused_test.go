@@ -13,14 +13,19 @@ import (
 	"github.com/ibrhmkoz/alel/internal/unused"
 )
 
-var importerMu sync.Mutex
+var (
+	importerMu   sync.Mutex
+	importerOnce sync.Once
+	stdImporter  types.Importer
+)
 
-type lockedImporter struct{ base types.Importer }
+type lockedImporter struct{}
 
-func (l lockedImporter) Import(path string) (*types.Package, error) {
+func (lockedImporter) Import(path string) (*types.Package, error) {
 	importerMu.Lock()
 	defer importerMu.Unlock()
-	return l.base.Import(path)
+	importerOnce.Do(func() { stdImporter = importer.Default() })
+	return stdImporter.Import(path)
 }
 
 // orphans of the piece of src that reads snippet, as a line: the
@@ -32,8 +37,8 @@ func orphans(t *testing.T, src, snippet string) string {
 	if err != nil {
 		t.Fatal(err)
 	}
-	info := &types.Info{Types: map[ast.Expr]types.TypeAndValue{}, Defs: map[*ast.Ident]types.Object{}, Uses: map[*ast.Ident]types.Object{}}
-	if _, err := (&types.Config{Importer: lockedImporter{importer.Default()}}).Check("p", fset, []*ast.File{file}, info); err != nil {
+	info := &types.Info{Defs: map[*ast.Ident]types.Object{}, Uses: map[*ast.Ident]types.Object{}}
+	if _, err := (&types.Config{Importer: lockedImporter{}}).Check("p", fset, []*ast.File{file}, info); err != nil {
 		t.Fatal(err)
 	}
 	from := strings.Index(src, snippet)
@@ -101,11 +106,11 @@ var global int
 type T struct{ field int }
 
 func (r T) method(param int) (result int) {
-	println(r.field, param, global)
+	println(r.field, param, global, result)
 	return
 }
 `
-	if got := orphans(t, src, "println(r.field, param, global)"); got != "none" {
+	if got := orphans(t, src, "println(r.field, param, global, result)"); got != "none" {
 		t.Errorf("got %q, want none", got)
 	}
 }
@@ -123,9 +128,17 @@ func TestAVariableDeclaredInThePieceGoesWithIt(t *testing.T) {
 func TestAUseOutsideThePieceAfterOneInsideKeepsTheLocal(t *testing.T) {
 	t.Parallel()
 	src := "package p\n\nfunc f() {\n\tx := 1\n\tprintln(x)\n" + strings.Repeat("\tprintln(x + 1)\n", 12) + "}\n"
-	for range 20 {
+	for range 60 {
 		if got := orphans(t, src, "println(x)"); got != "none" {
 			t.Fatalf("got %q, want none", got)
+		}
+	}
+	// And the other way round: many inside, one after and one before.
+	src = "package p\n\nfunc f() {\n\tx := 1\n\tprintln(x + 2)\n\t{\n" + strings.Repeat("\t\tprintln(x)\n", 12) + "\t}\n\tprintln(x + 3)\n}\n"
+	block := "{\n" + strings.Repeat("\t\tprintln(x)\n", 12) + "\t}"
+	for range 60 {
+		if got := orphans(t, src, block); got != "none" {
+			t.Fatalf("a use before and after: got %q, want none", got)
 		}
 	}
 }
@@ -137,7 +150,7 @@ func TestSeveralOrphansComeInOrderOfFirstUse(t *testing.T) {
 		t.Errorf("got %q, want c, a, b", got)
 	}
 	long := "package p\n\nfunc f() {\n\ta, b, c, d, e, g := 1, 2, 3, 4, 5, 6\n\tprintln(g, e, d, c, b, a, a, b, c, d, e, g)\n}\n"
-	for range 20 {
+	for range 60 {
 		if got := orphans(t, long, "println(g, e, d, c, b, a, a, b, c, d, e, g)"); got != "g, e, d, c, b, a" {
 			t.Fatalf("got %q, want g, e, d, c, b, a", got)
 		}
@@ -166,8 +179,10 @@ func TestTheFirstUseNamesTheExpression(t *testing.T) {
 	t.Parallel()
 	src := "package p\n\nimport \"strings\"\n\nfunc f() {\n\t{\n\t\t_ = strings.ToUpper(\"a\")\n\t\t_ = strings.ToLower(\"b\")\n\t\t_ = strings.TrimSpace(\"c\")\n\t}\n}\n"
 	snippet := "{\n\t\t_ = strings.ToUpper(\"a\")\n\t\t_ = strings.ToLower(\"b\")\n\t\t_ = strings.TrimSpace(\"c\")\n\t}"
-	if got := orphans(t, src, snippet); got != "strings.ToUpper" {
-		t.Errorf("got %q, want strings.ToUpper", got)
+	for range 60 {
+		if got := orphans(t, src, snippet); got != "strings.ToUpper" {
+			t.Fatalf("got %q, want strings.ToUpper", got)
+		}
 	}
 }
 
@@ -198,5 +213,29 @@ func TestAFileWithNoUsesOrphansNothing(t *testing.T) {
 	var zero unused.Uses
 	if exprs, ok := zero.Orphans(&ast.BadStmt{}); len(exprs) != 0 || !ok {
 		t.Errorf("zero Uses: %v, %v", exprs, ok)
+	}
+}
+
+// A use before the piece keeps the local too.
+func TestAUseBeforeThePieceKeepsTheLocal(t *testing.T) {
+	t.Parallel()
+	src := "package p\n\nfunc f() {\n\tx := 1\n\tprintln(x + 2)\n\tprintln(x)\n}\n"
+	for range 60 {
+		if got := orphans(t, src, "println(x)"); got != "none" {
+			t.Fatalf("got %q, want none", got)
+		}
+	}
+}
+
+// A generic use names no expression, so a plain use of the same import
+// elsewhere in the piece does. Not possible only when there is none.
+func TestAPlainUseOfAnImportMakesUpForAGenericOne(t *testing.T) {
+	t.Parallel()
+	src := "package p\n\nimport \"sync/atomic\"\n\nfunc f() {\n\t{\n\t\tvar _ atomic.Pointer[int]\n\t\tvar _ atomic.Int64\n\t}\n}\n"
+	snippet := "{\n\t\tvar _ atomic.Pointer[int]\n\t\tvar _ atomic.Int64\n\t}"
+	for range 60 {
+		if got := orphans(t, src, snippet); got != "(*atomic.Int64)(nil)" {
+			t.Fatalf("got %q, want (*atomic.Int64)(nil)", got)
+		}
 	}
 }

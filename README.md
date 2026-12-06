@@ -99,6 +99,8 @@ Defaults come from measurements on 10 libraries and 3 services (`make measuremen
 | `internal/schemata` | Builds many mutants into one source file (`Embed`) and reads what a run reached |
 | `internal/killmatrix` | The kill matrix as data: three tables, read and written as ndjson |
 | `internal/mutate` | Runs tests against mutants and builds the kill matrix (`Runner`) |
+| `internal/verdictcache` | Keeps verdicts of a package between runs and says which still hold |
+| `internal/baseline` | Finds which tests are stable, how long they take, what they reach (`Measure`) |
 | `cmd/alel` | CLI |
 | `cmd/bench` | Scores `alel` builds (see [ROADMAP.md](ROADMAP.md)) |
 | `cmd/killmatrix`, `cmd/simulate`, `cmd/faults` | Measurement tools behind `docs/` |

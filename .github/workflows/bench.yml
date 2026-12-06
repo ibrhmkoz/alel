@@ -61,6 +61,7 @@ jobs:
             go.sum
             mise.lock
             mise.toml
+            internal/baseline/**
             internal/killmatrix/**
             internal/mutant/**
             internal/mutate/**

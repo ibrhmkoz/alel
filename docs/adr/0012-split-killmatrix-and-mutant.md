@@ -101,7 +101,7 @@ All new packages go under `internal/`. They know alel's names (`ALEL`,
 | `schemabuild` | a test binary with mutants built in, whatever the compiler thinks of them (a mutant is an id, file and line: it takes them from the caller's rows) | `Build(ctx, Input) (Result, error)`; `Result{Bin, Embedded []bool, Attempts int, Output []byte}` | the retry that drops mutants on the lines the compiler names; the cap of five tries; no binary when it cannot | which mutants to try; the `gate` is taken around the whole `Build`, as `mutate` wraps `overlay.Build` for a single mutant |
 | `killmatrix` | the kill matrix as data | `Matrix`, `Mutant`, `Test`, `Result`, `Status`, `Verdict`, `Ignored`; `Verdicts`, `Passed`, `PassedBy`; `Append`; `String`; `Write`, `Read` | the table format, what a verdict is, how matrices add up (id offsets) | how a matrix is computed |
 | `verdictcache` | verdicts of a package kept between runs, and which of them still hold | `Store{Dir}`; `NewSnapshot(settings, print, mutants)`; `Store.Plan(pkg, Snapshot) *Plan`; `Plan.Exact`, `Holds`, `Replay`, `Reuse`; `Store.Save(pkg, *Plan, matrix)` (the plan carries the killers it reused, so a reused kill is saved with its killer and can be reused again) | the file layout, the atomic write, the format version (it goes into the key), the reuse rules (exact hit; kills whose test did not change). A torn or foreign file is a miss, and the next Save replaces it | `settings`: which of the run's settings change a verdict |
-| `baseline` | which tests of a binary are stable, how long they take, what they reach | `Measure(ctx, Input) (tests []killmatrix.Test, reach schemata.Reach, err error)`; `States(top, reports)` | flaky is some runs fail, failing is none pass; the median time; a binary that crashes before it reports is one failing test | how often to run, how many at once (a `gate`), where the reach file goes |
+| `baseline` | which tests of a binary are stable, how long they take, what they reach | `Measure(ctx, run, pkg, top, runs, reach) ([]killmatrix.Test, schemata.Reach)`; `States(top, reports)`; `Run` is the one role func | flaky is some runs fail, failing is none pass; the median time; a binary that crashes before it reports is one failing test | what one run costs and how many go at once (inside the `Run` the caller passes), where the reach file goes |
 | `kill` | which tests kill one mutant in one binary | `Tests(ctx, Input) (results []killmatrix.Result, pending Pending, err error)`; `Pending.Settle(ctx) error` | batches of fast tests, fastest first, stop at first kill, confirm a kill, skip by reach and infection; a kill it could not tell from load is marked with a status that only `kill` defines, until `Settle` rewrites it in place to killed or flaky once the run is quiet; the matrix never sees it. Until step 8, `mutate` has its own `recheck` constant of type `killmatrix.Status` | when to settle, the timeout budget (`*Budget` passed in), how many processes at once (a `gate`) |
 | `mutate` | the kill matrix of Go packages, by mutation testing | `Runner`, `Runner.Run`, `Candidate` | the pipeline of one package: choose, cache, build, baseline, pick, kill; the worker pools; the gate; `functions`, `picks`, the single-mutant build (`runMutant`, on `overlay`) | flags and files, in `cmd/alel` |
 
@@ -316,6 +316,12 @@ is small, and the item gets cheaper.
   `runPackage`, `picks` and the fail-fast check (`cmd/faults` keeps its own,
   which counts the lines of the file, not the ids in it). A branch of `embeddable` that handled a deleted `return`
   was dead, since `Find` never deletes one, and is gone.
+- **Step 5.** `baseline.Measure` takes a `Run` func (one run of a top-level
+  test of the unmutated binary) from the caller, which brings its own gate;
+  there is no `gate` type yet, and no error return, as the old code had
+  none. `Run` is a real boundary, not a mirror: the caller's gate, binary
+  and environment live behind it, and `baseline` does not know them. `States` stays exported for its tests. `TestTopFailed` stays in
+  `mutate` until step 8.
 - **Step 11, last: names.** The owner wants short, warm, one-word names in
   the style of BurntSushi's libraries (`walkdir`, `memchr`, `globset`,
   `bstr`, `jiff`, `fst`, `ignore`, `termcolor`), not `killmatrix`,

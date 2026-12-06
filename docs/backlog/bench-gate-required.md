@@ -14,3 +14,4 @@ labels: [ci, metric]
   - `pull_request_target`, which runs the workflow from main. But it runs with a write token and secrets, and the bench runs the PR's code. This is the known "pwn request" risk. If used: the job that runs PR code gets no token and no secrets, and a second job with write access only posts the comment from an artifact.
 - **Goal:** pick the option that works for `ibrhmkoz/alel`, with sources, and set it up. Write the owner's steps if a setting is needed.
 - **Done when:** a PR that edits `bench.yml` to skip the bench cannot merge without the owner, shown with a throwaway PR; `ci` and `bench` are required on main; ADR-0011 says how the gate is enforced.
+- **Update (2026-12-06):** PR #40 already reads the judge from the base commit and runs each rep in fresh dirs. Still open: the required check, and a PR must not be able to skip the bench. The owner applies any repository setting; the agent writes the steps.

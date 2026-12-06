@@ -1,6 +1,6 @@
 ---
 title: "M v3 — Two-Layer OEC incorporating equivalent/arid FPR & speed saturation"
-status: open
+status: done
 labels: []
 ---
 
@@ -11,3 +11,4 @@ labels: []
   - **Outer layer (Product + Desirability):** `M_v3 = max(0, S) · F · d_T(T)` with a speed desirability curve `d_T` (floor veto + saturation ceiling) so speed gains beyond "fast enough" cannot buy quality regressions.
   - **OEC stress tests before adoption:** Verify against all 3 naive strategies, deliberate bad-change inverse check, heldout faults (`data-faults-heldout/`), and rep-to-rep noise resolution.
 - **Done when:** `M v3` is calibrated, stress-tested, documented in `ROADMAP.md` + `docs/measurements.py`, and wired into `cmd/bench`.
+- **Outcome:** Superseded by `bench-v` (docs/research/the-metric.md): no M v3.

@@ -149,3 +149,36 @@ func TestCLIFailsABuildWhoseDefaultRunIsOutsideAll(t *testing.T) {
 		t.Errorf("the output does not name the broken contract: %s", stdout.String())
 	}
 }
+
+func TestContractListsAreSortedAndOutsideAllNamesALineOnce(t *testing.T) {
+	two := func(line int) []verdict {
+		other := reported(line, "p.go", "killed")
+		other.Mutated = "a < b"
+		return []verdict{reported(line, "p.go", "killed"), other}
+	}
+	vs := append(two(9), two(2)...)
+	assert.EqualText(t, strings.Join(crowded(vs), "; "), "p.go:2 has 2 mutants; p.go:9 has 2 mutants")
+	// Two mutants of line 9 are outside -all: the line is named once.
+	assert.EqualText(t, strings.Join(outsideAll(vs, nil), "; "), "p.go:2 is not in -all; p.go:9 is not in -all")
+}
+
+func TestCLIReportsABuildThatFailsWithAll(t *testing.T) {
+	corpus, ref, rerun := t.TempDir(), t.TempDir(), t.TempDir()
+	writeFile(t, filepath.Join(corpus, "m", "go.mod"), "module example.com/m\n\ngo 1.21\n")
+	if err := refMatrix(false).Write(filepath.Join(ref, "m")); err != nil {
+		t.Fatal(err)
+	}
+	if err := refMatrix(true).Write(filepath.Join(rerun, "m")); err != nil {
+		t.Fatal(err)
+	}
+	bin := filepath.Join(t.TempDir(), "noall")
+	script := "#!/bin/sh\ncase \"$*\" in *' -all '*) echo no -all >&2; exit 2;; esac\n"
+	if err := os.WriteFile(bin, []byte(script), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	var stdout, stderr strings.Builder
+	code := cli(t.Context(), []string{"-corpus", corpus, "-ref", ref, "-rerun", rerun, "-repos", "m", "-reps", "1", "-j", "1", "-seeds", "1", "-contract-repo", "m", "noall=" + bin}, &stdout, &stderr)
+	if code != 1 || !strings.Contains(stderr.String(), "noall -all on m") || !strings.Contains(stderr.String(), "no -all") {
+		t.Errorf("exit %d: %s%s", code, stdout.String(), stderr.String())
+	}
+}

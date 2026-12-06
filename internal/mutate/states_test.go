@@ -6,7 +6,6 @@ import (
 	"testing"
 
 	"github.com/ibrhmkoz/alel/internal/killmatrix"
-	"github.com/ibrhmkoz/alel/pkg/assert"
 	"github.com/ibrhmkoz/alel/pkg/gotest"
 )
 
@@ -20,29 +19,6 @@ func out(names ...string) []byte {
 		fmt.Fprintf(&b, "\x16--- %s: %s (0.00s)\n", verdict, n)
 	}
 	return []byte(b.String())
-}
-
-func showStates(tests []killmatrix.Test) string {
-	var b strings.Builder
-	for _, t := range tests {
-		fmt.Fprintf(&b, "%s %s\n", t.Name, t.State)
-	}
-	return b.String()
-}
-
-func TestStates(t *testing.T) {
-	steady := gotest.Parse(out("TestA/x", "TestA/y", "TestA"), true, false)
-	shaky := gotest.Parse(out("TestA/x", "!TestA/y", "!TestA"), false, false)
-	assert.EqualText(t, showStates(states("TestA", []gotest.Report{steady, steady})), "TestA/x ok\nTestA/y ok\n")
-	assert.EqualText(t, showStates(states("TestA", []gotest.Report{steady, shaky})), "TestA/x ok\nTestA/y flaky\n")
-	assert.EqualText(t, showStates(states("TestA", []gotest.Report{shaky, shaky})), "TestA/x ok\nTestA/y failing\n")
-	// A run that reported nothing stands for the top-level test: passed if
-	// it exited 0, failed if not.
-	silent, crashed := gotest.Parse(nil, true, false), gotest.Parse(nil, false, false)
-	assert.EqualText(t, showStates(states("TestA", []gotest.Report{silent, silent})), "TestA ok\n")
-	assert.EqualText(t, showStates(states("TestA", []gotest.Report{silent, crashed})), "TestA flaky\n")
-	// A leaf one run missed did not pass in it.
-	assert.EqualText(t, showStates(states("TestA", []gotest.Report{steady, silent})), "TestA/x flaky\nTestA/y flaky\n")
 }
 
 func TestTopFailed(t *testing.T) {

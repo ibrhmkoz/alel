@@ -316,6 +316,11 @@ is small, and the item gets cheaper.
   `runPackage`, `picks` and the fail-fast check (`cmd/faults` keeps its own,
   which counts the lines of the file, not the ids in it). A branch of `embeddable` that handled a deleted `return`
   was dead, since `Find` never deletes one, and is gone.
+- **Step 5.** `baseline.Measure` takes a `Run` func (one run of a top-level
+  test of the unmutated binary) from the caller, which brings its own gate;
+  there is no `gate` type yet, and no error return, as the old code had
+  none. `States` stays exported for its tests. `TestTopFailed` stays in
+  `mutate` until step 8.
 - **Step 11, last: names.** The owner wants short, warm, one-word names in
   the style of BurntSushi's libraries (`walkdir`, `memchr`, `globset`,
   `bstr`, `jiff`, `fst`, `ignore`, `termcolor`), not `killmatrix`,

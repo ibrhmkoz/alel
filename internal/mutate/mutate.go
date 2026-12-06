@@ -31,6 +31,7 @@ import (
 
 	"golang.org/x/tools/go/packages"
 
+	"github.com/ibrhmkoz/alel/internal/baseline"
 	"github.com/ibrhmkoz/alel/internal/killmatrix"
 	"github.com/ibrhmkoz/alel/internal/mutant"
 	"github.com/ibrhmkoz/alel/internal/schemata"
@@ -400,6 +401,9 @@ func (r Runner) runPackage(ctx context.Context, m *killmatrix.Matrix, pkg *packa
 		reached = map[string]map[int]bool{}
 		reachedSite = map[string]schemata.Reach{}
 	}
+	runOnce := func(ctx context.Context, top, reach string) gotest.Report {
+		return r.run(ctx, dir, bin, top, 0, 0, reach)
+	}
 	baseTests := make([][]killmatrix.Test, len(tops))
 	baseIDs := make([]schemata.Reach, len(tops))
 	baseJobs := make(chan int)
@@ -411,7 +415,7 @@ func (r Runner) runPackage(ctx context.Context, m *killmatrix.Matrix, pkg *packa
 				if reached != nil {
 					reach = filepath.Join(tmp, fmt.Sprintf("%s.reach%d", strings.ReplaceAll(pkg.PkgPath, "/", "_"), i))
 				}
-				baseTests[i], baseIDs[i] = r.baseline(ctx, dir, bin, pkg.PkgPath, tops[i], reach)
+				baseTests[i], baseIDs[i] = baseline.Measure(ctx, runOnce, pkg.PkgPath, tops[i], r.BaselineRuns, reach)
 			}
 		})
 	}
@@ -432,7 +436,7 @@ func (r Runner) runPackage(ctx context.Context, m *killmatrix.Matrix, pkg *packa
 				if reached != nil {
 					reach = filepath.Join(tmp, fmt.Sprintf("%s.reach%d", strings.ReplaceAll(pkg.PkgPath, "/", "_"), i))
 				}
-				baseTests[i], baseIDs[i] = r.baseline(ctx, dir, bin, pkg.PkgPath, top, reach)
+				baseTests[i], baseIDs[i] = baseline.Measure(ctx, runOnce, pkg.PkgPath, top, r.BaselineRuns, reach)
 				if ctx.Err() != nil {
 					return ctx.Err()
 				}
@@ -1079,69 +1083,6 @@ func (r Runner) recordSingle(ctx context.Context, dir, bin string, mu *killmatri
 		*results = append(*results, killmatrix.Result{MutantID: mu.ID, TestID: t.ID, Status: status, MS: ms(rep.Elapsed)})
 	}
 	return killed || timedOut, nil
-}
-
-// baseline runs a top-level test BaselineRuns times on the unmutated
-// package and returns its leaves. A leaf that fails or is missing in some
-// runs is flaky; one that never passes is failing.
-//
-// With reach, a file for a schema binary to record into, it also returns
-// the ids of the mutants whose sites the test reached in any run.
-func (r Runner) baseline(ctx context.Context, dir, bin, pkg, top, reach string) ([]killmatrix.Test, schemata.Reach) {
-	var times []time.Duration
-	var reports []gotest.Report
-	for range r.BaselineRuns {
-		rep := r.run(ctx, dir, bin, top, 0, 0, reach)
-		times = append(times, rep.Elapsed)
-		reports = append(reports, rep)
-	}
-	slices.Sort(times)
-	var tests []killmatrix.Test
-	for _, t := range states(top, reports) {
-		t.Pkg, t.BaselineMS = pkg, ms(times[len(times)/2])
-		tests = append(tests, t)
-	}
-	data, _ := os.ReadFile(reach) // absent when the test reached no site, or when not recorded
-	return tests, schemata.ParseReach(data)
-}
-
-func states(top string, reports []gotest.Report) []killmatrix.Test {
-	var names []string
-	for _, rep := range reports {
-		for _, name := range rep.Reported() {
-			if !slices.Contains(names, name) {
-				names = append(names, name)
-			}
-		}
-	}
-	leaves := gotest.Leaves(names)
-	if len(leaves) == 0 {
-		leaves = []string{top} // the binary crashed before reporting
-	}
-	var tests []killmatrix.Test
-	for _, leaf := range leaves {
-		passed := 0
-		for _, rep := range reports {
-			// Unlike against a mutant, a leaf a baseline run did not
-			// report did not pass: its name may change from run to run.
-			// The exception is the top-level test standing in for a run
-			// that reported nothing.
-			p, seen := rep.Passed(leaf)
-			if seen && p || !seen && leaf == top && len(rep.Reported()) == 0 && rep.OK {
-				passed++
-			}
-		}
-		state := killmatrix.OK
-		switch passed {
-		case 0:
-			state = killmatrix.Failing
-		case len(reports):
-		default:
-			state = killmatrix.Flaky
-		}
-		tests = append(tests, killmatrix.Test{Name: leaf, State: state})
-	}
-	return tests
 }
 
 func (r Runner) runMutant(ctx context.Context, dir, tmp string, mu *killmatrix.Mutant, found mutant.Mutant, tests []killmatrix.Test) ([]killmatrix.Result, error) {

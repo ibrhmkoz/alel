@@ -1,0 +1,42 @@
+# Fails a PR that changes the judge: what scores a build (cmd/bench's
+# judge list, guard.go) and the workflows that run or enforce the gate.
+# The owner merges those PRs. Make this check required on main.
+#
+# Why not a step in bench.yml: on pull_request, GitHub runs the workflow
+# from the PR branch, and the PR can delete the step. On
+# pull_request_target it runs from the base branch, so a PR cannot edit
+# it to pass.
+#
+# That event also gives a job a token with more rights. So the job is read-only
+# and never runs the PR's code. It builds the guard from the base checkout.
+# Only then does it check out the PR's files, to diff them. Keep it so:
+# cmd/bench's workflow_test.go checks the order and the permissions.
+name: judge-guard
+
+on:
+  pull_request_target:
+
+permissions:
+  contents: read
+
+jobs:
+  judge-guard:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: ./.github/actions/toolchain
+        with:
+          tools: go
+      - name: Build the guard from the base
+        run: go build -o "$RUNNER_TEMP/bench" ./cmd/bench
+      - name: Guard
+        env:
+          BASE_REF: ${{ github.base_ref }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+        run: |
+          git fetch --no-tags origin "pull/$PR_NUMBER/head:pr-head"
+          git checkout --quiet --detach pr-head
+          base="$(git merge-base HEAD "origin/$BASE_REF")"
+          "$RUNNER_TEMP/bench" -guard "$base"

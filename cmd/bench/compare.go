@@ -22,13 +22,19 @@ func compare(base, build metric, noise float64) comparison {
 // Worse reports a drop beyond the band. Only this fails a gate; a rise
 // is for a reviewer to weigh against what the change set out to do.
 func (c comparison) Worse() bool {
-	return c.moreUnknown() || c.build.M < c.base.M*(1-c.noise)
+	return c.broken() || c.moreUnknown() || c.build.M < c.base.M*(1-c.noise)
 }
 
 // near reports a change within twice the band, where one lucky run could
 // pass or fail it. A rise in unknown mutants is no matter of luck.
 func (c comparison) near() bool {
-	return !c.moreUnknown() && math.Abs(c.delta()) <= 2*c.noise
+	return !c.broken() && !c.moreUnknown() && math.Abs(c.delta()) <= 2*c.noise
+}
+
+// broken reports a contract the build breaks (contract.go). The base's
+// own breaks do not excuse the build's.
+func (c comparison) broken() bool {
+	return len(c.build.Contract) > 0
 }
 
 func (c comparison) moreUnknown() bool {
@@ -63,6 +69,8 @@ func (c comparison) delta() float64 {
 func (c comparison) String() string {
 	verdict := "within noise"
 	switch {
+	case c.broken():
+		verdict = "contract broken (" + strings.Join(c.build.Contract, ", ") + ")"
 	case c.moreUnknown():
 		verdict = "more unknown mutants than base"
 		if more := c.moreUnknownIn(); len(more) > 0 {

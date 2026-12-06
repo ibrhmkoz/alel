@@ -142,6 +142,8 @@ type score struct {
 	False    int     `json:"false"`
 	Timeout  int     `json:"timeout"`
 	Build    int     `json:"build"`
+	// Contract lists the contracts the run broke (contract.go).
+	Contract []string `json:"contract,omitempty"`
 }
 
 // counter is the error count a verdict of got adds to, where the
@@ -156,6 +158,9 @@ func (s *score) counter(want, got kind) *int {
 }
 
 func (s score) worse(t score) bool {
+	if len(s.Contract) != len(t.Contract) {
+		return len(s.Contract) > len(t.Contract)
+	}
 	return s.errors() > t.errors() || s.errors() == t.errors() && s.D < t.D
 }
 
@@ -169,7 +174,7 @@ func (s score) errors() float64 {
 // where two exhaustive runs agreed. A mutant reported twice counts once,
 // and a verdict the tool does not define counts as a hidden gap.
 func (ref *reference) grade(repo string, vs []verdict, seeds int) score {
-	s := score{Repo: repo, Reported: len(vs)}
+	s := score{Repo: repo, Reported: len(vs), Contract: crowded(vs)}
 	var picks []int
 	seen := map[int]bool{}
 	for _, v := range vs {
@@ -212,6 +217,9 @@ type metric struct {
 	// UnknownIn is Unknown by repository: a build must not trade the
 	// unknown mutants it has in one for new ones in another.
 	UnknownIn map[string]int `json:"unknown_in"`
+	// Contract lists the broken contracts as "repo: what". Any entry fails
+	// the build, whatever its M.
+	Contract []string `json:"contract,omitempty"`
 }
 
 // combine is M = D·F·S(T): D the geometric mean of the repositories' D, so
@@ -221,7 +229,11 @@ type metric struct {
 func combine(bin string, scores []score, seconds float64) metric {
 	logD, errs, stable, hidden, unknown := 0.0, 0.0, 0, 0, 0
 	unknownIn := map[string]int{}
+	var broken []string
 	for _, s := range scores {
+		for _, c := range s.Contract {
+			broken = append(broken, s.Repo+": "+c)
+		}
 		logD += math.Log(s.D)
 		errs += s.errors()
 		stable += s.Stable
@@ -229,7 +241,7 @@ func combine(bin string, scores []score, seconds float64) metric {
 		unknown += s.Unknown
 		unknownIn[s.Repo] = s.Unknown
 	}
-	m := metric{Bin: bin, T: seconds, Unknown: unknown, UnknownIn: unknownIn}
+	m := metric{Bin: bin, T: seconds, Unknown: unknown, UnknownIn: unknownIn, Contract: broken}
 	if len(scores) > 0 {
 		m.D = math.Exp(logD / float64(len(scores)))
 	}

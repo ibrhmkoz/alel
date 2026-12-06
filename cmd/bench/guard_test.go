@@ -119,14 +119,14 @@ func TestJudgeChangesNamesTheFilesWhereverBenchRuns(t *testing.T) {
 		t.Fatalf("%v: %s", err, out)
 	}
 
-	changed, err := judgeChanges(t.Context(), repo, "HEAD~1")
+	changed, err := judgeChanges(t.Context(), repo, "HEAD~1", "")
 	if err != nil {
 		t.Fatal(err)
 	}
 	if got := strings.Join(changed, "|"); got != "cmd/bench/main.go" {
 		t.Errorf("changed = %q, want only cmd/bench/main.go", got)
 	}
-	_, err = judgeChanges(t.Context(), repo, "no-such-ref")
+	_, err = judgeChanges(t.Context(), repo, "no-such-ref", "")
 	if err == nil || !strings.Contains(err.Error(), "bad revision") {
 		t.Errorf("an unknown base: %v, want git's own words", err)
 	}
@@ -158,11 +158,50 @@ func TestJudgeChangesSeesNonASCIIPaths(t *testing.T) {
 		}
 	}
 
-	changed, err := judgeChanges(t.Context(), repo, "HEAD~1")
+	changed, err := judgeChanges(t.Context(), repo, "HEAD~1", "")
 	if err != nil {
 		t.Fatal(err)
 	}
 	if got := strings.Join(changed, "|"); got != "cmd/bench/é.go" {
 		t.Errorf("changed = %q, want cmd/bench/é.go", got)
+	}
+}
+
+// -guard-head names the commit to diff, so the checkout can stay at base.
+func TestGuardHeadDiffsThatCommit(t *testing.T) {
+	repo := t.TempDir()
+	git := func(args ...string) string {
+		t.Helper()
+		cmd := exec.CommandContext(t.Context(), "git", append([]string{"-c", "user.name=t", "-c", "user.email=t@t"}, args...)...)
+		cmd.Dir = repo
+		out, err := cmd.CombinedOutput()
+		if err != nil {
+			t.Fatalf("git %v: %v: %s", args, err, out)
+		}
+		return strings.TrimSpace(string(out))
+	}
+	git("init", "-q", "-b", "main")
+	writeFile(t, filepath.Join(repo, "README.md"), "x\n")
+	git("add", "-A")
+	git("commit", "-q", "-m", "base")
+	git("checkout", "-q", "-b", "change")
+	writeFile(t, filepath.Join(repo, "Makefile"), "ci:\n")
+	git("add", "-A")
+	git("commit", "-q", "-m", "judge change")
+	head := git("rev-parse", "HEAD")
+	git("checkout", "-q", "main")
+
+	t.Chdir(repo)
+	var stdout, stderr strings.Builder
+	code := cli(t.Context(), []string{"-guard", "main", "-guard-head", head}, &stdout, &stderr)
+	if code != 4 || !strings.Contains(stdout.String(), "Makefile") {
+		t.Errorf("exit %d, want 4 naming Makefile: %s%s", code, stdout.String(), stderr.String())
+	}
+
+	stdout.Reset()
+	stderr.Reset()
+	code = cli(t.Context(), []string{"-guard", "main", "-guard-head", strings.Repeat("0", 40)}, &stdout, &stderr)
+	if code != 1 {
+		t.Errorf("an unknown head: exit %d, want 1 (fail closed): %s%s", code, stdout.String(), stderr.String())
 	}
 }

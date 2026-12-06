@@ -767,3 +767,26 @@ func TestIgnoredLinesPathOutsideRoot(t *testing.T) {
 	m := &killmatrix.Matrix{Ignored: []killmatrix.Ignored{{Path: "/src/a.go", Line: 1, Reason: "r"}}}
 	assert.EqualText(t, ignoredLines(m, "relative"), "ignored  /src/a.go:1  r\n")
 }
+
+func TestReportTimeoutBudget(t *testing.T) {
+	m := &killmatrix.Matrix{
+		Mutants: []killmatrix.Mutant{
+			{ID: 1, Path: "/src/a.go", Line: 4, Col: 6, Operator: mutant.ROR, Original: "b > 0", Mutated: "b >= 0", Compiled: true},
+		},
+		Results: []killmatrix.Result{
+			{MutantID: 1, TestID: 1, Status: killmatrix.Timeout},
+		},
+		TimeoutBudget: 30 * time.Second,
+		Unrechecked:   1,
+	}
+	lines := "package a\n\nfunc f(b int) bool {\n\treturn b > 0\n}\n"
+	got := report(m, "/src", func(string) ([]byte, error) { return []byte(lines), nil })
+	assert.EqualText(t, got, `
+		timeout  a.go:4  ROR  (no test failed in time; -strict passes it)
+		  -b > 0
+		  +b >= 0
+
+		1 mutants: 0 killed, 0 survived, 0 not covered, 1 timed out, 0 did not build
+		timeout budget 30s spent: 1 timeout was not run again. Raise -timeout-budget to check it.
+	`)
+}

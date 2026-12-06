@@ -42,5 +42,8 @@ func TestUsage(t *testing.T) {
 		Timeouts: a test run that exceeds 3x its normal time + 100 ms is run again
 		with 3x that limit. A mutant that times out both times is reported as
 		timeout. It is not a kill, and -strict does not fail on it.
+		-timeout-budget 30s caps the wall time spent on timed-out runs. Once they add
+		up to it, a timeout is final: it is not run again, and the report says how
+		many were not. A mutant that only stalled once can then read as timeout.
 	`)
 }

@@ -1,0 +1,90 @@
+# One more exhaustive run of the ten corpus libraries (docs/corpus.sh): the
+# kill matrix of each, built one mutant at a time. cmd/bench reads every
+# docs/data-rerun* directory as one run and keeps only the cells all of
+# them agree on, so each run added drops more of the cells that flip with
+# load. Download the artifacts into docs/data-rerun-<run>/ and commit them.
+#
+# A/A: the same branch against itself, one run per job, for the noise of
+# the verdicts (the weighted errors of a build) against the reference.
+name: reference-run
+
+on:
+  workflow_dispatch:
+    inputs:
+      runs:
+        description: Run numbers of the exhaustive runs to make, space-separated
+        default: '3 4 5 6 7'
+      aa:
+        description: Number of A/A jobs (0 for none)
+        default: '10'
+      bench_flags:
+        description: Flags for cmd/bench in the A/A jobs
+        default: ''
+
+permissions:
+  contents: read
+
+jobs:
+  plan:
+    runs-on: ubuntu-latest
+    outputs:
+      cells: ${{ steps.cells.outputs.cells }}
+      aa: ${{ steps.cells.outputs.aa }}
+    steps:
+      - id: cells
+        env:
+          RUNS: ${{ inputs.runs }}
+          AA: ${{ inputs.aa }}
+        run: |
+          repos='glob go-humanize go-version semver shlex uuid bloom sjson decimal xstrings'
+          cells=$(for run in $RUNS; do for repo in $repos; do printf '{"run":%s,"repo":"%s"}\n' "$run" "$repo"; done; done | jq -sc .)
+          echo "cells=$cells" >> "$GITHUB_OUTPUT"
+          echo "aa=$(seq -s, 1 "${AA:-0}" | jq -Rc 'split(",") | map(select(. != ""))')" >> "$GITHUB_OUTPUT"
+
+  exhaustive:
+    needs: plan
+    if: needs.plan.outputs.cells != '[]'
+    runs-on: ubuntu-latest
+    timeout-minutes: 360
+    strategy:
+      fail-fast: false
+      matrix:
+        cell: ${{ fromJSON(needs.plan.outputs.cells) }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/toolchain
+        with:
+          tools: go
+      - name: Kill matrix
+        run: JOBS=4 OUT=docs/data-rerun-${{ matrix.cell.run }} docs/corpus.sh ${{ matrix.cell.repo }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: run-${{ matrix.cell.run }}-${{ matrix.cell.repo }}
+          path: docs/data-rerun-${{ matrix.cell.run }}/${{ matrix.cell.repo }}
+
+  aa:
+    needs: plan
+    if: needs.plan.outputs.aa != '[]'
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        number: ${{ fromJSON(needs.plan.outputs.aa) }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: ./.github/actions/toolchain
+        with:
+          tools: go
+      - name: A/A
+        run: |
+          mkdir -p .bench
+          # No rerun of the delta (-confirm-reps 0): the noise is one run's.
+          make bench BASE=HEAD BENCH_OUT=$PWD/.bench/aa.ndjson BENCH_FLAGS='-confirm-reps 0 ${{ inputs.bench_flags }}' | tee .bench/aa.out || true
+          { echo '```'; cat .bench/aa.out; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: aa-${{ matrix.number }}
+          path: .bench/aa.ndjson

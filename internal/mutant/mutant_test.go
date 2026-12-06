@@ -120,10 +120,10 @@ func Load(name string) ([]byte, error) {
 }
 `,
 			want: `
-				discount.go:7:5 COR err != nil → true
-				discount.go:7:5 COR err != nil → false
-				discount.go:7:9 ERR err != nil → err == nil
-				discount.go:8:15 ERR return nil, err → return nil, nil
+				discount.go:7:5 COR err != nil → true [error path]
+				discount.go:7:5 COR err != nil → false [error path]
+				discount.go:7:9 ERR err != nil → err == nil [error path]
+				discount.go:8:15 ERR return nil, err → return nil, nil [error path]
 			`,
 		},
 		{

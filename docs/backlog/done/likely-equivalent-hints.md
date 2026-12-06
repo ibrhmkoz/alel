@@ -1,7 +1,6 @@
 ---
 title: "Say when a survivor is likely equivalent, so -strict needs fewer ignores"
-status: in-progress
-assignee: likely-equivalent-hints
+status: done
 labels: [cli, metric]
 ---
 

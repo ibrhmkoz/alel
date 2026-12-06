@@ -254,6 +254,31 @@ selection, `-j 1` and extreme runs), verdicts of three services
 
 ## Done
 
+### Hint on survivors in an error path
+
+`alel` prints `(error path: needs a test where the call fails)` on a
+survivor in the condition or body of `if err != nil { ...; return }`
+(`mutant.Mutant.ErrorPath`). It says what test is missing. It does not
+say the mutant is equivalent.
+
+The 124 `//alel:ignore` lines outside tests, by shape
+(`docs/ignore_shapes.py`):
+
+| shape | lines | decision |
+|---|---|---|
+| error path (OS call fails, file just read) | 55 | hint; no skip |
+| other (no common shape) | 33 | none |
+| "changes cost, not verdicts" (caching, batching) | 22 | drop: only a reader knows |
+| driver wiring | 9 | drop: `func main` is arid already |
+| invariant bound (`id > 0`, `r <= 0`, sort order) | 5 | drop: needs data flow |
+
+On the 50 adjudicated labels, 6 survivors sit in an error path: 4 useful
+(a missing test), 2 unproductive, 0 equivalent. So a skip would hide 4
+real gaps in 6, and "likely equivalent" would be wrong 4 times in 6. The
+hint stays neutral for that reason. Sorted neighbors (inbox
+`sorted-neighbor-equivalent`): 1 ignore, 0 labels. Not worth a rule
+without a corpus count; dropped until one shows up twice.
+
 ### Timeout budget (`-timeout-budget`)
 
 Done (backlog item 13), opt-in, off by default. `-timeout-budget 30s`

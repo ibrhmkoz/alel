@@ -609,9 +609,6 @@ func (r Runner) recheck(ctx context.Context, dir, bin string, tests []killmatrix
 // it returns "" and every mutant builds on its own.
 func (r Runner) buildSchema(ctx context.Context, pkg *packages.Package, dir, tmp string, sources []source, mutants []killmatrix.Mutant, skip []bool) (string, error) {
 	work := filepath.Join(tmp, strings.ReplaceAll(pkg.PkgPath, "/", "_")+".schema")
-	if err := os.MkdirAll(work, 0o700); err != nil {
-		return "", err
-	}
 	// Embed's helpers are generic; a file older than Go 1.18 cannot call them.
 	old := pkg.Module == nil || pkg.Module.GoVersion == "" || version.Compare("go"+pkg.Module.GoVersion, "go1.21") < 0
 	dropped := map[int]bool{}

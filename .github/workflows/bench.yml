@@ -66,6 +66,7 @@ jobs:
             internal/mutant/**
             internal/mutate/**
             internal/overlay/**
+            internal/schemabuild/**
             internal/schemata/**
             internal/verdictcache/**
             pkg/adequacy/**

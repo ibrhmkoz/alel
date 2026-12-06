@@ -98,7 +98,7 @@ All new packages go under `internal/`. They know alel's names (`ALEL`,
 | `mutant` | the mutants of a Go file | `Find`, `Apply`, `Mutant`, `Operator`, `Readable`; `Change`, `Relational`, `Arithmetic`, `Negate`, `Fit` for `schemata` | the operators; which mutants are equivalent or always true or false; `alel:ignore` | which to run |
 | `schemata` | one source file with many mutants built in, switched on by an env var (mutant schemata, ISSTA 1993), and the reach file it writes | `Embed`, `Runtime`, `WithGo121`, `EnvVar`, `ReachEnvVar`, `ParseReach(data) Reach`; `Reach.Reached(id)`, `Reach.Infected(id)` | the generated code, its runtime, and the file format; the one decoder of it | which mutants to embed, where to write the files |
 | `overlay` | the files `go build -overlay` reads, to build with some files replaced | `Write(work string, replace map[string][]byte) (file string, err error)` | the overlay json, the temp files, the names under `work` | which files, what is in them, the build and its gate |
-| `schemabuild` | a test binary with mutants built in, whatever the compiler thinks of them (a mutant is an id, file and line: it takes them from the caller's rows) | `Build(ctx, Input) (Result, error)`; `Result{Bin, Embedded []bool, Attempts int, Output []byte}` | the retry that drops mutants on the lines the compiler names; the cap of five tries; no binary when it cannot | which mutants to try; the `gate` is taken around the whole `Build`, as `mutate` takes it around `gotest.Build` for a single mutant |
+| `schemabuild` | a test binary with mutants built in, whatever the compiler thinks of them (a mutant is an id, file and line: it takes them from the caller's rows) | `Build(ctx, Input) (Result, error)`; `Result{Bin, Embedded []bool, Attempts int, Output []byte}`, `Result.Count` | the retry that drops mutants on the lines the compiler names; the cap of five tries; no binary when it cannot | which mutants to try; the `gate` is taken around the whole `Build`, as `mutate` takes it around `gotest.Build` for a single mutant |
 | `killmatrix` | the kill matrix as data | `Matrix`, `Mutant`, `Test`, `Result`, `Status`, `Verdict`, `Ignored`; `Verdicts`, `Passed`, `PassedBy`; `Append`; `String`; `Write`, `Read` | the table format, what a verdict is, how matrices add up (id offsets) | how a matrix is computed |
 | `verdictcache` | verdicts of a package kept between runs, and which of them still hold | `Store{Dir}`; `NewSnapshot(settings, print, mutants)`; `Store.Plan(pkg, Snapshot) *Plan`; `Plan.Exact`, `Holds`, `Replay`, `Reuse`; `Store.Save(pkg, *Plan, matrix)` (the plan carries the killers it reused, so a reused kill is saved with its killer and can be reused again) | the file layout, the atomic write, the format version (it goes into the key), the reuse rules (exact hit; kills whose test did not change). A torn or foreign file is a miss, and the next Save replaces it | `settings`: which of the run's settings change a verdict |
 | `baseline` | which tests of a binary are stable, how long they take, what they reach | `Measure(ctx, run, pkg, top, runs, reach) ([]killmatrix.Test, schemata.Reach)`; `States(top, reports)`; `Run` is the one role func | flaky is some runs fail, failing is none pass; the median time; a binary that crashes before it reports is one failing test | what one run costs and how many go at once (inside the `Run` the caller passes), where the reach file goes |
@@ -327,6 +327,13 @@ is small, and the item gets cheaper.
   compile error. (A `Build` that did both would hide that difference, and
   `schemabuild` retries on compile errors only.) `bytes` replace paths on
   disk in the map: the schema build no longer writes files itself.
+- **Step 7.** `schemabuild.Build(ctx, Input) (Result, error)`. `Input`
+  carries the files, the mutants (id, file, line, skip), the work
+  directory, `OldGo`, and a `Build` func that holds the caller's gate.
+  `Result` has the binary, which mutants are in it, the attempts and the
+  compiler's output. The package imports `overlay` and `schemata` only
+  (not `mutant`: it takes ids, files and lines). `mutate` keeps the log
+  lines and the `BuildMS` share.
 - **Step 11, last: names.** The owner wants short, warm, one-word names in
   the style of BurntSushi's libraries (`walkdir`, `memchr`, `globset`,
   `bstr`, `jiff`, `fst`, `ignore`, `termcolor`), not `killmatrix`,

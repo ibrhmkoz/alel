@@ -10,8 +10,10 @@ import (
 
 // judge lists what scores a build: this command and the repo packages it
 // imports, the reference matrices and held-out faults (docs/data*), the
-// labels, the corpus pins, the scripts and workflows that run them or
-// enforce them (bench, ci, judge-guard), and the module files. The gate reads them from the base commit. A pull request
+// labels, the corpus pins, the scripts that run them, everything under
+// .github (workflows run or enforce the gate), the Makefile and linter
+// config that ci runs, and the toolchain and module files. mise.toml can
+// set environment variables for the bench step. The gate reads them from the base commit. A pull request
 // that changes one cannot be judged by its own change.
 //
 // Packages that cmd/bench reaches only through internal/killmatrix, such as
@@ -25,10 +27,11 @@ var judge = []string{
 	"docs/labels/",
 	"docs/corpus.sh",
 	"scripts/bench",
-	".github/workflows/bench.yml",
-	".github/workflows/ci.yml",
-	".github/workflows/judge-guard.yml",
-	".github/actions/toolchain/",
+	".github/",
+	"Makefile",
+	".golangci.yml",
+	"mise.toml",
+	"mise.lock",
 	"go.mod",
 	"go.sum",
 }

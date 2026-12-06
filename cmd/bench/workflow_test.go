@@ -115,3 +115,15 @@ func TestJudgeGuardWorkflowIsSafeOnPullRequestTarget(t *testing.T) {
 		t.Errorf("go build at %d, git checkout at %d: build the guard from the base first", build, checkout)
 	}
 }
+
+// mise-action exports the PR's mise.toml [env] before the bench step, so
+// the step must not trust variables the script reads.
+func TestBenchStepClearsTheScriptsVariables(t *testing.T) {
+	data, err := os.ReadFile("../../.github/workflows/bench.yml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(data), "unset JUDGE NOISE BENCH_FLAGS BASH_ENV") {
+		t.Error("bench.yml's Bench step must unset JUDGE NOISE BENCH_FLAGS BASH_ENV")
+	}
+}

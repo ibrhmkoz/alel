@@ -9,6 +9,9 @@
 name: reference-run
 
 on:
+  push:
+    branches: [backlog/bench-reference-stable]
+    paths: ['.github/workflows/reference-run.yml']
   workflow_dispatch:
     inputs:
       runs:
@@ -33,8 +36,8 @@ jobs:
     steps:
       - id: cells
         env:
-          RUNS: ${{ inputs.runs }}
-          AA: ${{ inputs.aa }}
+          RUNS: ${{ inputs.runs || '3 4 5 6 7' }}
+          AA: ${{ inputs.aa || '10' }}
         run: |
           repos='glob go-humanize go-version semver shlex uuid bloom sjson decimal xstrings'
           cells=$(for run in $RUNS; do for repo in $repos; do printf '{"run":%s,"repo":"%s"}\n' "$run" "$repo"; done; done | jq -sc .)

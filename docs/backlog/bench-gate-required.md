@@ -1,6 +1,7 @@
 ---
 title: Make the bench gate required and out of the PR's reach
-status: open
+status: in-progress
+assignee: bench-gate-required
 labels: [ci, metric]
 ---
 

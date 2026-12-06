@@ -40,6 +40,31 @@ func TestNameStartingWithADigitIsRefusedWithAHint(t *testing.T) {
 	assert.EqualText(t, fmt.Sprint(err), want)
 }
 
+// A name boxd accepts passes the name check and reaches the next one.
+func TestNamesBoxdAcceptsPassTheNameCheck(t *testing.T) {
+	for _, name := range []string{"ab", "a0", "a--b", "item-13-x", strings.Repeat("a", 63)} {
+		_, err := petek.Up(t.Context(), name, petek.Config{})
+
+		assert.EqualText(t, fmt.Sprint(err), "no snapshot or repo dir")
+	}
+}
+
+// The hint must name something boxd accepts, so it is left out when
+// "item-" plus the name is still bad.
+func TestNoHintWhenTheHintedNameWouldBeBad(t *testing.T) {
+	for _, name := range []string{"13-Foo", "13-x-", "13_x", "1" + strings.Repeat("a", 58)} {
+		_, err := petek.Up(t.Context(), name, petek.Config{})
+
+		if strings.Contains(fmt.Sprint(err), "try") {
+			t.Errorf("%q: %v", name, err)
+		}
+	}
+	_, err := petek.Up(t.Context(), "1"+strings.Repeat("a", 57), petek.Config{})
+	if !strings.Contains(fmt.Sprint(err), `try "item-1`) {
+		t.Errorf("longest hintable name: %v", err)
+	}
+}
+
 func TestUpNeedsASnapshotAndADir(t *testing.T) {
 	for _, cfg := range []petek.Config{
 		{TTL: "7d", Dir: "/home/boxd/alel"},

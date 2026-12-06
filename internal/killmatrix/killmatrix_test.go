@@ -489,28 +489,44 @@ func TestSchemataSideEffects(t *testing.T) {
 
 func TestIgnoredIsDedupedAndSorted(t *testing.T) {
 	t.Parallel()
-	// Every mutant is ignored and none runs. Mutants of one line count once.
-	// Choose lists them last to first, so the lines come back unsorted.
-	ignoreAll := func(_ string, ms []mutant.Mutant) (keep, ignored []int) {
+	dir := t.TempDir()
+	files := map[string]string{
+		"go.mod": "module example.com/ign\n\ngo 1.21\n",
+		// Both files ignore line 4. a.go also ignores line 8, so sorting by
+		// line alone would put b.go:4 before a.go:8. Each ignored line holds
+		// several mutants, which count once.
+		"a.go":        "package ign\n\nfunc A(x int) bool {\n\treturn x > 0 //alel:ignore first reason\n}\n\nfunc B(x int) bool {\n\treturn x < 0 && x > -9 //alel:ignore second reason\n}\n",
+		"b.go":        "package ign\n\nfunc C(x int) bool {\n\treturn x > 1 //alel:ignore third reason\n}\n",
+		"ign_test.go": "package ign\n\nimport \"testing\"\n\nfunc TestA(t *testing.T) { _ = A(1) }\n",
+	}
+	for name, content := range files {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(content), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// Choose lists the ignored mutants last to first, so lines come back unsorted.
+	ignoreMarked := func(_ string, ms []mutant.Mutant) (keep, ignored []int) {
 		for i := range slices.Backward(ms) {
-			ignored = append(ignored, i)
+			if ms[i].Arid == "alel:ignore" {
+				ignored = append(ignored, i)
+			}
 		}
 		return nil, ignored
 	}
-	r := killmatrix.Runner{Workers: runtime.NumCPU(), TimeoutPad: time.Second, Schemata: true, Select: true, FailFast: true, Choose: ignoreAll}
-	m := run(t, r, "testdata", "./loop", "./discount")
+	r := killmatrix.Runner{Workers: runtime.NumCPU(), TimeoutPad: time.Second, Schemata: true, Select: true, FailFast: true, Choose: ignoreMarked}
+	m := run(t, r, dir, ".")
 	var b strings.Builder
 	for _, ig := range m.Ignored {
-		fmt.Fprintf(&b, "%s:%d\n", filepath.Base(ig.Path), ig.Line)
+		fmt.Fprintf(&b, "%s:%d  %s\n", strings.TrimPrefix(ig.Path, dir+"/"), ig.Line, ig.Reason)
 	}
 	assert.EqualText(t, b.String(), `
-		discount.go:5
-		discount.go:6
-		loop.go:10
-		loop.go:13
-		loop.go:20
-		loop.go:32
+		a.go:4  first reason
+		a.go:8  second reason
+		b.go:4  third reason
 	`)
+	if !filepath.IsAbs(m.Ignored[0].Path) {
+		t.Errorf("path %q is not absolute", m.Ignored[0].Path)
+	}
 	if len(m.Mutants) != 0 {
 		t.Errorf("%d mutants ran, want none", len(m.Mutants))
 	}

@@ -1,6 +1,8 @@
 package main
 
 import (
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -110,5 +112,40 @@ func TestWorstRepKeepsTheBrokenContract(t *testing.T) {
 	}
 	if clean.worse(broken) {
 		t.Error("a rep with errors is worse than one that broke a contract")
+	}
+}
+
+// #19 through the CLI: with -contract-repo, a build runs once more with
+// -all on that repository, before the timed reps, and its default run must
+// lie inside it.
+func TestCLIFailsABuildWhoseDefaultRunIsOutsideAll(t *testing.T) {
+	corpus, ref, rerun := t.TempDir(), t.TempDir(), t.TempDir()
+	writeFile(t, filepath.Join(corpus, "m", "go.mod"), "module example.com/m\n\ngo 1.21\n")
+	if err := refMatrix(false).Write(filepath.Join(ref, "m")); err != nil {
+		t.Fatal(err)
+	}
+	if err := refMatrix(true).Write(filepath.Join(rerun, "m")); err != nil {
+		t.Fatal(err)
+	}
+	// split shows the survivor of line 4 in default mode, and drops it from -all.
+	writeFile(t, filepath.Join(corpus, "m", "split.json"), line(reported(1, "p.go", "killed"))+line(reported(4, "sub/s.go", "survived")))
+	writeFile(t, filepath.Join(corpus, "m", "split.all.json"), line(reported(1, "p.go", "killed")))
+	writeFile(t, filepath.Join(corpus, "m", "whole.json"), line(reported(1, "p.go", "killed"))+line(reported(4, "sub/s.go", "survived")))
+	writeFile(t, filepath.Join(corpus, "m", "whole.all.json"), line(reported(1, "p.go", "killed"))+line(reported(4, "sub/s.go", "survived"))+line(reported(2, "p.go", "killed")))
+	fake := func(name string) string {
+		path := filepath.Join(t.TempDir(), name)
+		script := "#!/bin/sh\ncase \"$*\" in *' -all '*) cat " + name + ".all.json;; *) cat " + name + ".json;; esac\n"
+		if err := os.WriteFile(path, []byte(script), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		return path
+	}
+	var stdout, stderr strings.Builder
+	code := cli(t.Context(), []string{"-corpus", corpus, "-ref", ref, "-rerun", rerun, "-repos", "m", "-reps", "1", "-j", "1", "-seeds", "1", "-contract-repo", "m", "whole=" + fake("whole"), "split=" + fake("split")}, &stdout, &stderr)
+	if code != 3 {
+		t.Fatalf("exit %d: %s%s", code, stdout.String(), stderr.String())
+	}
+	if !strings.Contains(stdout.String(), "contract broken (m: sub/s.go:4 is not in -all)") {
+		t.Errorf("the output does not name the broken contract: %s", stdout.String())
 	}
 }

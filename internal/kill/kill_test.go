@@ -990,8 +990,9 @@ func TestABinaryThatDiesBeforeAnyTestStartsKillsTheOnlyTestInTheBatch(t *testing
 	t.Parallel()
 	r := runner(t, "INIT 1 crash\n")
 	r.FailFast = true
-	// The wrong path asks for the same batch again and again: a deadline ends it.
-	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	// The wrong path asks for the same batch again and again: a deadline ends it,
+	// sooner than the limit alel gives the test, so that it counts as a kill.
+	ctx, cancel := context.WithTimeout(t.Context(), 250*time.Millisecond)
 	defer cancel()
 	got, err := r.Tests(ctx, killmatrix.Mutant{ID: 1, Compiled: true}, tests("TestA"), nil, nil, nil)
 	if err != nil {

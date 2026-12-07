@@ -31,8 +31,6 @@ func (c *cachedImporter) Import(path string) (*types.Package, error) {
 	return pkg, err
 }
 
-// loadStdlib loads the stdlib packages TestEmbedTypeChecks needs in one
-// packages.Load call.
 var loadStdlib = sync.OnceValues(func() ([]*packages.Package, error) {
 	cfg := &packages.Config{Mode: packages.NeedName | packages.NeedFiles | packages.NeedSyntax | packages.NeedTypes | packages.NeedTypesInfo | packages.NeedImports | packages.NeedDeps}
 	return packages.Load(cfg, "cmp", "os", "strconv", "sort", "strings", "net/url", "encoding/csv", "text/tabwriter", "path", "bufio")

@@ -1,0 +1,504 @@
+package pkgmutate_test
+
+import (
+	"bytes"
+	"context"
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"golang.org/x/tools/go/packages"
+
+	"github.com/ibrhmkoz/alel/internal/kill"
+	"github.com/ibrhmkoz/alel/internal/killmatrix"
+	"github.com/ibrhmkoz/alel/internal/mutant"
+	"github.com/ibrhmkoz/alel/internal/pkgmutate"
+	"github.com/ibrhmkoz/alel/internal/verdictcache"
+	"github.com/ibrhmkoz/alel/pkg/assert"
+	"github.com/ibrhmkoz/alel/pkg/fingerprint"
+)
+
+const discountGo = `package disc
+
+func Discount(price int, vip bool) int {
+	if price > 100 && vip {
+		return price - 20
+	}
+	return price
+}
+`
+
+const discountTestGo = `package disc
+
+import "testing"
+
+func TestVIPOver100(t *testing.T) {
+	if got := Discount(120, true); got != 100 {
+		t.Fatalf("got %d, want 100", got)
+	}
+}
+
+func TestRegularOver100(t *testing.T) {
+	if got := Discount(120, false); got != 120 {
+		t.Fatalf("got %d, want 120", got)
+	}
+}
+
+func TestVIPUnder100(t *testing.T) {
+	if got := Discount(80, true); got != 80 {
+		t.Fatalf("got %d, want 80", got)
+	}
+}
+`
+
+// module writes files under a new directory with a go.mod and returns it.
+func module(t *testing.T, files map[string]string) string {
+	t.Helper()
+	dir := t.TempDir()
+	files["go.mod"] = "module example.com/disc\n\ngo 1.21\n"
+	for name, content := range files {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(content), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return dir
+}
+
+// load keeps the package of dir loaded the way Run wants it.
+func load(t *testing.T, dir string) *packages.Package {
+	t.Helper()
+	pkgs, err := packages.Load(&packages.Config{
+		Dir:  dir,
+		Mode: packages.NeedName | packages.NeedFiles | packages.NeedSyntax | packages.NeedTypes | packages.NeedTypesInfo | packages.NeedModule,
+	}, ".")
+	if err != nil {
+		t.Fatal(err)
+	}
+	return pkgs[0]
+}
+
+var fast = pkgmutate.Options{
+	BaselineRuns: 1,
+	Schemata:     true,
+	Select:       true,
+	Kill:         kill.Policy{FailFast: true, TimeoutPad: 500 * time.Millisecond},
+	Workers:      2,
+}
+
+func TestRunOfOnePackageGivesItsMatrix(t *testing.T) {
+	dir := module(t, map[string]string{"discount.go": discountGo, "discount_test.go": discountTestGo})
+	pending, err := pkgmutate.Run(t.Context(), load(t, dir), fast)
+	if err != nil {
+		t.Fatal(err)
+	}
+	m, err := pending.Settle(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	assert.Prints(t, m, `
+	example.com/disc
+	  T1 TestVIPOver100
+	  T2 TestRegularOver100
+	  T3 TestVIPUnder100
+
+	      T1 T2 T3
+	  M1  .  K      discount.go:4:5 COR price > 100 && vip → true
+	  M2  K         discount.go:4:5 COR price > 100 && vip → false
+	  M3  K         discount.go:4:11 ROR price > 100 → price < 100
+	  M4  K         discount.go:4:11 ROR price > 100 → price <= 100
+	  M5  .  .  .   discount.go:4:11 ROR price > 100 → price >= 100
+	  M6  K         discount.go:4:11 ROR price > 100 → price == 100
+	  M7  .  .  K   discount.go:4:11 ROR price > 100 → price != 100
+	  M8  .  K      discount.go:4:17 COR price > 100 && vip → price > 100 || vip
+	  M9  K         discount.go:5:16 AOR price - 20 → price + 20
+	  M10 K         discount.go:5:16 AOR price - 20 → price * 20
+	  M11 K         discount.go:5:16 AOR price - 20 → price / 20
+	  M12 K         discount.go:5:16 AOR price - 20 → price % 20
+`)
+}
+
+// Every kill is decided at once, so nothing is left to Settle and Run
+// removes the directory it made.
+func TestRunRemovesItsOwnDirectoryWhenNothingIsOpen(t *testing.T) {
+	tmp := t.TempDir()
+	t.Setenv("TMPDIR", tmp)
+	dir := module(t, map[string]string{"discount.go": discountGo, "discount_test.go": discountTestGo})
+	pending, err := pkgmutate.Run(t.Context(), load(t, dir), fast)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !pending.Settled() {
+		t.Error("Settled() = false, want true")
+	}
+	left, err := filepath.Glob(filepath.Join(tmp, "pkgmutate*"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(left) != 0 {
+		t.Errorf("directories left after Run: %v", left)
+	}
+}
+
+func TestSettleTwiceGivesTheSameMatrixAndAddsNothing(t *testing.T) {
+	dir := module(t, map[string]string{"discount.go": discountGo, "discount_test.go": discountTestGo})
+	pending, err := pkgmutate.Run(t.Context(), load(t, dir), fast)
+	if err != nil {
+		t.Fatal(err)
+	}
+	first, err := pending.Settle(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	results := len(first.Results)
+	second, err := pending.Settle(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if second != first {
+		t.Error("second Settle returned another matrix")
+	}
+	if len(second.Results) != results || results == 0 {
+		t.Errorf("results: %d then %d, want the same and not zero", results, len(second.Results))
+	}
+}
+
+// The gate is taken around every build and test process.
+func TestRunTakesTheGateAroundEveryProcess(t *testing.T) {
+	dir := module(t, map[string]string{"discount.go": discountGo, "discount_test.go": discountTestGo})
+	var inFlight, highest, taken atomic.Int64
+	slots := make(chan struct{}, 2)
+	opts := fast
+	opts.Workers = 4
+	opts.Gate = func() func() {
+		slots <- struct{}{}
+		taken.Add(1)
+		n := inFlight.Add(1)
+		for {
+			h := highest.Load()
+			if n <= h || highest.CompareAndSwap(h, n) {
+				break
+			}
+		}
+		return func() {
+			inFlight.Add(-1)
+			<-slots
+		}
+	}
+	pending, err := pkgmutate.Run(t.Context(), load(t, dir), opts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := pending.Settle(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if taken.Load() == 0 {
+		t.Error("the gate was never taken")
+	}
+	if highest.Load() > 2 {
+		t.Errorf("%d processes at once, the gate holds 2", highest.Load())
+	}
+}
+
+// The verdicts are saved by Settle, not before, and the next Run replays them.
+func TestTheCacheIsSavedBySettleAndReplayed(t *testing.T) {
+	dir := module(t, map[string]string{"discount.go": discountGo, "discount_test.go": discountTestGo})
+	prints, err := fingerprint.Load(t.Context(), dir, ".")
+	if err != nil {
+		t.Fatal(err)
+	}
+	cacheDir := t.TempDir()
+	opts := fast
+	opts.Cache = verdictcache.Store{Dir: cacheDir}
+	opts.Print = prints["example.com/disc"]
+	pending, err := pkgmutate.Run(t.Context(), load(t, dir), opts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	files, err := os.ReadDir(cacheDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(files) != 0 {
+		t.Fatalf("%d cache files before Settle, want 0", len(files))
+	}
+	first, err := pending.Settle(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	files, err = os.ReadDir(cacheDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(files) != 1 {
+		t.Fatalf("%d cache files after Settle, want 1", len(files))
+	}
+	again, err := pkgmutate.Run(t.Context(), load(t, dir), opts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	second, err := again.Settle(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	assert.EqualText(t, fmt.Sprint(second.Verdicts()), fmt.Sprint(first.Verdicts()))
+	for _, mu := range second.Mutants {
+		if mu.BuildMS != 0 {
+			t.Fatalf("M%d: BuildMS = %v on a replay, want 0", mu.ID, mu.BuildMS)
+		}
+	}
+}
+
+func TestAGeneratedFileIsSkipped(t *testing.T) {
+	dir := module(t, map[string]string{
+		"discount.go":      discountGo,
+		"discount_test.go": discountTestGo,
+		"gen.go":           "// Code generated by hand. DO NOT EDIT.\n\npackage disc\n\nfunc Gen(a, b int) bool { return a > b }\n",
+	})
+	pending, err := pkgmutate.Run(t.Context(), load(t, dir), fast)
+	if err != nil {
+		t.Fatal(err)
+	}
+	m, err := pending.Settle(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(m.Skipped) != 1 || filepath.Base(m.Skipped[0]) != "gen.go" {
+		t.Errorf("Skipped = %v, want gen.go", m.Skipped)
+	}
+	for _, mu := range m.Mutants {
+		if mu.File == "gen.go" {
+			t.Errorf("M%d is in the generated file", mu.ID)
+		}
+	}
+}
+
+func TestAPackageWithoutTestsHasAnEmptyMatrix(t *testing.T) {
+	dir := module(t, map[string]string{"discount.go": discountGo})
+	pending, err := pkgmutate.Run(t.Context(), load(t, dir), fast)
+	if err != nil {
+		t.Fatal(err)
+	}
+	m, err := pending.Settle(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(m.Mutants) != 0 || len(m.Tests) != 0 || len(m.Results) != 0 {
+		t.Errorf("mutants=%d tests=%d results=%d, want an empty matrix", len(m.Mutants), len(m.Tests), len(m.Results))
+	}
+}
+
+// A kill that fails alongside the original stays open. The binary stays on
+// disk until Settle, which decides it and removes the directory.
+func TestAnOpenKillKeepsTheDirectoryUntilSettle(t *testing.T) {
+	tmp := t.TempDir()
+	t.Setenv("TMPDIR", tmp)
+	loadGo, err := os.ReadFile("../mutate/testdata/load/load.go")
+	if err != nil {
+		t.Fatal(err)
+	}
+	loadTestGo, err := os.ReadFile("../mutate/testdata/load/load_test.go")
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := module(t, map[string]string{"load.go": string(loadGo), "load_test.go": string(loadTestGo)})
+	opts := fast
+	opts.Workers = 1
+	opts.Kill = kill.Policy{Confirm: true, TimeoutPad: 500 * time.Millisecond}
+	opts.Select = false
+	pending, err := pkgmutate.Run(t.Context(), load(t, dir), opts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() {
+		markers, _ := filepath.Glob(filepath.Join(tmp, "killmatrix-load-*"))
+		for _, m := range markers {
+			_ = os.Remove(m)
+		}
+	}()
+	if pending.Settled() {
+		t.Fatal("Settled() = true, want a kill left open")
+	}
+	left, err := filepath.Glob(filepath.Join(tmp, "pkgmutate*"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(left) != 1 {
+		t.Fatalf("directories before Settle: %v, want 1", left)
+	}
+	cancelled, cancel := context.WithCancel(t.Context())
+	cancel()
+	if _, err := pending.Settle(cancelled); err == nil {
+		t.Fatal("Settle succeeded with its context ended")
+	}
+	if pending.Settled() {
+		t.Fatal("Settled() = true after a Settle that failed")
+	}
+	m, err := pending.Settle(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !pending.Settled() {
+		t.Error("Settled() = false after Settle")
+	}
+	left, err = filepath.Glob(filepath.Join(tmp, "pkgmutate*"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(left) != 0 {
+		t.Errorf("directories after Settle: %v, want none", left)
+	}
+	assert.Prints(t, m, `
+	example.com/disc
+	  T1 TestPick
+
+	     T1
+	  M1 .   load.go:8:5 COR n > 0 → true
+	  M2 K   load.go:8:5 COR n > 0 → false
+	  M3 K   load.go:8:7 ROR n > 0 → n < 0
+	  M4 K   load.go:8:7 ROR n > 0 → n <= 0
+	  M5 .   load.go:8:7 ROR n > 0 → n >= 0
+	  M6 K   load.go:8:7 ROR n > 0 → n == 0
+	  M7 .   load.go:8:7 ROR n > 0 → n != 0
+`)
+}
+
+// The zero Options are the defaults: three baseline runs find a test that
+// fails once as flaky, and a pad of one second leaves a slow mutant run time.
+func TestZeroOptionsUseTheDefaults(t *testing.T) {
+	dir := module(t, map[string]string{
+		"p.go": `package disc
+func F(x int) bool { return x > 0 }
+`,
+		"p_test.go": `package disc
+import ("os"; "testing"; "time")
+func TestF(t *testing.T) {
+	if id := os.Getenv("ALEL"); id != "" && id != "0" {
+		time.Sleep(80 * time.Millisecond)
+	}
+	if !F(2) { t.Fatal() }
+}
+func TestTransient(t *testing.T) {
+	if _, err := os.Stat("once"); err != nil {
+		_ = os.WriteFile("once", nil, 0o600)
+		t.Fatal("once")
+	}
+	if !F(2) { t.Fatal() }
+}
+`,
+	})
+	pending, err := pkgmutate.Run(t.Context(), load(t, dir), pkgmutate.Options{
+		Schemata: true,
+		Choose: func(_ string, ms []mutant.Mutant) ([]int, []int) {
+			for i, m := range ms {
+				if m.Mutated == "x >= 0" {
+					return []int{i}, nil
+				}
+			}
+			return nil, nil
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	m, err := pending.Settle(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := m.Verdicts()[1]; got != killmatrix.VerdictSurvived {
+		t.Errorf("verdict = %s, want survived: the 80 ms run fits the default pad", got)
+	}
+	if m.Tests[1].State != killmatrix.Flaky {
+		t.Errorf("TestTransient state = %s, want flaky: three baseline runs, one fails", m.Tests[1].State)
+	}
+}
+
+func TestRunLogsALinePerPackage(t *testing.T) {
+	dir := module(t, map[string]string{"discount.go": discountGo, "discount_test.go": discountTestGo})
+	var log bytes.Buffer
+	opts := fast
+	opts.Log = &log
+	pending, err := pkgmutate.Run(t.Context(), load(t, dir), opts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := pending.Settle(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(log.String(), "example.com/disc: 3 top-level tests, 3 leaves, 12 mutants") {
+		t.Errorf("log = %q", log.String())
+	}
+}
+
+// A Work directory the caller gives is used and left alone.
+func TestRunBuildsInTheGivenWorkDirectory(t *testing.T) {
+	dir := module(t, map[string]string{"discount.go": discountGo, "discount_test.go": discountTestGo})
+	work := t.TempDir()
+	opts := fast
+	opts.Work = work
+	pending, err := pkgmutate.Run(t.Context(), load(t, dir), opts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := pending.Settle(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	entries, err := os.ReadDir(work)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(entries) == 0 {
+		t.Error("nothing was built in Work")
+	}
+}
+
+func TestRunFailsWhenItCannotMakeADirectory(t *testing.T) {
+	t.Setenv("TMPDIR", filepath.Join(t.TempDir(), "missing"))
+	dir := module(t, map[string]string{"discount.go": discountGo, "discount_test.go": discountTestGo})
+	if _, err := pkgmutate.Run(t.Context(), load(t, dir), fast); err == nil {
+		t.Fatal("Run succeeded without a place to build in")
+	}
+}
+
+type cancelOnMatch struct {
+	mu     sync.Mutex
+	buf    bytes.Buffer
+	substr string
+	cancel context.CancelFunc
+}
+
+func (w *cancelOnMatch) Write(p []byte) (int, error) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	w.buf.Write(p)
+	if strings.Contains(w.buf.String(), w.substr) {
+		w.cancel()
+	}
+	return len(p), nil
+}
+
+// The run is cancelled once the baseline is done: Run fails and takes its
+// directory with it.
+func TestARunThatFailsRemovesItsDirectory(t *testing.T) {
+	tmp := t.TempDir()
+	t.Setenv("TMPDIR", tmp)
+	dir := module(t, map[string]string{"discount.go": discountGo, "discount_test.go": discountTestGo})
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	opts := fast
+	opts.Log = &cancelOnMatch{substr: "3 top-level tests", cancel: cancel}
+	if _, err := pkgmutate.Run(ctx, load(t, dir), opts); err == nil {
+		t.Fatal("Run succeeded after its context ended")
+	}
+	left, err := filepath.Glob(filepath.Join(tmp, "pkgmutate*"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(left) != 0 {
+		t.Errorf("directories left after a failed Run: %v", left)
+	}
+}

@@ -1,13 +1,12 @@
-// Package mutate runs the tests of Go packages against their mutants and
-// returns the kill matrix (package killmatrix): which test kills which
-// mutant.
+// Package pkgmutate runs the whole mutation pipeline for one loaded Go
+// package: find its mutants, choose, reuse cached verdicts, build, measure
+// the baseline, pick and kill. It returns the package's kill matrix once
+// the kills that need a quiet machine are settled.
 //
-// By default it is the slow, simple reference that faster mutation testing
-// is checked against: each mutant gets its own build, each test runs alone,
-// and no mutant or test is skipped. The Runner's settings turn on the
-// cheaper strategies, such as one build for all mutants and stopping at the
-// first kill.
-package mutate
+// It decides the order of the pipeline and nothing about many packages:
+// loading them, sharing one throttle and one timeout budget, and merging
+// the matrices belong to the caller.
+package pkgmutate
 
 import (
 	"cmp"
@@ -39,7 +38,7 @@ import (
 	"github.com/ibrhmkoz/alel/pkg/gotest"
 )
 
-// Candidate is a mutant on offer to Runner.Pick with what the baseline
+// Candidate is a mutant on offer to Options.Pick with what the baseline
 // saw of it: how many top-level tests reached its site and how many
 // infected it. Both are -1 when the baseline did not record reach: no
 // schema, or the mutant builds on its own.
@@ -48,26 +47,13 @@ type Candidate struct {
 	Reached, Infected int
 }
 
-// Runner computes kill matrices. The zero value is ready to use.
-type Runner struct {
+// Options are the choices of one run. The zero value is the reference
+// run: every mutant builds on its own and every test runs against it.
+type Options struct {
 	// BaselineRuns is how often each test runs on the unmutated package to
 	// find flaky tests. Default 3.
 	BaselineRuns int
-	// Kill is how the tests run against each mutant. A TimeoutFactor of 0
-	// defaults to 3 and a TimeoutPad of 0 to 1s: the per-run timeout is
-	// baseline*TimeoutFactor + TimeoutPad.
-	Kill kill.Policy
-	// TimeoutBudget caps the wall time the run spends on timed-out test
-	// runs. Once they add up to it, a timeout is not run again at 3x the
-	// limit. 0 means no cap.
-	TimeoutBudget time.Duration
-	// Workers is how many mutants build and run at once. Default 1, which
-	// keeps the times in the matrix free of contention.
-	Workers int
-	// Log, if set, receives a line per package and per mutant. Run writes
-	// to it one line at a time, so it need not be safe for concurrent use.
-	Log io.Writer
-	// Schemata builds each package once with every mutant it can embed
+	// Schemata builds the package once with every mutant it can embed
 	// (schemata.Embed) and picks one per run; the rest build on their own.
 	Schemata bool
 	// Select, with Schemata, runs a top-level test against a mutant only
@@ -77,10 +63,14 @@ type Runner struct {
 	// not in the next, and the function around it reaches some site
 	// every time it runs.
 	Select bool
+	// Kill is how the tests run against each mutant. A TimeoutFactor of 0
+	// defaults to 3 and a TimeoutPad of 0 to 1s: the per-run timeout is
+	// baseline*TimeoutFactor + TimeoutPad.
+	Kill kill.Policy
 	// Choose, if set, picks by index which of a file's mutants to run;
 	// path is the file's absolute path. The rest are left out entirely.
 	// It also returns the indices of mutants left out by alel:ignore,
-	// which Run lists in Matrix.Ignored. It must be safe for concurrent
+	// which the matrix lists in Ignored. It must be safe for concurrent
 	// use: files of different packages are chosen at the same time.
 	Choose func(path string, ms []mutant.Mutant) (keep, ignored []int)
 	// Pick, if set, keeps one mutant of each line among those Choose
@@ -90,133 +80,126 @@ type Runner struct {
 	// after the baseline lets it prefer a mutant no test exercises, which
 	// is where faults hide (measurements §21).
 	Pick func(cs []Candidate) int
-	// CacheDir, with FailFast, persists per-package verdicts keyed by content
-	// hashes of production code, dependencies, testdata, and tests. Exact hits
-	// skip building and running; test-only additions reuse kills from unchanged
-	// test functions and re-run only survivors.
-	CacheDir string
-
-	// sem, when set, caps total concurrent build/test subprocesses across
-	// packages to Workers.
-	sem    chan struct{}
-	budget *kill.Budget
+	// Cache, with Kill.FailFast, keeps the package's verdicts between runs.
+	// Exact hits skip building and running; test-only additions reuse kills
+	// from unchanged test functions and re-run only survivors. The zero
+	// Store caches nothing.
+	Cache verdictcache.Store
+	// Print is the package's fingerprint, the cache's key. Needed only with
+	// a Cache.
+	Print fingerprint.Print
+	// Workers is how many mutants build and run at once. Default 1, which
+	// keeps the times in the matrix free of contention.
+	Workers int
+	// Gate takes a slot before each build or test process and returns the
+	// call that gives it back. Nil is a semaphore of Workers of its own.
+	// A caller running several packages passes one Gate to all.
+	Gate func() (release func())
+	// Budget caps the time spent on running timed-out runs again. Nil has
+	// no cap.
+	Budget *kill.Budget
+	// Work is the directory for builds. Empty makes a directory of its own,
+	// removed once nothing needs it: at the end of Run when every kill is
+	// settled, else at the end of Settle, or when Run fails.
+	Work string
+	// Log, if set, receives a line per package and per mutant.
+	Log io.Writer
 }
 
-func (r Runner) acquire() { r.sem <- struct{}{} } //alel:ignore
-
-func (r Runner) release() { <-r.sem } //alel:ignore
-
-func (r Runner) Run(ctx context.Context, dir string, patterns ...string) (*killmatrix.Matrix, error) {
-	r = r.withDefaults()
-	// Cost-only skip when CacheDir is empty (an empty Store misses and saves nothing).
-	useCache := r.CacheDir != "" && r.Kill.FailFast //alel:ignore
-	cfg := &packages.Config{
-		Context: ctx,
-		Dir:     dir,
-		Mode:    packages.NeedName | packages.NeedFiles | packages.NeedSyntax | packages.NeedTypes | packages.NeedTypesInfo | packages.NeedModule,
+func (o Options) withDefaults() Options {
+	o.BaselineRuns = cmp.Or(o.BaselineRuns, 3)
+	o.Kill.TimeoutFactor = cmp.Or(o.Kill.TimeoutFactor, 3) //alel:ignore a smaller factor times out a run that the recheck at three times the limit then passes: cost, not verdicts
+	o.Kill.TimeoutPad = cmp.Or(o.Kill.TimeoutPad, time.Second)
+	o.Workers = cmp.Or(o.Workers, 1)
+	if o.Log == nil {
+		o.Log = io.Discard
 	}
-	pkgs, err := packages.Load(cfg, patterns...)
-	if err != nil {
-		return nil, err
-	}
-	slices.SortFunc(pkgs, func(a, b *packages.Package) int { return cmp.Compare(a.PkgPath, b.PkgPath) })
-
-	var prints map[string]fingerprint.Print
-	if useCache { //alel:ignore loading prints the cache does not use costs time, not verdicts
-		// The packages loaded above already failed on what fails here.
-		if prints, err = fingerprint.Load(ctx, dir, patterns...); err != nil { //alel:ignore
-			return nil, err //alel:ignore
+	if o.Gate == nil {
+		sem := make(chan struct{}, o.Workers)
+		o.Gate = func() func() {
+			sem <- struct{}{}
+			return func() { <-sem }
 		}
 	}
-
-	tmp, err := os.MkdirTemp("", "killmatrix")
-	if err != nil {
-		return nil, err
-	}
-	defer func() { _ = os.RemoveAll(tmp) }()
-
-	for _, pkg := range pkgs {
-		if len(pkg.Errors) > 0 {
-			return nil, fmt.Errorf("%s: %w", pkg.PkgPath, pkg.Errors[0])
-		}
-	}
-
-	// Throttle total concurrent build/test subprocesses across packages.
-	r.sem = make(chan struct{}, r.Workers) //alel:ignore
-	r.budget = kill.NewBudget(r.TimeoutBudget)
-	pkgWorkers := min(len(pkgs), r.Workers) //alel:ignore
-	subs := make([]*killmatrix.Matrix, len(pkgs))
-	rechecks := make([]func() error, len(pkgs))
-	errs := make([]error, len(pkgs))
-	pkgJobs := make(chan int)
-	var wg sync.WaitGroup
-	for range max(pkgWorkers, 1) {
-		wg.Go(func() {
-			for i := range pkgJobs {
-				sub := &killmatrix.Matrix{}
-				if err := r.runPackage(ctx, sub, pkgs[i], prints[pkgs[i].PkgPath], tmp, &rechecks[i]); err != nil {
-					errs[i] = fmt.Errorf("%s: %w", pkgs[i].PkgPath, err)
-					continue
-				}
-				subs[i] = sub
-			}
-		})
-	}
-	for i := range pkgs {
-		pkgJobs <- i
-	}
-	close(pkgJobs)
-	wg.Wait()
-	// Recheck runs after all packages finish so nothing else competes for CPU.
-	for i, fn := range rechecks {
-		if fn != nil {
-			errs[i] = fn()
-		}
-	}
-	if err := errors.Join(errs...); err != nil {
-		return nil, err
-	}
-	m := &killmatrix.Matrix{TimeoutBudget: r.TimeoutBudget, Unrechecked: r.budget.Unrechecked()}
-	for _, sub := range subs {
-		m.Append(sub)
-	}
-	return m, nil
+	return o
 }
+
+// Pending is a package's matrix with kills still open. Settle closes them.
+// It is not safe for concurrent use.
+type Pending struct {
+	matrix   *killmatrix.Matrix
+	outcomes []*kill.Outcome
+	results  [][]killmatrix.Result
+	save     func()
+	cleanup  func()
+	done     bool
+}
+
+// Settled reports whether Settle has nothing left to run.
+func (p *Pending) Settled() bool {
+	return !slices.ContainsFunc(p.outcomes, func(out *kill.Outcome) bool { return !out.Settled() })
+}
+
+// Settle runs the open kills alone, adds every result to the matrix, saves
+// the package's verdicts to the cache and removes the directory Run made.
+// A second call returns the same matrix and runs nothing. When ctx ends
+// midway, the kills decided stay decided and Settle can be called again.
+func (p *Pending) Settle(ctx context.Context) (*killmatrix.Matrix, error) {
+	if p.done {
+		return p.matrix, nil
+	}
+	for i, out := range p.outcomes {
+		rs, err := out.Settle(ctx)
+		if err != nil {
+			return nil, err
+		}
+		if out != nil {
+			p.results[i] = rs
+		}
+	}
+	for _, rs := range p.results {
+		p.matrix.Results = append(p.matrix.Results, rs...)
+	}
+	p.save()
+	p.cleanup()
+	p.done = true
+	return p.matrix, nil
+}
+
+// Run runs the whole pipeline for pkg. The returned Pending holds the matrix
+// once Settle has run.
+func Run(ctx context.Context, pkg *packages.Package, opts Options) (*Pending, error) {
+	opts = opts.withDefaults()
+	work := opts.Work
+	cleanup := func() {}
+	if work == "" {
+		var err error
+		if work, err = os.MkdirTemp("", "pkgmutate"); err != nil {
+			return nil, err
+		}
+		cleanup = func() { _ = os.RemoveAll(work) }
+	}
+	p := &Pending{matrix: &killmatrix.Matrix{}, save: func() {}, cleanup: cleanup}
+	if err := (runner{Options: opts}).runPackage(ctx, p, pkg, work); err != nil {
+		cleanup()
+		return nil, err
+	}
+	if p.Settled() {
+		// Settle runs nothing now, so no binary is needed any more.
+		cleanup()
+	}
+	return p, nil
+}
+
+// runner is Options after defaults, with the methods of the pipeline.
+type runner struct{ Options }
 
 // cacheSettings names the settings that change which verdicts a run gets.
 // Whether Pick runs changes which mutants a run keeps: with it the entry
 // holds one per line, without it every candidate.
-func (r Runner) cacheSettings() string {
+func (r runner) cacheSettings() string {
 	return fmt.Sprintf("%v:%v:%v:%v:%v:%d:%g:%d:%v",
 		r.Schemata, r.Select, r.Kill.Infect, r.Kill.FailFast, r.Kill.Confirm, r.BaselineRuns, r.Kill.TimeoutFactor, r.Kill.TimeoutPad, r.Pick != nil) //alel:ignore any boolean that differs keeps the two apart
-}
-
-func (r Runner) withDefaults() Runner {
-	if r.BaselineRuns == 0 {
-		r.BaselineRuns = 3
-	}
-	r.Kill.TimeoutFactor = cmp.Or(r.Kill.TimeoutFactor, 3)
-	r.Kill.TimeoutPad = cmp.Or(r.Kill.TimeoutPad, time.Second)
-	if r.Workers == 0 {
-		r.Workers = 1
-	}
-	if r.Log == nil {
-		r.Log = io.Discard
-	}
-	// Packages run side by side and each logs.
-	r.Log = &lockedWriter{w: r.Log}
-	return r
-}
-
-type lockedWriter struct {
-	mu sync.Mutex
-	w  io.Writer
-}
-
-func (l *lockedWriter) Write(p []byte) (int, error) {
-	l.mu.Lock()
-	defer l.mu.Unlock()
-	return l.w.Write(p)
 }
 
 type source struct {
@@ -227,7 +210,8 @@ type source struct {
 	find    []int // for each of Find's mutants, its index among them, -1 if not chosen
 }
 
-func (r Runner) runPackage(ctx context.Context, m *killmatrix.Matrix, pkg *packages.Package, fp fingerprint.Print, tmp string, deferRecheck *func() error) error {
+func (r runner) runPackage(ctx context.Context, p *Pending, pkg *packages.Package, tmp string) error {
+	m, fp := p.matrix, r.Print
 	if len(pkg.GoFiles) == 0 {
 		return nil
 	}
@@ -303,13 +287,13 @@ func (r Runner) runPackage(ctx context.Context, m *killmatrix.Matrix, pkg *packa
 		return nil
 	}
 
-	useCache := r.CacheDir != "" && r.Kill.FailFast
+	useCache := r.Cache.Dir != "" && r.Kill.FailFast
 	store := verdictcache.Store{}
 	var plan *verdictcache.Plan
 	reused := make([]bool, len(mutants))
 	reusedResults := make([][]killmatrix.Result, len(mutants))
 	if useCache { //alel:ignore
-		store = verdictcache.Store{Dir: r.CacheDir}
+		store = r.Cache
 		plan = store.Plan(pkg.PkgPath, verdictcache.NewSnapshot(r.cacheSettings(), fp, mutants))
 		if plan.Exact() {
 			m.Candidates += len(mutants)
@@ -491,24 +475,11 @@ func (r Runner) runPackage(ctx context.Context, m *killmatrix.Matrix, pkg *packa
 	if err := errors.Join(errs...); err != nil {
 		return err
 	}
-	*deferRecheck = func() error {
-		var err error
-		for i, out := range outcomes {
-			if out == nil {
-				continue
-			}
-			if results[i], err = out.Settle(ctx); err != nil {
-				break
-			}
-		}
-		for _, rs := range results {
-			m.Results = append(m.Results, rs...)
-		}
-		if err == nil && useCache {
+	p.outcomes, p.results = outcomes, results
+	p.save = func() {
+		if useCache {
 			store.Save(pkg.PkgPath, plan, m)
 		}
-		// Settle only returns ctx.Err() on cancellation.
-		return err //alel:ignore
 	}
 	return nil
 }
@@ -569,7 +540,7 @@ func keep(m *killmatrix.Matrix, firstMutant int, ok func(killmatrix.Mutant) bool
 // buildSchema builds pkg's test binary with every mutant it can embed and
 // marks those mutants Schema. When the build cannot be made to work, it
 // returns "" and every mutant builds on its own.
-func (r Runner) buildSchema(ctx context.Context, pkg *packages.Package, dir, tmp string, sources []source, mutants []killmatrix.Mutant, skip []bool) (string, error) {
+func (r runner) buildSchema(ctx context.Context, pkg *packages.Package, dir, tmp string, sources []source, mutants []killmatrix.Mutant, skip []bool) (string, error) {
 	in := schemabuild.Input{
 		Fset:    pkg.Fset,
 		Info:    pkg.TypesInfo,
@@ -638,7 +609,7 @@ func functions(fset *token.FileSet, sources []source, mutants []killmatrix.Mutan
 	return fn
 }
 
-func (r Runner) runMutant(ctx context.Context, dir, tmp string, mu *killmatrix.Mutant, found mutant.Mutant, tests []killmatrix.Test) (*kill.Outcome, error) {
+func (r runner) runMutant(ctx context.Context, dir, tmp string, mu *killmatrix.Mutant, found mutant.Mutant, tests []killmatrix.Test) (*kill.Outcome, error) {
 	work, err := os.MkdirTemp(tmp, fmt.Sprintf("m%d-", mu.ID))
 	if err != nil {
 		return nil, err
@@ -671,7 +642,7 @@ func (r Runner) runMutant(ctx context.Context, dir, tmp string, mu *killmatrix.M
 }
 
 // killer runs the tests of bin against mutants, in the settings of the run.
-func (r Runner) killer(dir, bin string) kill.Runner {
+func (r runner) killer(dir, bin string) kill.Runner {
 	return kill.Runner{
 		Run: func(ctx context.Context, top string, limit time.Duration, id int) gotest.Report {
 			return r.run(ctx, dir, bin, top, limit, id, "")
@@ -680,26 +651,23 @@ func (r Runner) killer(dir, bin string) kill.Runner {
 			return r.runBatch(ctx, dir, bin, tops, limit, id)
 		},
 		Policy: r.Kill,
-		Budget: r.budget,
+		Budget: r.Budget,
 		Log:    r.Log,
 	}
 }
 
-func (r Runner) build(ctx context.Context, dir, bin, overlay string) ([]byte, error) {
-	r.acquire()
-	defer r.release()
+func (r runner) build(ctx context.Context, dir, bin, overlay string) ([]byte, error) {
+	defer r.Gate()()
 	return gotest.Build(ctx, dir, bin, overlay)
 }
 
-func (r Runner) run(ctx context.Context, dir, bin, top string, limit time.Duration, id int, reach string) gotest.Report {
-	r.acquire()
-	defer r.release()
+func (r runner) run(ctx context.Context, dir, bin, top string, limit time.Duration, id int, reach string) gotest.Report {
+	defer r.Gate()()
 	return run(ctx, dir, bin, top, limit, id, reach)
 }
 
-func (r Runner) runBatch(ctx context.Context, dir, bin string, tops []string, limit time.Duration, id int) gotest.Report {
-	r.acquire()
-	defer r.release()
+func (r runner) runBatch(ctx context.Context, dir, bin string, tops []string, limit time.Duration, id int) gotest.Report {
+	defer r.Gate()()
 	env := []string{fmt.Sprintf("%s=%d", schemata.EnvVar, id)}
 	// With one test, failfast would only skip the subtests after a failure,
 	// once the mutant is killed.
@@ -715,6 +683,6 @@ func run(ctx context.Context, dir, bin, top string, limit time.Duration, id int,
 }
 
 // Log is progress only; a failed write must not stop a run.
-func (r Runner) logf(format string, args ...any) { _, _ = fmt.Fprintf(r.Log, format, args...) }
+func (r runner) logf(format string, args ...any) { _, _ = fmt.Fprintf(r.Log, format, args...) }
 
 func ms(d time.Duration) float64 { return float64(d) / float64(time.Millisecond) }

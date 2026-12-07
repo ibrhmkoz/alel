@@ -372,79 +372,35 @@ func (r runner) runPackage(ctx context.Context, p *Pending, pkg *packages.Packag
 	if err != nil {
 		return err
 	}
-	firstTest := len(m.Tests)
-	var reached map[string]map[int]bool       // top-level test → functions it reached
-	var reachedSite map[string]schemata.Reach // top-level test → what it recorded
+	reachDir := ""
 	if schema != "" && r.Select {
-		reached = map[string]map[int]bool{}
-		reachedSite = map[string]schemata.Reach{}
+		reachDir = filepath.Join(tmp, strings.ReplaceAll(pkg.PkgPath, "/", "_")+".reach")
 	}
 	runOnce := func(ctx context.Context, top, reach string) gotest.Report {
 		return r.run(ctx, dir, bin, top, 0, 0, reach)
 	}
-	baseTests := make([][]matrix.Test, len(tops))
-	baseIDs := make([]schemata.Reach, len(tops))
-	baseJobs := make(chan int)
-	var baseWG sync.WaitGroup
-	for range min(r.Workers, max(len(tops), 1)) {
-		baseWG.Go(func() {
-			for i := range baseJobs {
-				reach := ""
-				if reached != nil {
-					reach = filepath.Join(tmp, fmt.Sprintf("%s.reach%d", strings.ReplaceAll(pkg.PkgPath, "/", "_"), i))
-				}
-				baseTests[i], baseIDs[i] = baseline.Measure(ctx, runOnce, pkg.PkgPath, tops[i], r.BaselineRuns, reach)
-			}
-		})
+	base, err := baseline.MeasureAll(ctx, runOnce, pkg.PkgPath, tops, baseline.Options{Runs: r.BaselineRuns, Workers: r.Workers, ReachDir: reachDir})
+	if err != nil {
+		return err
 	}
-	for i := range tops {
-		baseJobs <- i
-	}
-	close(baseJobs)
-	baseWG.Wait()
-	if ctx.Err() != nil {
-		return ctx.Err()
-	}
-	// A latency-sensitive test can fail under parallel baseline load and look
-	// flaky; recheck any non-OK top-level test alone before excluding it.
-	if r.Workers > 1 {
-		for i, top := range tops {
-			if slices.ContainsFunc(baseTests[i], func(t matrix.Test) bool { return t.State != matrix.OK }) { //alel:ignore < is the same: no other state sorts at or after "ok"
-				reach := ""
-				if reached != nil {
-					reach = filepath.Join(tmp, fmt.Sprintf("%s.reach%d", strings.ReplaceAll(pkg.PkgPath, "/", "_"), i))
-				}
-				baseTests[i], baseIDs[i] = baseline.Measure(ctx, runOnce, pkg.PkgPath, top, r.BaselineRuns, reach)
-				if ctx.Err() != nil {
-					return ctx.Err()
-				}
-			}
-		}
-	}
-	for i, top := range tops {
-		if reached != nil {
+	var reached map[string]map[int]bool       // top-level test → functions it reached
+	var reachedSite map[string]schemata.Reach // top-level test → what it recorded
+	if reachDir != "" {
+		reached = map[string]map[int]bool{}
+		reachedSite = base.Reach
+		for top, site := range base.Reach {
 			reached[top] = map[int]bool{}
-			reachedSite[top] = baseIDs[i]
-			for _, id := range baseIDs[i].Sites() {
+			for _, id := range site.Sites() {
 				reached[top][fn[id]] = true
 			}
 		}
-		for _, t := range baseTests[i] {
-			t.ID = len(m.Tests) + 1
-			m.Tests = append(m.Tests, t)
-		}
 	}
-	tests := m.Tests[firstTest:]
+	m.Tests = append(m.Tests, base.Tests...)
+	tests := m.Tests
 	m.Candidates += len(mutants)
 	if r.Pick != nil {
 		// Only tests that pass run against mutants, so only theirs count.
-		var passing []schemata.Reach
-		for i, ids := range baseIDs {
-			if slices.ContainsFunc(baseTests[i], func(t matrix.Test) bool { return t.State == matrix.OK }) { //alel:ignore no other state sorts at or after "ok"
-				passing = append(passing, ids)
-			}
-		}
-		kept := picks(r.Pick, mutants, passing, reachedSite != nil)
+		kept := picks(r.Pick, mutants, base.PassingReach(), reachedSite != nil)
 		var keptReused []bool
 		var keptResults [][]matrix.Result
 		for i := range mutants {

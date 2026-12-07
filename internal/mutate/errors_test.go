@@ -108,7 +108,7 @@ func TestMain(m *testing.M) { os.Exit(1) }
 func TestF(t *testing.T) { if !F(1) { t.Fatal() } }
 `,
 		})
-		r := mutate.Runner{Workers: 1, BaselineRuns: 1, Schemata: true}
+		r := mutate.Runner{Workers: 1, BaselineRuns: 1, Schema: &mutate.Schema{}}
 		if _, err := r.Run(t.Context(), dir, "."); err == nil {
 			t.Fatal("expected list tests error, got nil")
 		}
@@ -121,11 +121,11 @@ func TestF(t *testing.T) { if !F(1) { t.Fatal() } }
 		r := mutate.Runner{
 			Workers:      1,
 			BaselineRuns: 1,
-			Schemata:     true,
-			Choose: func(_ string, _ []mutant.Mutant) ([]int, []int) {
+			Schema:       &mutate.Schema{},
+			Filter: mutate.Filter{Choose: func(_ string, _ []mutant.Mutant) ([]int, []int) {
 				cancel()
 				return []int{0}, nil
-			},
+			}},
 		}
 		_, err := r.Run(ctx, "testdata", "./discount")
 		if err == nil || strings.Contains(err.Error(), "baseline build") {
@@ -140,8 +140,7 @@ func TestF(t *testing.T) { if !F(1) { t.Fatal() } }
 		r := mutate.Runner{
 			Workers:      1,
 			BaselineRuns: 1,
-			Schemata:     false,
-			Choose:       func(_ string, _ []mutant.Mutant) ([]int, []int) { return []int{0}, nil },
+			Filter:       mutate.Filter{Choose: func(_ string, _ []mutant.Mutant) ([]int, []int) { return []int{0}, nil }},
 			Log:          &cancelOnMatch{substr: "top-level tests", cancel: cancel},
 		}
 		if _, err := r.Run(ctx, "testdata", "./discount"); err == nil {
@@ -176,7 +175,7 @@ func TestA(t *testing.T) { %s; _ = F(1) }
 			})
 			ctx, cancel := cancelOnFile(t, filepath.Join(dir, "hit"))
 			defer cancel()
-			r := mutate.Runner{Workers: tc.workers, BaselineRuns: 1, Schemata: false, Choose: func(_ string, _ []mutant.Mutant) ([]int, []int) { return []int{0}, nil }}
+			r := mutate.Runner{Workers: tc.workers, BaselineRuns: 1, Filter: mutate.Filter{Choose: func(_ string, _ []mutant.Mutant) ([]int, []int) { return []int{0}, nil }}}
 			if _, err := r.Run(ctx, dir, "."); err == nil {
 				t.Fatalf("expected cancellation error in %s", tc.name)
 			}
@@ -273,10 +272,9 @@ func BadErr(n int) code { return code(strconv.Itoa(n)) }
 		r := mutate.Runner{
 			Workers:      6,
 			BaselineRuns: 3, // median keeps fast tests <50ms so TestA/TestC always batch into runBatch
-			Schemata:     true,
-			Select:       true,
+			Schema:       &mutate.Schema{Select: true},
 			Log:          &logBuf,
-			Choose:       choose,
+			Filter:       mutate.Filter{Choose: choose},
 			Kill:         kill.Policy{TimeoutPad: 500 * time.Millisecond, FailFast: true, Confirm: true},
 		}
 		// Pass retry before apkg so the output order checks PkgPath sorting.
@@ -397,16 +395,15 @@ func TestA(t *testing.T) {}
 		r := mutate.Runner{
 			Workers:      1,
 			BaselineRuns: 1,
-			Schemata:     true,
-			Select:       true,
-			Choose: func(_ string, ms []mutant.Mutant) ([]int, []int) {
+			Schema:       &mutate.Schema{Select: true},
+			Filter: mutate.Filter{Choose: func(_ string, ms []mutant.Mutant) ([]int, []int) {
 				for i, m := range ms {
 					if m.Pos.Line == 3 && m.Mutated == "x < 0" {
 						return []int{i}, nil
 					}
 				}
 				return nil, nil
-			},
+			}},
 			Kill: kill.Policy{TimeoutPad: 500 * time.Millisecond, FailFast: false},
 		}
 		m := run(t, r, dir, ".")

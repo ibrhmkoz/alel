@@ -90,7 +90,7 @@ func (p *Pending) Settle(ctx context.Context) (*matrix.Matrix, error) {
 // holds one per line, without it every candidate.
 func (r *runner) cacheSettings() string {
 	return fmt.Sprintf("%v:%v:%v:%v:%v:%d:%g:%d:%v",
-		r.Schemata, r.Select, r.Kill.Infect, r.Kill.FailFast, r.Kill.Confirm, r.BaselineRuns, r.Kill.TimeoutFactor, r.Kill.TimeoutPad, r.Pick != nil) //alel:ignore any boolean that differs keeps the two apart
+		r.Schema != nil, r.selects(), r.Kill.Infect, r.Kill.FailFast, r.Kill.Confirm, r.BaselineRuns, r.Kill.TimeoutFactor, r.Kill.TimeoutPad, r.Filter.Pick != nil) //alel:ignore any boolean that differs keeps the two apart
 }
 
 type source struct {
@@ -128,15 +128,15 @@ func (r *runner) runPackage(ctx context.Context, p *Pending, pkg *packages.Packa
 		}
 		s := source{name: name, src: src, file: f}
 		all := mutant.Find(pkg.Fset, f, src, pkg.TypesInfo)
-		mutant.MarkIgnored(pkg.Fset, f, src, all, r.Ignore)
+		mutant.MarkIgnored(pkg.Fset, f, src, all, r.Filter.Ignore)
 		s.find = make([]int, len(all))
 		chosen := make([]bool, len(all))
-		if r.Choose == nil {
+		if r.Filter.Choose == nil {
 			for i := range chosen {
 				chosen[i] = true
 			}
 		} else {
-			keep, ignored := r.Choose(name, all)
+			keep, ignored := r.Filter.Choose(name, all)
 			for _, i := range keep {
 				chosen[i] = true
 			}
@@ -207,14 +207,14 @@ func (r *runner) runPackage(ctx context.Context, p *Pending, pkg *packages.Packa
 
 	bin := filepath.Join(tmp, strings.ReplaceAll(pkg.PkgPath, "/", "_")+".test")
 	schema := ""
-	if r.Schemata && len(mutants) > 0 {
+	if r.Schema != nil {
 		var err error
 		// buildSchema returns an error only on temp-dir FS errors or ctx cancellation.
 		// Pick needs every candidate counted, kills reused from the
 		// cache too, or it cannot weigh the line; reused mutants are
 		// embedded then, and still not run.
 		skip := reused
-		if r.Pick != nil {
+		if r.Filter.Pick != nil {
 			skip = make([]bool, len(mutants))
 		}
 		if schema, err = r.buildSchema(ctx, pkg, dir, tmp, sources, mutants, skip); err != nil { //alel:ignore
@@ -236,7 +236,7 @@ func (r *runner) runPackage(ctx context.Context, p *Pending, pkg *packages.Packa
 		return err
 	}
 	reachDir := ""
-	if schema != "" && r.Select {
+	if r.selects() { // with no schema binary the reach files stay empty and nothing reads them
 		reachDir = filepath.Join(tmp, strings.ReplaceAll(pkg.PkgPath, "/", "_")+".reach")
 	}
 	runOnce := func(ctx context.Context, top, reach string) gotest.Report {
@@ -261,9 +261,9 @@ func (r *runner) runPackage(ctx context.Context, p *Pending, pkg *packages.Packa
 	m.Tests = append(m.Tests, base.Tests...)
 	tests := m.Tests
 	m.Candidates += len(mutants)
-	if r.Pick != nil {
+	if r.Filter.Pick != nil {
 		// Only tests that pass run against mutants, so only theirs count.
-		kept := picks(r.Pick, mutants, base.PassingReach(), reachedSite != nil)
+		kept := picks(r.Filter.Pick, mutants, base.PassingReach(), reachedSite != nil)
 		var keptReused []bool
 		for i := range mutants {
 			if kept[mutants[i].ID] {
@@ -385,7 +385,7 @@ func (r *runner) buildSchema(ctx context.Context, pkg *packages.Package, dir, tm
 		// An empty version compares as below any other.
 		OldGo: pkg.Module == nil || version.Compare("go"+pkg.Module.GoVersion, "go1.21") < 0, //alel:ignore != is the same in effect: the shim on a newer module changes nothing
 		Build: r.build,
-		Env:   r.Env,
+		Env:   r.schemaEnv(),
 	}
 	for _, s := range sources {
 		in.Files = append(in.Files, build.File{Name: s.name, Src: s.src, AST: s.file, Find: s.find})
@@ -498,12 +498,12 @@ func (r *runner) build(ctx context.Context, dir, bin, overlay string) ([]byte, e
 
 func (r *runner) run(ctx context.Context, dir, bin, top string, limit time.Duration, id int, reach string) gotest.Report {
 	defer r.gate()()
-	return gotest.Run(ctx, bin, gotest.Options{Dir: dir, Tests: []string{top}, Limit: limit, Env: r.Env.Vars(id, reach)})
+	return gotest.Run(ctx, bin, gotest.Options{Dir: dir, Tests: []string{top}, Limit: limit, Env: r.schemaEnv().Vars(id, reach)})
 }
 
 func (r *runner) runBatch(ctx context.Context, dir, bin string, tops []string, limit time.Duration, id int) gotest.Report {
 	defer r.gate()()
-	env := r.Env.Vars(id, "")
+	env := r.schemaEnv().Vars(id, "")
 	// With one test, failfast would only skip the subtests after a failure,
 	// once the mutant is killed.
 	return gotest.Run(ctx, bin, gotest.Options{Dir: dir, Tests: tops, Limit: limit, Env: env, FailFast: len(tops) > 1}) //alel:ignore as above

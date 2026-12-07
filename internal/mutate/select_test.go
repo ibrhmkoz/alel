@@ -43,8 +43,7 @@ func TestDouble(t *testing.T) {
 	r := mutate.Runner{
 		Workers:      min(2, runtime.NumCPU()),
 		BaselineRuns: 1,
-		Schemata:     true,
-		Select:       true,
+		Schema:       &mutate.Schema{Select: true},
 		Kill:         kill.Policy{TimeoutPad: 500 * time.Millisecond, FailFast: true},
 	}
 	m, err := r.Run(t.Context(), dir, ".")

@@ -41,15 +41,15 @@ func TestTransient(t *testing.T) {
 	})
 	// Pick x >= 0 on F (skipping index 0, which would kill TestF if s.find[0] != -1).
 	r := mutate.Runner{
-		Schemata: true,
-		Choose: func(_ string, ms []mutant.Mutant) ([]int, []int) {
+		Schema: &mutate.Schema{},
+		Filter: mutate.Filter{Choose: func(_ string, ms []mutant.Mutant) ([]int, []int) {
 			for i, m := range ms {
 				if m.Pos.Line == 2 && m.Mutated == "x >= 0" {
 					return []int{i}, nil
 				}
 			}
 			return nil, nil
-		},
+		}},
 	}
 	m := run(t, r, dir, ".")
 	if !m.Mutants[0].Schema {
@@ -174,9 +174,8 @@ func TestRecheck3x(t *testing.T) {
 	r := mutate.Runner{
 		Workers:      4,
 		BaselineRuns: 3,
-		Schemata:     true,
-		Select:       true,
-		Choose:       choose,
+		Schema:       &mutate.Schema{Select: true},
+		Filter:       mutate.Filter{Choose: choose},
 		Kill:         kill.Policy{TimeoutFactor: 1, TimeoutPad: 120 * time.Millisecond, FailFast: true, Confirm: true},
 	}
 	m := run(t, r, dir, ".")
@@ -259,15 +258,15 @@ func TestB(t *testing.T) { if !F(2) { t.Fatal() } }
 	r := mutate.Runner{
 		Workers:      2,
 		BaselineRuns: 3, // median keeps both tests <50ms so they run in one batch
-		Schemata:     true,
-		Choose: func(_ string, ms []mutant.Mutant) ([]int, []int) {
+		Schema:       &mutate.Schema{},
+		Filter: mutate.Filter{Choose: func(_ string, ms []mutant.Mutant) ([]int, []int) {
 			for i, m := range ms {
 				if m.Mutated == "x >= 0" {
 					return []int{i}, nil
 				}
 			}
 			return nil, nil
-		},
+		}},
 		Kill: kill.Policy{TimeoutPad: 500 * time.Millisecond, FailFast: true, Confirm: false},
 	}
 	m := run(t, r, dir, ".")

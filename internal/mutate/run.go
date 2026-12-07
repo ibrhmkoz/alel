@@ -36,6 +36,41 @@ import (
 	"github.com/ibrhmkoz/alel/pkg/schemata"
 )
 
+// Schema is how a package's mutants are embedded in one build.
+type Schema struct {
+	// Select runs a top-level test against a mutant only if, in the
+	// baseline, the test reached a site in the function that holds the
+	// mutant. A function, not the site itself: a branch that runs only when
+	// two calls share a clock tick may run in one run and not in the next,
+	// and the function around it reaches some site every time it runs.
+	Select bool
+	// Env names the variables the schema binary reads (see schemata.Env).
+	// The zero Env takes the package's defaults.
+	Env schemata.Env
+}
+
+// Filter says which mutants of a package to run. The zero Filter runs all.
+type Filter struct {
+	// Ignore, if set, is the comment directive that marks a line: its
+	// mutants reach Choose with Arid set to it and IgnoreReason set to the
+	// text after it (mutant.MarkIgnored).
+	Ignore string
+	// Choose, if set, picks by index which of a file's mutants to run;
+	// path is the file's absolute path. The rest are left out entirely.
+	// It also returns the indices of mutants left out because their line
+	// holds Ignore (they have it as Arid), which Run lists in
+	// Matrix.Ignored. It must be safe for concurrent use: files of
+	// different packages are chosen at the same time.
+	Choose func(path string, ms []mutant.Mutant) (keep, ignored []int)
+	// Pick, if set, keeps one mutant of each line among those Choose
+	// returned, once the baseline has run: it is given the line's
+	// candidates, in source order, and returns the index of the one to
+	// keep. The rest never run and are left out of the matrix. Choosing
+	// after the baseline lets it prefer a mutant no test exercises, which
+	// is where faults hide (measurements §21).
+	Pick func(cs []Candidate) int
+}
+
 // Runner computes kill matrices. The zero value is ready to use.
 type Runner struct {
 	// BaselineRuns is how often each test runs on the unmutated package to
@@ -55,36 +90,12 @@ type Runner struct {
 	// Log, if set, receives a line per package and per mutant. Run writes
 	// to it one line at a time, so it need not be safe for concurrent use.
 	Log io.Writer
-	// Schemata builds each package once with every mutant it can embed
-	// (schemata.Embed) and picks one per run; the rest build on their own.
-	Schemata bool
-	// Select, with Schemata, runs a top-level test against a mutant only
-	// if, in the baseline, the test reached a site in the function that
-	// holds the mutant. A function, not the site itself: a branch that
-	// runs only when two calls share a clock tick may run in one run and
-	// not in the next, and the function around it reaches some site
-	// every time it runs.
-	Select bool
-	// Choose, if set, picks by index which of a file's mutants to run;
-	// path is the file's absolute path. The rest are left out entirely.
-	// It also returns the indices of mutants left out because their line
-	// holds Ignore (they have it as Arid), which Run lists in Matrix.Ignored. It must be safe for concurrent
-	// use: files of different packages are chosen at the same time.
-	Choose func(path string, ms []mutant.Mutant) (keep, ignored []int)
-	// Ignore, if set, is the comment directive that marks a line: its
-	// mutants reach Choose with Arid set to it and IgnoreReason set to the
-	// text after it (mutant.MarkIgnored).
-	Ignore string
-	// Env names the variables the schema binary reads (see schemata.Env). The
-	// zero Env takes the package's defaults.
-	Env schemata.Env
-	// Pick, if set, keeps one mutant of each line among those Choose
-	// returned, once the baseline has run: it is given the line's
-	// candidates, in source order, and returns the index of the one to
-	// keep. The rest never run and are left out of the matrix. Choosing
-	// after the baseline lets it prefer a mutant no test exercises, which
-	// is where faults hide (measurements §21).
-	Pick func(cs []Candidate) int
+	// Schema, if set, builds each package once with every mutant it can
+	// embed (schemata.Embed) and picks one per run; the rest build on their
+	// own. Nil builds every mutant on its own.
+	Schema *Schema
+	// Filter says which mutants of a package to run.
+	Filter Filter
 	// CacheDir, with Kill.FailFast, persists per-package verdicts keyed by
 	// content hashes of production code, dependencies, testdata, and tests.
 	// Exact hits skip building and running; test-only additions reuse kills
@@ -104,6 +115,18 @@ func (r Runner) withDefaults() Runner {
 	r.Log = &lockedWriter{w: r.Log}
 	return r
 }
+
+// schemaEnv is the variables a schema binary reads.
+func (r Runner) schemaEnv() schemata.Env {
+	if r.Schema == nil {
+		return schemata.Env{}
+	}
+	return r.Schema.Env
+}
+
+// selects reports whether a test runs against a mutant only if the baseline
+// saw it reach the mutant's function.
+func (r Runner) selects() bool { return r.Schema != nil && r.Schema.Select }
 
 // cacheOn reports whether verdicts are kept between runs. Without FailFast
 // a run has no verdicts to keep, only the full matrix.

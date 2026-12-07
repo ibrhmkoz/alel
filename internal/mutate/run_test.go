@@ -25,7 +25,7 @@ func TestRunFailsWhenPackagesCannotBeLoaded(t *testing.T) {
 func TestRunLeavesNoWorkDirectoryBehind(t *testing.T) {
 	tmp := t.TempDir()
 	t.Setenv("TMPDIR", tmp)
-	r := mutate.Runner{Workers: 1, BaselineRuns: 1, Schemata: true, Kill: kill.Policy{TimeoutPad: 500 * time.Millisecond}}
+	r := mutate.Runner{Workers: 1, BaselineRuns: 1, Schema: &mutate.Schema{}, Kill: kill.Policy{TimeoutPad: 500 * time.Millisecond}}
 	if _, err := r.Run(t.Context(), "testdata", "./discount"); err != nil {
 		t.Fatal(err)
 	}
@@ -64,7 +64,7 @@ func TestRunFailsWhenTheContextEndsWhileSettling(t *testing.T) {
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
 	r := mutate.Runner{
-		Workers: 1, BaselineRuns: 1, Schemata: true, Env: schemata.Env{Active: "ALEL"},
+		Workers: 1, BaselineRuns: 1, Schema: &mutate.Schema{Env: schemata.Env{Active: "ALEL"}},
 		Kill: kill.Policy{Confirm: true, TimeoutPad: 500 * time.Millisecond},
 		Log:  &cancelOnMatch{substr: "M7 done", cancel: cancel},
 	}

@@ -29,7 +29,7 @@ func (w *overlapWriter) Write(p []byte) (int, error) {
 func TestRunWritesLogOneLineAtATime(t *testing.T) {
 	t.Parallel()
 	w := &overlapWriter{}
-	r := mutate.Runner{Workers: 4, BaselineRuns: 1, Schemata: true, Log: w}
+	r := mutate.Runner{Workers: 4, BaselineRuns: 1, Schema: &mutate.Schema{}, Log: w}
 	if _, err := r.Run(t.Context(), "testdata", "./discount", "./table", "./loop", "./batch"); err != nil {
 		t.Fatal(err)
 	}

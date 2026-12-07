@@ -18,7 +18,6 @@ import (
 	"github.com/ibrhmkoz/alel/pkg/rex"
 )
 
-// It makes VM petek-e2e (a minute, a machine slot, a cent), so it runs only with PETEK_E2E=1, as make e2e sets.
 func TestOnARealVM(t *testing.T) {
 	if os.Getenv("PETEK_E2E") == "" {
 		t.Skip("set PETEK_E2E=1 to make a boxd VM; see make e2e")
@@ -28,7 +27,7 @@ func TestOnARealVM(t *testing.T) {
 		Snapshot: "alel-base", TTL: "1h", Dir: "/home/boxd/alel",
 		Files: []petek.File{{Path: ".petek-e2e/rules.md", Content: "be brief\n"}},
 	}
-	// A run that died halfway leaves petek-e2e behind; start clean.
+	// A run that died halfway leaves petek-e2e behind. Start clean.
 	if err := petek.Remove(ctx, "petek-e2e"); err != nil {
 		t.Fatal(err)
 	}
@@ -78,9 +77,9 @@ func TestOnARealVM(t *testing.T) {
 		  shell [-]
 	`)
 
-	// echo speaks Rex's Program Status Protocol as Claude Code and agy
-	// do: for its task, then for each message, it reports working, then
-	// done with the message as its msg.
+	// echo speaks Rex's Program Status Protocol as Claude Code and agy do.
+	// For its task and for each message, it reports working, then done
+	// with the message as its msg.
 	echo := []string{"sh", "-c", `
 		report() { printf '\033]7501;state=%s:app=echo:msg=%s\033\\' "$1" "$(printf %s "$2" | base64 | tr -d '\n')"; }
 		answer() { report working "$1"; sleep 1; report done "$1"; }
@@ -350,12 +349,11 @@ func TestOnARealVM(t *testing.T) {
 	assert.EqualText(t, fmt.Sprint(err), "no tab: VM petek-e2e is gone")
 }
 
-// No VM is made: a Rex host alone stands in for one whose VM boxd
-// deleted for its TTL. List removes it, since no command could use it.
 func TestListRemovesOrphanHost(t *testing.T) {
 	if os.Getenv("PETEK_E2E") == "" {
 		t.Skip("set PETEK_E2E=1; see make e2e")
 	}
+	// A Rex host alone stands in for a VM that boxd deleted for its TTL.
 	ctx := t.Context()
 	if err := rex.EnsureHost(ctx, "petek-orphan.petek", "ssh://petek-orphan.boxd"); err != nil {
 		t.Fatal(err)
@@ -382,8 +380,6 @@ func TestListRemovesOrphanHost(t *testing.T) {
 	}
 }
 
-// boxd lists a VM before its DNS is up. FindTab then waits for the VM, and
-// says "no tab" only when it reaches the VM and finds none.
 func TestFindTabWaitsForABootingVM(t *testing.T) {
 	if os.Getenv("PETEK_E2E") == "" {
 		t.Skip("set PETEK_E2E=1 to make a boxd VM; see make e2e")

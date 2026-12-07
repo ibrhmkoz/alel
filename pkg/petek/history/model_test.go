@@ -6,8 +6,6 @@ import (
 	"github.com/ibrhmkoz/alel/pkg/assert"
 )
 
-// track keeps a call's parts in order. porcupine can't, as they share
-// the call's time.
 func TestTrack(t *testing.T) {
 	s := vmState{}.track(step{Call: 3, Part: 0}, true)
 	assert.Prints(t, s, "absent, doing 3:1")

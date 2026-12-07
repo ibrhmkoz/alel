@@ -1,6 +1,6 @@
 // Package history checks a history of petek's commands, as petek's load
-// test records it. It reads only the history, never boxd or Rex. A
-// history's commands and what each prints:
+// test records it. It reads only the history, never boxd or Rex.
+// Each command and what it prints:
 //
 //	up NAME                 -
 //	run NAME PROGRAM          the new tab's label
@@ -17,11 +17,8 @@
 //
 // An up or run whose error starts with "cut after" was cut short on
 // purpose, as when petek is killed. A send or wait whose error starts
-// with "no tab: " found no such tab. That is an answer, which the model
-// checks, not a failure.
-//
-// [Problems] runs every check: properties, a metamorphic relation over
-// quiet stretches, and linearizability against a model of petek.
+// with "no tab: " found no such tab. That is an answer, not a failure.
+// The model checks it.
 package history
 
 import (
@@ -41,16 +38,15 @@ import (
 	"github.com/ibrhmkoz/alel/pkg/rex"
 )
 
-// RestState is the Rex hosts and sessions of the load's VMs, read once
-// the load is over.
+// RestState is the Rex hosts and sessions of the load's VMs, read after
+// the load.
 type RestState struct {
 	Hosts    []string       `json:"hosts"`
 	Sessions map[string]int `json:"sessions"` // per running VM
 }
 
-// Options tunes Problems.
 type Options struct {
-	// Draw, if set, is a folder. A VM that is not linearizable is drawn
+	// Draw is a folder. If set, a VM that is not linearizable is drawn
 	// there as NAME.html.
 	Draw string
 	// Timeout bounds the linearizability check of each VM. Zero means
@@ -58,9 +54,8 @@ type Options struct {
 	Timeout time.Duration
 }
 
-// Problems runs every check on records, a history of VMs names. It
-// returns what it found wrong, one line per problem. It fails only if
-// it can't draw a VM.
+// Problems runs every check on records, a history of the VMs in names. It
+// returns one line per problem. It fails only if it can't draw a VM.
 func Problems(records []load.Record, names []string, opts Options) ([]string, error) {
 	var all []string
 	for _, check := range []func([]load.Record, []string) []string{
@@ -82,29 +77,24 @@ func Problems(records []load.Record, names []string, opts Options) ([]string, er
 }
 
 // Coverage counts what a history put to the test. A load can pass every
-// check and still test little: a lock makes calls take turns, or faults
-// land when nothing runs. Then the checks pass with nothing to check.
+// check and still test little. A lock makes calls take turns. Faults
+// land when nothing runs. Then the checks have nothing to check.
 type Coverage struct {
-	// Concurrent counts pairs of up, run or rm on one VM that ran at
-	// the same time.
+	// Concurrent counts pairs of up, run or rm on one VM that overlapped.
 	Concurrent int
-	// FaultsBeside counts faults that worked and ran beside an up, run
-	// or rm on their VM.
+	// FaultsBeside counts faults that worked beside an up, run or rm on
+	// their VM.
 	FaultsBeside int
-	// QuietCalls counts calls whose effect the metamorphic check
-	// follows.
+	// QuietCalls counts calls that quietStepsFollow checks.
 	QuietCalls int
-	// Cut counts calls cut short, as when petek is killed.
-	Cut int
-	// Answers counts waits whose report answersFollowSends checks.
-	Answers int
+	Cut        int
+	Answers    int
 }
 
 func (c Coverage) String() string {
 	return fmt.Sprintf("%d concurrent pairs, %d faults beside a call, %d quiet calls, %d cut, %d answers", c.Concurrent, c.FaultsBeside, c.QuietCalls, c.Cut, c.Answers)
 }
 
-// Covers returns what records put to the test.
 func Covers(records []load.Record) Coverage {
 	var c Coverage
 	beside := func(a load.Record) func(load.Record) bool {
@@ -134,13 +124,11 @@ func Covers(records []load.Record) Coverage {
 	return c
 }
 
-// cut reports whether r was cut short on purpose.
 func cut(r load.Record) bool { return strings.HasPrefix(r.Error, "cut after ") }
 
 // changes reports whether r is a petek command that changes a VM.
 func changes(r load.Record) bool { return r.Command == "up" || r.Command == "run" || r.Command == "rm" }
 
-// seen is one VM as one ls printed it.
 type seen struct {
 	Present      bool
 	Status, Note string
@@ -150,7 +138,7 @@ type seen struct {
 	Asleep []string
 }
 
-// String prints the VM, with its tabs sorted, so two prints compare.
+// String sorts the tabs. Equal states then print equal.
 func (s seen) String() string {
 	if !s.Present {
 		return "absent"
@@ -184,8 +172,7 @@ func see(r load.Record, name string) (s seen, ok bool) {
 	return seen{}, true
 }
 
-// readsTabs reports whether ls read s's tabs: the VM runs and no note
-// says why its tabs are unknown.
+// readsTabs reports whether ls read s's tabs. A note says it did not.
 func (s seen) readsTabs() bool { return s.Present && s.Status == "running" && s.Note == "" }
 
 // settled reports whether s is absent, or running or stopped with no
@@ -194,7 +181,6 @@ func (s seen) settled() bool {
 	return !s.Present || s.Note == "" && (s.Status == "running" || s.Status == "stopped")
 }
 
-// on reports whether r acts on VM name.
 func on(r load.Record, name string) bool { return len(r.Args) > 0 && r.Args[0] == name }
 
 func label(r load.Record) string {
@@ -203,7 +189,6 @@ func label(r load.Record) string {
 	return l
 }
 
-// at prints a history time: exact under a second, else such as 12.3s.
 func at(ns int64) time.Duration {
 	if d := time.Duration(ns); d < time.Second {
 		return d
@@ -211,8 +196,8 @@ func at(ns int64) time.Duration {
 	return time.Duration(ns).Round(100 * time.Millisecond)
 }
 
-// nextLabel is the label VM.Start gives a tab of program: program, or the
-// first free of program-2, program-3 and so on.
+// nextLabel is the label VM.Start gives a tab of program. It repeats
+// freeLabel, which is unexported in package petek.
 func nextLabel(tabs []string, program string) string {
 	label := program
 	for n := 2; slices.Contains(tabs, label); n++ {
@@ -235,10 +220,8 @@ func dropsTabs(r load.Record) bool {
 	return r.Command == "rm" || r.Command == "stop" || r.Command == "kill-session"
 }
 
-// noTab reports whether r found no such tab.
 func noTab(r load.Record) bool { return strings.HasPrefix(r.Error, "no tab: ") }
 
-// talks reports whether r is a send or wait to tab Args[1].
 func talks(r load.Record) bool { return r.Command == "send" || r.Command == "wait" }
 
 func isFault(r load.Record) bool {
@@ -249,7 +232,7 @@ func isFault(r load.Record) bool {
 	return false
 }
 
-// Properties. Each returns what it found wrong, one line per problem.
+// Each property returns one line per problem.
 
 // uniqueLabels: in every ls, a VM's tabs have distinct labels.
 // Session.Block finds a tab by its label.
@@ -317,8 +300,8 @@ func runIsVisible(records []load.Record, _ []string) []string {
 }
 
 // tabsOnlyGrow: between two ls, a VM's tabs only grow, unless something
-// that drops tabs ran in between. Catches a lost tab even when no run
-// returned it.
+// that drops tabs ran in between. It catches a lost tab that no run
+// returned.
 func tabsOnlyGrow(records []load.Record, names []string) []string {
 	var problems []string
 	for _, name := range names {
@@ -343,9 +326,8 @@ func tabsOnlyGrow(records []load.Record, names []string) []string {
 	return problems
 }
 
-// quietStepsFollow is a metamorphic relation. Take two ls with only
-// calls one after another between them, and nothing beside. Then the
-// second ls is the first, with each call's effect applied in turn:
+// quietStepsFollow is a metamorphic relation. Two ls with only calls
+// between them agree after each call's effect:
 //
 //	up N              N runs. A new or restarted N, or one with no session, has [shell]. Else unchanged.
 //	run N A -> L      as up, then L is added, and L is the next free label for A
@@ -357,8 +339,8 @@ func tabsOnlyGrow(records []load.Record, names []string) []string {
 //	hibernate N       as pause
 //	send N L, wait N L   unchanged, but N must have L. They wake N on standby
 //
-// Every other VM is unchanged. With no call between, the two ls agree.
-// A failed call, or a VM the first ls saw unsettled, is not checked.
+// Every other VM is unchanged. A failed call, or a VM the first ls saw
+// unsettled, is not checked.
 func quietStepsFollow(records []load.Record, names []string) []string {
 	var problems []string
 	for _, chain := range quietChains(records) {
@@ -391,7 +373,7 @@ func quietStepsFollow(records []load.Record, names []string) []string {
 	return problems
 }
 
-// follow is s after call c on it. problem says why c's output is wrong.
+// follow is s after call c. problem says why c's output is wrong.
 func follow(s seen, c load.Record) (after seen, problem string) {
 	switch c.Command {
 	case "up", "run":
@@ -426,13 +408,13 @@ func follow(s seen, c load.Record) (after seen, problem string) {
 			s = seen{Present: true, Status: "standby", Asleep: s.Tabs}
 		}
 	}
-	// drop-host: unchanged. A VM on standby stays so: no ssh wakes it.
+	// drop-host changes nothing. A VM on standby stays so, as no ssh wakes it.
 	return s, ""
 }
 
-// quietChains returns each stretch ls, calls..., ls where each record
-// returns before the next starts, no record but these runs beside them,
-// and no ls is between the two.
+// quietChains returns each stretch ls, calls..., ls. Each record returns
+// before the next starts. No other record runs beside them. No ls is
+// between the two.
 func quietChains(records []load.Record) [][]load.Record {
 	sorted := slices.SortedFunc(slices.Values(records), func(a, b load.Record) int { return cmp.Compare(a.Start, b.Start) })
 	var chains [][]load.Record
@@ -464,19 +446,15 @@ func quietChains(records []load.Record) [][]load.Record {
 	return chains
 }
 
-// answer is a wait whose report answersFollowSends checks.
 type answer struct {
 	index int // of the wait in the history
 	call  load.Record
 	sends []load.Record // the sends made on its tab since the wait before it
 }
 
-// answers returns what answersFollowSends checks: each wait that has
+// answers returns the waits that answersFollowSends checks. Each has
 // sends on its tab since the successful wait before it. The wait may see
 // the answer to any of them, as Rex's status has no turn id (ADR-0005).
-// It is not checked if the report is not known: a send that failed or
-// ran beside another or beside the wait, or something that drops tabs,
-// which may put a new program under the label.
 func answers(records []load.Record) []answer {
 	var found []answer
 	for i, r := range records {
@@ -484,8 +462,7 @@ func answers(records []load.Record) []answer {
 			continue
 		}
 		tab := func(o load.Record) bool { return talks(o) && o.Args[0] == r.Args[0] && o.Args[1] == r.Args[1] }
-		// The round starts when the last successful wait before this one
-		// ended.
+		// A round starts when the last successful wait before this one ended.
 		var since int64
 		for _, o := range records {
 			if o.Command == "wait" && o.Error == "" && tab(o) && o.Before(r) && o.End > since {
@@ -498,6 +475,8 @@ func answers(records []load.Record) []answer {
 			if o.Command != "send" || !tab(o) || !o.Overlaps(since, r.End) {
 				continue
 			}
+			// The report is unknown if a send failed or overlapped another
+			// send or the wait.
 			if o.Error != "" || !o.Before(r) || o.Start < since || slices.ContainsFunc(sends, func(p load.Record) bool { return p.Overlaps(o.Start, o.End) }) {
 				known = false
 			}
@@ -507,6 +486,7 @@ func answers(records []load.Record) []answer {
 			continue
 		}
 		first := slices.MinFunc(sends, func(a, b load.Record) int { return cmp.Compare(a.Start, b.Start) })
+		// Something that drops tabs may put a new program under the label.
 		if slices.ContainsFunc(records, func(o load.Record) bool {
 			return dropsTabs(o) && on(o, r.Args[0]) && o.Overlaps(first.Start, r.End)
 		}) {
@@ -518,10 +498,9 @@ func answers(records []load.Record) []answer {
 }
 
 // answersFollowSends: in the load the program is a fake that reports done
-// with the last line it read. A wait after sends, with nothing else
-// sent beside them, sees the answer to one of the sends made since the
-// wait before it, not an older answer. And wait never returns while the
-// program works.
+// with the last line it read. A wait after sends sees the answer to one
+// of them, not an older answer. A wait never returns while the program
+// works.
 func answersFollowSends(records []load.Record, _ []string) []string {
 	checked := map[int]answer{}
 	for _, a := range answers(records) {
@@ -551,7 +530,6 @@ func answersFollowSends(records []load.Record, _ []string) []string {
 	return problems
 }
 
-// report is the status a send or wait printed.
 func report(r load.Record) rex.Status {
 	var info rex.BlockInfo
 	_ = json.Unmarshal(r.Output, &info)
@@ -563,9 +541,9 @@ func lastLine(text string) string {
 	return lines[len(lines)-1]
 }
 
-// errorsHaveACause: a call fails only if a fault, or rm, on the same VM
-// ran beside it. A call on no VM, such as ls, reads every VM. So it may
-// fail beside any of them.
+// errorsHaveACause: a call fails only if a fault or rm on the same VM ran
+// beside it. A call on no VM, such as ls, reads every VM. It may fail
+// beside any of them.
 func errorsHaveACause(records []load.Record, _ []string) []string {
 	var problems []string
 	for i, r := range records {
@@ -588,8 +566,8 @@ func errorsHaveACause(records []load.Record, _ []string) []string {
 }
 
 // atRest: after the load and one more ls, every listed VM has its Rex
-// host and no other host is left. Each running VM has one session. A
-// history with no final record is not checked.
+// host and no other host is left. Each running VM has one session. It
+// skips a history with no final record.
 func atRest(records []load.Record, names []string) []string {
 	i := slices.IndexFunc(records, func(r load.Record) bool { return r.Command == "final" })
 	if i < 0 {
@@ -624,17 +602,17 @@ func atRest(records []load.Record, names []string) []string {
 	return problems
 }
 
-// The model. vmState is one VM as petek should keep it. Tabs joins the
-// tab labels with ",", so states compare with ==.
+// vmState is one VM as petek should keep it. Tabs joins the labels with
+// commas. States then compare with ==.
 type vmState struct {
 	Exists, Running, Session bool
-	// Asleep is a running VM on standby. It keeps its tabs. ssh wakes
-	// it, ls does not.
+	// Asleep is a running VM on standby. It keeps its tabs. ssh wakes it
+	// and ls does not.
 	Asleep bool
 	Tabs   string
 	// Doing holds how many parts each call in flight has done, as
-	// "call:parts" joined with ",". porcupine may try a call's parts in
-	// any order. This keeps them in order.
+	// "call:parts" joined with commas. porcupine may try a call's parts in
+	// any order. Doing keeps them in order.
 	Doing string
 }
 
@@ -642,15 +620,15 @@ func (s vmState) doing() map[int]int {
 	doing := map[int]int{}
 	for _, entry := range strings.FieldsFunc(s.Doing, func(r rune) bool { return r == ',' }) {
 		var call, parts int
-		// Doing is written by track only, so it parses.
+		// Only track writes Doing. It always parses.
 		_, _ = fmt.Sscanf(entry, "%d:%d", &call, &parts)
 		doing[call] = parts
 	}
 	return doing
 }
 
-// track notes that st was done, or skipped. The last part, or a skipped
-// one, ends its call: no later part can run.
+// track notes that st was done or skipped. The last part, or a skipped
+// one, ends its call. No later part can run.
 func (s vmState) track(st step, done bool) vmState {
 	doing := s.doing()
 	delete(doing, st.Call)
@@ -694,8 +672,8 @@ func (s vmState) vm() string {
 }
 
 // step is one part of a call on one VM. up and run do their parts in
-// order: create, session, then start for run. A failed call did some
-// first parts: maybe none, maybe all.
+// order: create, session, then start for run. A failed call did the first
+// parts, maybe none and maybe all.
 type step struct {
 	Op             string // create, session, start, rm, stop, kill-session, pause, hibernate, send, wait, ls
 	Ok             bool
@@ -831,7 +809,6 @@ var vmModel = porcupine.NondeterministicModel{
 	DescribeState:     func(state any) string { return state.(vmState).String() },
 }
 
-// steps turns the history into the model's steps for VM name.
 func steps(records []load.Record, name string) []porcupine.Operation {
 	var ops []porcupine.Operation
 	add := func(r load.Record, parts ...step) {
@@ -843,7 +820,7 @@ func steps(records []load.Record, name string) []porcupine.Operation {
 	for call, r := range records {
 		ok := r.Error == ""
 		if s, read := see(r, name); read {
-			// No call has index -1, so ls is never kept waiting.
+			// No call has index -1. An ls never waits on earlier parts.
 			add(r, step{Op: "ls", Ok: true, Seen: s, Call: -1})
 			continue
 		}
@@ -866,8 +843,8 @@ func steps(records []load.Record, name string) []porcupine.Operation {
 	return ops
 }
 
-// linearizable checks each VM's history against the model. For a VM
-// that is not, it returns porcupine's info, to draw it.
+// linearizable checks each VM's history against the model. It returns
+// porcupine's info for each VM that fails, to draw it.
 func linearizable(records []load.Record, names []string, timeout time.Duration) (map[string]porcupine.LinearizationInfo, []string) {
 	model := vmModel.ToModel()
 	bad := map[string]porcupine.LinearizationInfo{}

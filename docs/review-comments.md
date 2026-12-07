@@ -13,6 +13,8 @@ checks sentence length, `;` and `, so`, doc length, test docs and
 4. No essay that an ADR already holds. One line of reason and `(ADR-NNNN)`
    stay, so the reader is not sent away to learn a trap.
 5. Plain words, active voice, one idea per sentence.
-6. Each `//commentlint:ok` has a reason that a reader accepts.
+6. Each `//commentlint:ok` has a reason that a reader accepts. One on the
+   line above also covers a trailing comment. Use it when editing that line
+   would put its code into the mutation diff.
 7. When a comment is cut, ask: did it hold a reason or an invariant? Move it
    to the code that needs it, or keep it.

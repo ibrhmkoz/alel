@@ -200,7 +200,11 @@ func TestEveryTestRunsAgainstTheMutant(t *testing.T) {
 	r := runner(t, "TestA 1 fail\nTestC 1 fail\n")
 	var log strings.Builder
 	r.Log = &log
-	got, err := r.Tests(t.Context(), killmatrix.Mutant{ID: 1, Compiled: true}, tests("TestA", "TestB", "TestC"), nil, nil, nil)
+	out, err := r.Tests(t.Context(), kill.Target{Mutant: killmatrix.Mutant{ID: 1, Compiled: true}, Tests: tests("TestA", "TestB", "TestC")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := out.Settle(t.Context())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -217,7 +221,11 @@ func TestEveryTestRunsAgainstTheMutant(t *testing.T) {
 func TestSubtestsAreLeavesOfOneRun(t *testing.T) {
 	t.Parallel()
 	r := runner(t, "TestS/one 1 fail\n")
-	got, err := r.Tests(t.Context(), killmatrix.Mutant{ID: 1, Compiled: true}, tests("TestS/one", "TestS/two"), nil, nil, nil)
+	out, err := r.Tests(t.Context(), kill.Target{Mutant: killmatrix.Mutant{ID: 1, Compiled: true}, Tests: tests("TestS/one", "TestS/two")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := out.Settle(t.Context())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -235,7 +243,11 @@ func TestFlakyAndFailingTestsDoNotRun(t *testing.T) {
 		ts := tests("TestA", "TestB", "TestC")
 		ts[0].State = killmatrix.Flaky
 		ts[1].State = killmatrix.Failing
-		got, err := r.Tests(t.Context(), killmatrix.Mutant{ID: 1, Compiled: true}, ts, nil, nil, nil)
+		out, err := r.Tests(t.Context(), kill.Target{Mutant: killmatrix.Mutant{ID: 1, Compiled: true}, Tests: ts})
+		if err != nil {
+			t.Fatal(err)
+		}
+		got, err := out.Settle(t.Context())
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -249,8 +261,11 @@ func TestFlakyAndFailingTestsDoNotRun(t *testing.T) {
 func TestATestThatNeverReachedTheMutantsFunctionIsSkipped(t *testing.T) {
 	t.Parallel()
 	r := runner(t, "TestA 1 fail\nTestB 1 fail\n")
-	reached := map[string]map[int]bool{"TestA": {7: true}, "TestB": {8: true}}
-	got, err := r.Tests(t.Context(), killmatrix.Mutant{ID: 1, Compiled: true}, tests("TestA", "TestB"), reached, nil, map[int]int{1: 7})
+	out, err := r.Tests(t.Context(), kill.Target{Mutant: killmatrix.Mutant{ID: 1, Compiled: true}, Tests: tests("TestA", "TestB"), Reached: map[string]bool{"TestA": true}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := out.Settle(t.Context())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -264,8 +279,11 @@ func TestATestThatNeverReachedTheMutantsFunctionIsSkipped(t *testing.T) {
 func TestAMutantOutsideAnyFunctionIsReachedByEveryTest(t *testing.T) {
 	t.Parallel()
 	r := runner(t, "TestB 1 fail\n")
-	reached := map[string]map[int]bool{"TestA": {}, "TestB": {}}
-	got, err := r.Tests(t.Context(), killmatrix.Mutant{ID: 1, Compiled: true}, tests("TestA", "TestB"), reached, nil, map[int]int{1: -1})
+	out, err := r.Tests(t.Context(), kill.Target{Mutant: killmatrix.Mutant{ID: 1, Compiled: true}, Tests: tests("TestA", "TestB")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := out.Settle(t.Context())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -279,7 +297,11 @@ func TestConfirmKeepsAKillThatRepeats(t *testing.T) {
 	t.Parallel()
 	r := runner(t, "TestA 1 fail\n")
 	r.Confirm = true
-	got, err := r.Tests(t.Context(), killmatrix.Mutant{ID: 1, Compiled: true, Schema: true}, tests("TestA"), nil, nil, nil)
+	out, err := r.Tests(t.Context(), kill.Target{Mutant: killmatrix.Mutant{ID: 1, Compiled: true, Schema: true}, Tests: tests("TestA")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := out.Settle(t.Context())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -292,7 +314,11 @@ func TestConfirmDoesNotCountAKillThatDoesNotRepeat(t *testing.T) {
 	t.Parallel()
 	r := runner(t, "TestA 1 failfirst\n")
 	r.Confirm = true
-	got, err := r.Tests(t.Context(), killmatrix.Mutant{ID: 1, Compiled: true, Schema: true}, tests("TestA"), nil, nil, nil)
+	out, err := r.Tests(t.Context(), kill.Target{Mutant: killmatrix.Mutant{ID: 1, Compiled: true, Schema: true}, Tests: tests("TestA")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := out.Settle(t.Context())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -316,34 +342,176 @@ func TestSettleDecidesAKillTheOriginalClouded(t *testing.T) {
 			t.Parallel()
 			r := runner(t, c.plan)
 			r.Confirm = true
-			ts := tests("TestA")
 			mu := killmatrix.Mutant{ID: 1, Compiled: true, Schema: true}
-			got, err := r.Tests(t.Context(), mu, ts, nil, nil, nil)
+			out, err := r.Tests(t.Context(), kill.Target{Mutant: mu, Tests: tests("TestA")})
 			if err != nil {
 				t.Fatal(err)
 			}
-			if got[0].Status == killmatrix.Killed {
-				t.Fatalf("status %s, want the kill left open", got[0].Status)
+			if out.Settled() {
+				t.Fatal("Settled() = true, want the kill left open")
 			}
-			if err := r.Settle(t.Context(), ts, [][]killmatrix.Result{got}); err != nil {
+			got, err := out.Settle(t.Context())
+			if err != nil {
 				t.Fatal(err)
 			}
 			assert.Prints(t, show(got), c.want)
+			if !out.Settled() {
+				t.Error("Settled() = false after Settle")
+			}
 		})
 	}
 }
 
-func TestSettleLeavesSettledResultsAlone(t *testing.T) {
+func TestSettleOfASettledOutcomeRunsNothing(t *testing.T) {
 	t.Parallel()
-	r := runner(t, "")
-	got := [][]killmatrix.Result{{{MutantID: 1, TestID: 1, Status: killmatrix.Killed}, {MutantID: 1, TestID: 2, Status: killmatrix.Survived}}}
-	if err := r.Settle(t.Context(), tests("TestA", "TestB"), got); err != nil {
+	r := runner(t, "TestA 1 fail\n")
+	r.Confirm = true
+	var runs int
+	inner := r.Run
+	r.Run = func(ctx context.Context, top string, limit time.Duration, id int) gotest.Report {
+		runs++
+		return inner(ctx, top, limit, id)
+	}
+	out, err := r.Tests(t.Context(), kill.Target{Mutant: killmatrix.Mutant{ID: 1, Compiled: true}, Tests: tests("TestA", "TestB")})
+	if err != nil {
 		t.Fatal(err)
 	}
-	assert.Prints(t, show(got[0]), `
+	if !out.Settled() {
+		t.Fatal("Settled() = false, want true: the mutant was built alone, so the original is not in doubt")
+	}
+	runsAfterTests := runs
+	first, err := out.Settle(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	second, err := out.Settle(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if runs != runsAfterTests {
+		t.Errorf("Settle ran %d tests, want 0", runs-runsAfterTests)
+	}
+	assert.Prints(t, show(first), `
 		M1 T1 killed
 		M1 T2 survived
 	`)
+	assert.Prints(t, show(second), `
+		M1 T1 killed
+		M1 T2 survived
+	`)
+}
+
+func TestSettleOfNoOutcomeIsEmpty(t *testing.T) {
+	t.Parallel()
+	var out *kill.Outcome
+	got, err := out.Settle(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got != nil {
+		t.Errorf("Settle = %v, want nil", got)
+	}
+	if !out.Settled() {
+		t.Error("Settled() = false for no outcome, want true")
+	}
+}
+
+func TestSettleHandsOutACopy(t *testing.T) {
+	t.Parallel()
+	r := runner(t, "TestA 1 fail\n")
+	out, err := r.Tests(t.Context(), kill.Target{Mutant: killmatrix.Mutant{ID: 1, Compiled: true}, Tests: tests("TestA")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	first, err := out.Settle(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	first[0].Status = killmatrix.Survived
+	second, err := out.Settle(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	assert.Prints(t, show(second), "M1 T1 killed\n")
+}
+
+// ctx ends while the second test is being settled. The first stays settled,
+// and the next call runs only the second.
+func TestSettleAfterACancelRunsOnlyWhatIsLeft(t *testing.T) {
+	t.Parallel()
+	r := runner(t, "TestA 1 fail\nTestB 1 fail\nTestA 0 failfirst\nTestB 0 failfirst\n")
+	r.Confirm = true
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	var runs []string
+	armed := false
+	inner := r.Run
+	r.Run = func(runCtx context.Context, top string, limit time.Duration, id int) gotest.Report {
+		runs = append(runs, fmt.Sprintf("%s@%d", top, id))
+		rep := inner(runCtx, top, limit, id)
+		if armed && top == "TestB" && id == 0 {
+			cancel()
+		}
+		return rep
+	}
+	out, err := r.Tests(t.Context(), kill.Target{Mutant: killmatrix.Mutant{ID: 1, Compiled: true, Schema: true}, Tests: tests("TestA", "TestB")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if out.Settled() {
+		t.Fatal("Settled() = true, want both kills left open")
+	}
+	runs, armed = nil, true
+	if _, err := out.Settle(ctx); err == nil {
+		t.Fatal("Settle: no error with ctx ended midway")
+	}
+	if out.Settled() {
+		t.Fatal("Settled() = true after a cancelled Settle, want the second kill still open")
+	}
+	runs, armed = nil, false
+	got, err := out.Settle(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := []string{"TestB@0", "TestB@1"}; fmt.Sprint(runs) != fmt.Sprint(want) {
+		t.Errorf("runs = %v, want %v", runs, want)
+	}
+	assert.Prints(t, show(got), `
+		M1 T1 killed
+		M1 T2 killed
+	`)
+}
+
+// A nil Reached runs every test. An empty one is a function no test reached.
+func TestAnEmptyReachedSkipsEveryTestAndANilOneNone(t *testing.T) {
+	t.Parallel()
+	for _, failFast := range []bool{false, true} {
+		r := runner(t, "TestA 1 fail\n")
+		r.FailFast = failFast
+		mu := killmatrix.Mutant{ID: 1, Compiled: true}
+		out, err := r.Tests(t.Context(), kill.Target{Mutant: mu, Tests: tests("TestA"), Reached: map[string]bool{}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		skipped, err := out.Settle(t.Context())
+		if err != nil {
+			t.Fatal(err)
+		}
+		out, err = r.Tests(t.Context(), kill.Target{Mutant: mu, Tests: tests("TestA")})
+		if err != nil {
+			t.Fatal(err)
+		}
+		all, err := out.Settle(t.Context())
+		if err != nil {
+			t.Fatal(err)
+		}
+		if failFast {
+			assert.Prints(t, show(skipped), "")
+		} else {
+			assert.Prints(t, show(skipped), "M1 T1 survived (skipped)\n")
+		}
+		assert.Prints(t, show(all), "M1 T1 killed\n")
+	}
 }
 
 func TestFailFastRunsTheFastestFirstAndStopsAtTheKill(t *testing.T) {
@@ -355,7 +523,11 @@ func TestFailFastRunsTheFastestFirstAndStopsAtTheKill(t *testing.T) {
 	ts[1].BaselineMS = 1
 	ts[2].BaselineMS = 2 // fails, in the batch of the fast ones
 	ts[3].BaselineMS = 3
-	got, err := r.Tests(t.Context(), killmatrix.Mutant{ID: 1, Compiled: true, Schema: true}, ts, nil, nil, nil)
+	out, err := r.Tests(t.Context(), kill.Target{Mutant: killmatrix.Mutant{ID: 1, Compiled: true, Schema: true}, Tests: ts})
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := out.Settle(t.Context())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -372,7 +544,11 @@ func TestFailFastRunsASlowTestAloneAfterTheFastOnes(t *testing.T) {
 	ts := tests("TestA", "TestB")
 	ts[0].BaselineMS = 300
 	ts[1].BaselineMS = 60
-	got, err := r.Tests(t.Context(), killmatrix.Mutant{ID: 1, Compiled: true, Schema: true}, ts, nil, nil, nil)
+	out, err := r.Tests(t.Context(), kill.Target{Mutant: killmatrix.Mutant{ID: 1, Compiled: true, Schema: true}, Tests: ts})
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := out.Settle(t.Context())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -386,7 +562,11 @@ func TestFailFastOfTestsThatAllPassRecordsEveryOne(t *testing.T) {
 	t.Parallel()
 	r := runner(t, "")
 	r.FailFast = true
-	got, err := r.Tests(t.Context(), killmatrix.Mutant{ID: 1, Compiled: true}, tests("TestA", "TestB", "TestC"), nil, nil, nil)
+	out, err := r.Tests(t.Context(), kill.Target{Mutant: killmatrix.Mutant{ID: 1, Compiled: true}, Tests: tests("TestA", "TestB", "TestC")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := out.Settle(t.Context())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -401,8 +581,11 @@ func TestFailFastLeavesOutATestThatNeverReachedTheFunction(t *testing.T) {
 	t.Parallel()
 	r := runner(t, "TestB 1 fail\n")
 	r.FailFast = true
-	reached := map[string]map[int]bool{"TestA": {7: true}, "TestB": {8: true}}
-	got, err := r.Tests(t.Context(), killmatrix.Mutant{ID: 1, Compiled: true}, tests("TestA", "TestB"), reached, nil, map[int]int{1: 7})
+	out, err := r.Tests(t.Context(), kill.Target{Mutant: killmatrix.Mutant{ID: 1, Compiled: true}, Tests: tests("TestA", "TestB"), Reached: map[string]bool{"TestA": true}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := out.Settle(t.Context())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -415,8 +598,11 @@ func TestFailFastRunsTestsOfAMutantOutsideAnyFunction(t *testing.T) {
 	t.Parallel()
 	r := runner(t, "TestB 1 fail\n")
 	r.FailFast = true
-	reached := map[string]map[int]bool{"TestA": {}, "TestB": {}}
-	got, err := r.Tests(t.Context(), killmatrix.Mutant{ID: 1, Compiled: true}, tests("TestA", "TestB"), reached, nil, map[int]int{1: -1})
+	out, err := r.Tests(t.Context(), kill.Target{Mutant: killmatrix.Mutant{ID: 1, Compiled: true}, Tests: tests("TestA", "TestB")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := out.Settle(t.Context())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -430,8 +616,11 @@ func TestFailFastRunsAllWhenTheMutantHasNoFunctionEntry(t *testing.T) {
 	t.Parallel()
 	r := runner(t, "TestB 1 fail\n")
 	r.FailFast = true
-	reached := map[string]map[int]bool{"TestA": {}, "TestB": {}}
-	got, err := r.Tests(t.Context(), killmatrix.Mutant{ID: 1, Compiled: true}, tests("TestA", "TestB"), reached, nil, map[int]int{2: 7})
+	out, err := r.Tests(t.Context(), kill.Target{Mutant: killmatrix.Mutant{ID: 1, Compiled: true}, Tests: tests("TestA", "TestB")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := out.Settle(t.Context())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -452,7 +641,11 @@ func TestInfectSkipsATestTheMutantNeverInfected(t *testing.T) {
 		"TestA": schemata.ParseReach([]byte("1\n")),
 		"TestB": schemata.ParseReach([]byte("1\n-1\n")),
 	}
-	got, err := r.Tests(t.Context(), killmatrix.Mutant{ID: 1, Compiled: true}, tests("TestA", "TestB"), nil, site, nil)
+	out, err := r.Tests(t.Context(), kill.Target{Mutant: killmatrix.Mutant{ID: 1, Compiled: true}, Tests: tests("TestA", "TestB"), Site: site})
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := out.Settle(t.Context())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -467,7 +660,11 @@ func TestInfectIsOffUnlessAsked(t *testing.T) {
 	r := runner(t, "TestA 1 fail\n")
 	r.FailFast = true
 	site := map[string]schemata.Reach{"TestA": schemata.ParseReach([]byte("1\n"))}
-	got, err := r.Tests(t.Context(), killmatrix.Mutant{ID: 1, Compiled: true}, tests("TestA"), nil, site, nil)
+	out, err := r.Tests(t.Context(), kill.Target{Mutant: killmatrix.Mutant{ID: 1, Compiled: true}, Tests: tests("TestA"), Site: site})
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := out.Settle(t.Context())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -484,7 +681,11 @@ func TestFailFastTimeoutStopsTheMutant(t *testing.T) {
 	ts := tests("TestA", "TestB")
 	ts[0].BaselineMS = 100
 	ts[1].BaselineMS = 200
-	got, err := r.Tests(t.Context(), killmatrix.Mutant{ID: 1, Compiled: true}, ts, nil, nil, nil)
+	out, err := r.Tests(t.Context(), kill.Target{Mutant: killmatrix.Mutant{ID: 1, Compiled: true}, Tests: ts})
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := out.Settle(t.Context())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -497,7 +698,11 @@ func TestAPlainRunReportsATimeout(t *testing.T) {
 	t.Parallel()
 	r := runner(t, "TestA 1 sleep\n")
 	r.TimeoutPad = 200 * time.Millisecond
-	got, err := r.Tests(t.Context(), killmatrix.Mutant{ID: 1, Compiled: true}, tests("TestA", "TestB"), nil, nil, nil)
+	out, err := r.Tests(t.Context(), kill.Target{Mutant: killmatrix.Mutant{ID: 1, Compiled: true}, Tests: tests("TestA", "TestB")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := out.Settle(t.Context())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -524,7 +729,11 @@ func TestConfirmRunsATimeoutAgainAtALongerLimit(t *testing.T) {
 		limits = append(limits, limit)
 		return inner(ctx, top, limit, id)
 	}
-	got, err := r.Tests(t.Context(), killmatrix.Mutant{ID: 1, Compiled: true, Schema: true}, tests("TestA"), nil, nil, nil)
+	out, err := r.Tests(t.Context(), kill.Target{Mutant: killmatrix.Mutant{ID: 1, Compiled: true, Schema: true}, Tests: tests("TestA")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := out.Settle(t.Context())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -548,7 +757,11 @@ func TestASpentBudgetTakesATimeoutAsFinal(t *testing.T) {
 	r.TimeoutPad = 100 * time.Millisecond
 	budget := kill.NewBudget(time.Nanosecond)
 	r.Budget = budget
-	got, err := r.Tests(t.Context(), killmatrix.Mutant{ID: 1, Compiled: true, Schema: true}, tests("TestA"), nil, nil, nil)
+	out, err := r.Tests(t.Context(), kill.Target{Mutant: killmatrix.Mutant{ID: 1, Compiled: true, Schema: true}, Tests: tests("TestA")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := out.Settle(t.Context())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -566,7 +779,11 @@ func TestACrashInABatchIsAttributedToItsTest(t *testing.T) {
 	t.Parallel()
 	r := runner(t, "TestB 1 crash\n")
 	r.FailFast = true
-	got, err := r.Tests(t.Context(), killmatrix.Mutant{ID: 1, Compiled: true}, tests("TestA", "TestB", "TestC"), nil, nil, nil)
+	out, err := r.Tests(t.Context(), kill.Target{Mutant: killmatrix.Mutant{ID: 1, Compiled: true}, Tests: tests("TestA", "TestB", "TestC")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := out.Settle(t.Context())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -581,7 +798,11 @@ func TestFailFastConfirmsAKillInABatch(t *testing.T) {
 	r := runner(t, "TestB 1 failfirst\n")
 	r.FailFast = true
 	r.Confirm = true
-	got, err := r.Tests(t.Context(), killmatrix.Mutant{ID: 1, Compiled: true, Schema: true}, tests("TestA", "TestB", "TestC"), nil, nil, nil)
+	out, err := r.Tests(t.Context(), kill.Target{Mutant: killmatrix.Mutant{ID: 1, Compiled: true, Schema: true}, Tests: tests("TestA", "TestB", "TestC")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := out.Settle(t.Context())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -596,7 +817,11 @@ func TestFailFastWithASubtestKillRecordsEveryLeaf(t *testing.T) {
 	t.Parallel()
 	r := runner(t, "TestS/two 1 fail\n")
 	r.FailFast = true
-	got, err := r.Tests(t.Context(), killmatrix.Mutant{ID: 1, Compiled: true}, tests("TestS/one", "TestS/two"), nil, nil, nil)
+	out, err := r.Tests(t.Context(), kill.Target{Mutant: killmatrix.Mutant{ID: 1, Compiled: true}, Tests: tests("TestS/one", "TestS/two")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := out.Settle(t.Context())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -613,13 +838,9 @@ func TestACancelledContextEndsTheRun(t *testing.T) {
 	cancel()
 	for _, failFast := range []bool{false, true} {
 		r.FailFast = failFast
-		if _, err := r.Tests(ctx, killmatrix.Mutant{ID: 1, Compiled: true}, tests("TestA"), nil, nil, nil); err == nil {
+		if _, err := r.Tests(ctx, kill.Target{Mutant: killmatrix.Mutant{ID: 1, Compiled: true}, Tests: tests("TestA")}); err == nil {
 			t.Errorf("FailFast=%v: no error with a cancelled context", failFast)
 		}
-	}
-	got := [][]killmatrix.Result{{{MutantID: 1, TestID: 1, Status: kill.Unsettled}}}
-	if err := r.Settle(ctx, tests("TestA"), got); err == nil {
-		t.Error("Settle: no error with a cancelled context")
 	}
 }
 
@@ -629,7 +850,7 @@ func TestFailFastLogsEachMutantOnce(t *testing.T) {
 	r.FailFast = true
 	var log strings.Builder
 	r.Log = &log
-	if _, err := r.Tests(t.Context(), killmatrix.Mutant{ID: 4, Compiled: true}, tests("TestA"), nil, nil, nil); err != nil {
+	if _, err := r.Tests(t.Context(), kill.Target{Mutant: killmatrix.Mutant{ID: 4, Compiled: true}, Tests: tests("TestA")}); err != nil {
 		t.Fatal(err)
 	}
 	if log.String() != "M4 done\n" {
@@ -652,7 +873,7 @@ func TestABatchHasTheSumOfItsBaselinesAsItsLimit(t *testing.T) {
 	}
 	ts := tests("TestA", "TestB", "TestC")
 	ts[0].BaselineMS, ts[1].BaselineMS, ts[2].BaselineMS = 3, 5, 7
-	if _, err := r.Tests(t.Context(), killmatrix.Mutant{ID: 1, Compiled: true}, ts, nil, nil, nil); err != nil {
+	if _, err := r.Tests(t.Context(), kill.Target{Mutant: killmatrix.Mutant{ID: 1, Compiled: true}, Tests: ts}); err != nil {
 		t.Fatal(err)
 	}
 	if want := []time.Duration{530 * time.Millisecond}; fmt.Sprint(limits) != fmt.Sprint(want) {
@@ -672,7 +893,11 @@ func TestAFlakyKillOfTheLastTestOfABatchLeavesNothingToRun(t *testing.T) {
 		batches = append(batches, strings.Join(tops, "+"))
 		return inner(ctx, tops, limit, id)
 	}
-	got, err := r.Tests(t.Context(), killmatrix.Mutant{ID: 1, Compiled: true, Schema: true}, tests("TestA", "TestB", "TestC"), nil, nil, nil)
+	out, err := r.Tests(t.Context(), kill.Target{Mutant: killmatrix.Mutant{ID: 1, Compiled: true, Schema: true}, Tests: tests("TestA", "TestB", "TestC")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := out.Settle(t.Context())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -698,7 +923,11 @@ func TestTheTestsAfterAFlakyKillInABatchRunAgain(t *testing.T) {
 		batches = append(batches, strings.Join(tops, "+"))
 		return inner(ctx, tops, limit, id)
 	}
-	got, err := r.Tests(t.Context(), killmatrix.Mutant{ID: 1, Compiled: true, Schema: true}, tests("TestA", "TestB", "TestC"), nil, nil, nil)
+	out, err := r.Tests(t.Context(), kill.Target{Mutant: killmatrix.Mutant{ID: 1, Compiled: true, Schema: true}, Tests: tests("TestA", "TestB", "TestC")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := out.Settle(t.Context())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -727,7 +956,11 @@ func TestATimeoutInABatchIsRunAloneAndTheRestFollows(t *testing.T) {
 		batches = append(batches, strings.Join(tops, "+"))
 		return inner(ctx, tops, limit, id)
 	}
-	got, err := r.Tests(t.Context(), killmatrix.Mutant{ID: 1, Compiled: true, Schema: true}, tests("TestA", "TestB", "TestC"), nil, nil, nil)
+	out, err := r.Tests(t.Context(), kill.Target{Mutant: killmatrix.Mutant{ID: 1, Compiled: true, Schema: true}, Tests: tests("TestA", "TestB", "TestC")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := out.Settle(t.Context())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -747,7 +980,11 @@ func TestATimeoutInABatchWithoutConfirmIsFinal(t *testing.T) {
 	r := runner(t, "TestB 1 sleep\n")
 	r.FailFast = true
 	r.TimeoutPad = 300 * time.Millisecond
-	got, err := r.Tests(t.Context(), killmatrix.Mutant{ID: 1, Compiled: true}, tests("TestA", "TestB", "TestC"), nil, nil, nil)
+	out, err := r.Tests(t.Context(), kill.Target{Mutant: killmatrix.Mutant{ID: 1, Compiled: true}, Tests: tests("TestA", "TestB", "TestC")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := out.Settle(t.Context())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -765,7 +1002,11 @@ func TestATimeoutInABatchThatRepeatsIsATimeout(t *testing.T) {
 	r.Confirm = true
 	r.TimeoutPad = 300 * time.Millisecond
 	r.Budget = kill.NewBudget(time.Hour)
-	got, err := r.Tests(t.Context(), killmatrix.Mutant{ID: 1, Compiled: true, Schema: true}, tests("TestA", "TestB", "TestC"), nil, nil, nil)
+	out, err := r.Tests(t.Context(), kill.Target{Mutant: killmatrix.Mutant{ID: 1, Compiled: true, Schema: true}, Tests: tests("TestA", "TestB", "TestC")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := out.Settle(t.Context())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -787,7 +1028,11 @@ func TestAmbiguousFailureRunsEachTestAlone(t *testing.T) {
 		batches = append(batches, strings.Join(tops, "+"))
 		return inner(ctx, tops, limit, id)
 	}
-	got, err := r.Tests(t.Context(), killmatrix.Mutant{ID: 1, Compiled: true}, tests("TestP1", "TestP2"), nil, nil, nil)
+	out, err := r.Tests(t.Context(), kill.Target{Mutant: killmatrix.Mutant{ID: 1, Compiled: true}, Tests: tests("TestP1", "TestP2")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := out.Settle(t.Context())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -802,7 +1047,11 @@ func TestAmbiguousFailureRunsEachTestAlone(t *testing.T) {
 func TestAResultHasTheTimeTheRunTookInMilliseconds(t *testing.T) {
 	t.Parallel()
 	r := runner(t, "")
-	got, err := r.Tests(t.Context(), killmatrix.Mutant{ID: 1, Compiled: true}, tests("TestA"), nil, nil, nil)
+	out, err := r.Tests(t.Context(), kill.Target{Mutant: killmatrix.Mutant{ID: 1, Compiled: true}, Tests: tests("TestA")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := out.Settle(t.Context())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -817,13 +1066,14 @@ func TestASlowTestsKillIsConfirmedAlone(t *testing.T) {
 	for name, c := range map[string]struct {
 		plan   string
 		schema bool
+		open   bool // the kill is left open until Settle
 		want   string
 	}{
-		"it repeats":                          {"TestA 1 fail\n", true, "M1 T1 killed\n"},
-		"it does not repeat":                  {"TestA 1 failfirst\n", true, "M1 T1 flaky\n"},
-		"the original fails too":              {"TestA 1 fail\nTestA 0 failfirst\n", true, "M1 T1 recheck\n"},
-		"the original fails, no schema":       {"TestA 1 fail\nTestA 0 fail\n", false, "M1 T1 killed\n"},
-		"the original fails first, no repeat": {"TestA 1 failfirst\nTestA 0 fail\n", true, "M1 T1 flaky\n"},
+		"it repeats":                          {"TestA 1 fail\n", true, false, "M1 T1 killed\n"},
+		"it does not repeat":                  {"TestA 1 failfirst\n", true, false, "M1 T1 flaky\n"},
+		"the original fails too":              {"TestA 1 fail\nTestA 0 failfirst\n", true, true, "M1 T1 killed\n"},
+		"the original fails, no schema":       {"TestA 1 fail\nTestA 0 fail\n", false, false, "M1 T1 killed\n"},
+		"the original fails first, no repeat": {"TestA 1 failfirst\nTestA 0 fail\n", true, false, "M1 T1 flaky\n"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
@@ -832,7 +1082,14 @@ func TestASlowTestsKillIsConfirmedAlone(t *testing.T) {
 			r.Confirm = true
 			ts := tests("TestA")
 			ts[0].BaselineMS = 60
-			got, err := r.Tests(t.Context(), killmatrix.Mutant{ID: 1, Compiled: true, Schema: c.schema}, ts, nil, nil, nil)
+			out, err := r.Tests(t.Context(), kill.Target{Mutant: killmatrix.Mutant{ID: 1, Compiled: true, Schema: c.schema}, Tests: ts})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if out.Settled() == c.open {
+				t.Errorf("Settled() = %v, want %v", out.Settled(), !c.open)
+			}
+			got, err := out.Settle(t.Context())
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -852,7 +1109,11 @@ func TestATimeoutThatPassesOnTheSecondRunIsASurvivor(t *testing.T) {
 	r.Budget = kill.NewBudget(time.Hour)
 	ts := tests("TestA")
 	ts[0].BaselineMS = 60
-	got, err := r.Tests(t.Context(), killmatrix.Mutant{ID: 1, Compiled: true, Schema: true}, ts, nil, nil, nil)
+	out, err := r.Tests(t.Context(), kill.Target{Mutant: killmatrix.Mutant{ID: 1, Compiled: true, Schema: true}, Tests: ts})
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := out.Settle(t.Context())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -875,7 +1136,11 @@ func TestATimeoutInTheLastTestOfABatchLeavesNothingToRun(t *testing.T) {
 		batches = append(batches, strings.Join(tops, "+"))
 		return inner(ctx, tops, limit, id)
 	}
-	got, err := r.Tests(t.Context(), killmatrix.Mutant{ID: 1, Compiled: true, Schema: true}, tests("TestA", "TestB"), nil, nil, nil)
+	out, err := r.Tests(t.Context(), kill.Target{Mutant: killmatrix.Mutant{ID: 1, Compiled: true, Schema: true}, Tests: tests("TestA", "TestB")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := out.Settle(t.Context())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -909,7 +1174,11 @@ func TestACrashThatDoesNotRepeatLetsTheRestRun(t *testing.T) {
 				batches = append(batches, strings.Join(tops, "+"))
 				return inner(ctx, tops, limit, id)
 			}
-			got, err := r.Tests(t.Context(), killmatrix.Mutant{ID: 1, Compiled: true, Schema: true}, tests(c.tests...), nil, nil, nil)
+			out, err := r.Tests(t.Context(), kill.Target{Mutant: killmatrix.Mutant{ID: 1, Compiled: true, Schema: true}, Tests: tests(c.tests...)})
+			if err != nil {
+				t.Fatal(err)
+			}
+			got, err := out.Settle(t.Context())
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -929,13 +1198,15 @@ func TestSettleCallsAKillThatDoesNotRepeatAloneFlaky(t *testing.T) {
 	t.Parallel()
 	r := runner(t, "TestA 1 failtwice\nTestA 0 failfirst\n")
 	r.Confirm = true
-	ts := tests("TestA")
-	got, err := r.Tests(t.Context(), killmatrix.Mutant{ID: 1, Compiled: true, Schema: true}, ts, nil, nil, nil)
+	out, err := r.Tests(t.Context(), kill.Target{Mutant: killmatrix.Mutant{ID: 1, Compiled: true, Schema: true}, Tests: tests("TestA")})
 	if err != nil {
 		t.Fatal(err)
 	}
-	assert.Prints(t, show(got), "M1 T1 recheck\n")
-	if err := r.Settle(t.Context(), ts, [][]killmatrix.Result{got}); err != nil {
+	if out.Settled() {
+		t.Fatal("Settled() = true, want the kill left open")
+	}
+	got, err := out.Settle(t.Context())
+	if err != nil {
 		t.Fatal(err)
 	}
 	assert.Prints(t, show(got), "M1 T1 flaky\n")
@@ -944,24 +1215,29 @@ func TestSettleCallsAKillThatDoesNotRepeatAloneFlaky(t *testing.T) {
 // Leaves of one top-level test share the two runs of Settle.
 func TestSettleRunsATopLevelTestOnceForAllItsLeaves(t *testing.T) {
 	t.Parallel()
-	r := runner(t, "TestS/one 1 fail\nTestS/two 1 fail\nTestS/one 0 failfirst\n")
+	r := runner(t, "TestS/one 1 fail\nTestS/two 1 fail\nTestS/one 0 fail\nTestS/two 0 fail\n")
+	r.Confirm = true
 	var runs []string
 	inner := r.Run
 	r.Run = func(ctx context.Context, top string, limit time.Duration, id int) gotest.Report {
 		runs = append(runs, fmt.Sprintf("%s@%d", top, id))
 		return inner(ctx, top, limit, id)
 	}
-	got := [][]killmatrix.Result{{{MutantID: 1, TestID: 1, Status: kill.Unsettled}, {MutantID: 1, TestID: 2, Status: kill.Unsettled}}}
-	if err := r.Settle(t.Context(), tests("TestS/one", "TestS/two"), got); err != nil {
+	out, err := r.Tests(t.Context(), kill.Target{Mutant: killmatrix.Mutant{ID: 1, Compiled: true, Schema: true}, Tests: tests("TestS/one", "TestS/two")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	runs = nil
+	got, err := out.Settle(t.Context())
+	if err != nil {
 		t.Fatal(err)
 	}
 	if want := []string{"TestS@0", "TestS@1"}; fmt.Sprint(runs) != fmt.Sprint(want) {
 		t.Errorf("runs = %v, want %v", runs, want)
 	}
-	// The one run of the original failed in TestS/one, not in TestS/two.
-	assert.Prints(t, show(got[0]), `
+	assert.Prints(t, show(got), `
 		M1 T1 flaky
-		M1 T2 killed
+		M1 T2 flaky
 	`)
 }
 
@@ -974,7 +1250,11 @@ func TestATimeoutInABatchThatFailsAloneIsAKill(t *testing.T) {
 	r.Confirm = true
 	r.TimeoutPad = 300 * time.Millisecond
 	r.Budget = kill.NewBudget(time.Hour)
-	got, err := r.Tests(t.Context(), killmatrix.Mutant{ID: 1, Compiled: true}, tests("TestA", "TestB", "TestC"), nil, nil, nil)
+	out, err := r.Tests(t.Context(), kill.Target{Mutant: killmatrix.Mutant{ID: 1, Compiled: true}, Tests: tests("TestA", "TestB", "TestC")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := out.Settle(t.Context())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -994,7 +1274,11 @@ func TestABinaryThatDiesBeforeAnyTestStartsKillsTheOnlyTestInTheBatch(t *testing
 	// sooner than the limit alel gives the test, so that it counts as a kill.
 	ctx, cancel := context.WithTimeout(t.Context(), 250*time.Millisecond)
 	defer cancel()
-	got, err := r.Tests(ctx, killmatrix.Mutant{ID: 1, Compiled: true}, tests("TestA"), nil, nil, nil)
+	out, err := r.Tests(ctx, kill.Target{Mutant: killmatrix.Mutant{ID: 1, Compiled: true}, Tests: tests("TestA")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := out.Settle(ctx)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1008,7 +1292,11 @@ func TestTwoFailuresInOneBatchTheFirstIsTheKill(t *testing.T) {
 	t.Parallel()
 	r := runner(t, "TestP1 1 fail\nTestP2 1 fail\n")
 	r.FailFast = true
-	got, err := r.Tests(t.Context(), killmatrix.Mutant{ID: 1, Compiled: true}, tests("TestP1", "TestP2"), nil, nil, nil)
+	out, err := r.Tests(t.Context(), kill.Target{Mutant: killmatrix.Mutant{ID: 1, Compiled: true}, Tests: tests("TestP1", "TestP2")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := out.Settle(t.Context())
 	if err != nil {
 		t.Fatal(err)
 	}

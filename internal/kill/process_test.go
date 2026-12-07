@@ -132,8 +132,8 @@ func TestZ(t *testing.T) {
 		defer cancel()
 		r := newRunner(d, false, 500*time.Millisecond)
 		tests := []killmatrix.Test{{ID: 1, Name: "TestA", BaselineMS: 5, State: killmatrix.OK}}
-		res := [][]killmatrix.Result{{{MutantID: 1, TestID: 1, Status: Unsettled}}}
-		if err := r.Settle(ctx, tests, res); err == nil {
+		out := &Outcome{runner: r, tests: tests, results: []killmatrix.Result{{MutantID: 1, TestID: 1, Status: recheck}}}
+		if _, err := out.Settle(ctx); err == nil {
 			t.Fatal("expected cancellation error in recheck")
 		}
 	})
@@ -146,7 +146,7 @@ func TestZ(t *testing.T) {
 		r.Confirm = false
 		tests := []killmatrix.Test{{ID: 1, Name: "TestA", BaselineMS: 5, State: killmatrix.OK}}
 		mu := killmatrix.Mutant{ID: 1, Compiled: true, Schema: true}
-		if _, err := r.Tests(ctx, mu, tests, nil, nil, nil); err == nil {
+		if _, err := r.Tests(ctx, Target{Mutant: mu, Tests: tests}); err == nil {
 			t.Fatal("expected cancellation error in runTests cancelled")
 		}
 	})
@@ -160,7 +160,11 @@ func TestZ(t *testing.T) {
 		r.Log = &logBuf
 		tests := []killmatrix.Test{{ID: 1, Name: "TestA", BaselineMS: 5, State: killmatrix.OK}}
 		muNoSchema := killmatrix.Mutant{ID: 1, Compiled: true, Schema: false}
-		res, err := r.Tests(ctx, muNoSchema, tests, nil, nil, nil)
+		out, err := r.Tests(ctx, Target{Mutant: muNoSchema, Tests: tests})
+		if err != nil {
+			t.Fatal(err)
+		}
+		res, err := out.Settle(ctx)
 		if err != nil || len(res) != 1 || res[0].Status != killmatrix.Killed {
 			t.Fatalf("non-schema: res=%+v err=%v, want Killed", res, err)
 		}
@@ -168,9 +172,9 @@ func TestZ(t *testing.T) {
 			t.Errorf("log = %q, want M1 done", logBuf.String())
 		}
 		muSchema := killmatrix.Mutant{ID: 2, Compiled: true, Schema: true}
-		res2, err := r.Tests(ctx, muSchema, tests, nil, nil, nil)
-		if err != nil || len(res2) != 1 || res2[0].Status != Unsettled {
-			t.Fatalf("schema original-fail: res=%+v err=%v, want recheck", res2, err)
+		out2, err := r.Tests(ctx, Target{Mutant: muSchema, Tests: tests})
+		if err != nil || out2.Settled() || out2.results[0].Status != recheck {
+			t.Fatalf("schema original-fail: out=%+v err=%v, want recheck", out2, err)
 		}
 	})
 
@@ -181,7 +185,7 @@ func TestZ(t *testing.T) {
 		r := newRunner(d, false, 500*time.Millisecond)
 		tests := []killmatrix.Test{{ID: 1, Name: "TestA", BaselineMS: 5, State: killmatrix.OK}}
 		mu := killmatrix.Mutant{ID: 1, Compiled: true, Schema: false}
-		if _, err := r.Tests(ctx, mu, tests, nil, nil, nil); err == nil {
+		if _, err := r.Tests(ctx, Target{Mutant: mu, Tests: tests}); err == nil {
 			t.Fatal("expected cancellation error in runTests confirm")
 		}
 	})
@@ -194,7 +198,7 @@ func TestZ(t *testing.T) {
 		r.Confirm = false
 		tests := []killmatrix.Test{{ID: 1, Name: "TestA", BaselineMS: 5, State: killmatrix.OK}}
 		mu := killmatrix.Mutant{ID: 1, Compiled: true, Schema: true}
-		if _, err := r.testsFailFast(ctx, mu, tests, nil, nil, nil); err == nil {
+		if _, err := r.testsFailFast(ctx, Target{Mutant: mu, Tests: tests}); err == nil {
 			t.Fatal("expected cancellation error in failfast batch cancelled")
 		}
 	})
@@ -206,7 +210,7 @@ func TestZ(t *testing.T) {
 		r := newRunner(d, true, 500*time.Millisecond)
 		tests := []killmatrix.Test{{ID: 1, Name: "TestA", BaselineMS: 5, State: killmatrix.OK}}
 		mu := killmatrix.Mutant{ID: 1, Compiled: true, Schema: true}
-		if _, err := r.testsFailFast(ctx, mu, tests, nil, nil, nil); err == nil {
+		if _, err := r.testsFailFast(ctx, Target{Mutant: mu, Tests: tests}); err == nil {
 			t.Fatal("expected cancellation error in single kill confirm")
 		}
 	})
@@ -218,7 +222,7 @@ func TestZ(t *testing.T) {
 		r := newRunner(d, true, 150*time.Millisecond)
 		tests := []killmatrix.Test{{ID: 1, Name: "TestA", BaselineMS: 5, State: killmatrix.OK}}
 		mu := killmatrix.Mutant{ID: 1, Compiled: true, Schema: true}
-		if _, err := r.testsFailFast(ctx, mu, tests, nil, nil, nil); err == nil {
+		if _, err := r.testsFailFast(ctx, Target{Mutant: mu, Tests: tests}); err == nil {
 			t.Fatal("expected cancellation error in single timeout recheck")
 		}
 	})
@@ -234,7 +238,7 @@ func TestZ(t *testing.T) {
 			{ID: 2, Name: "TestZ", BaselineMS: 6, State: killmatrix.OK},
 		}
 		mu := killmatrix.Mutant{ID: 1, Compiled: true, Schema: true}
-		res, err := r.testsFailFast(ctx, mu, tests, nil, nil, nil)
+		res, err := r.testsFailFast(ctx, Target{Mutant: mu, Tests: tests})
 		if err != nil || len(res) != 2 || res[0].TestID != 1 || res[0].Status != killmatrix.Survived || res[1].TestID != 2 || res[1].Status != killmatrix.Killed {
 			t.Fatalf("res=%+v err=%v, want TestA=Survived then TestZ=Killed", res, err)
 		}
@@ -250,7 +254,7 @@ func TestZ(t *testing.T) {
 			{ID: 2, Name: "TestZ", BaselineMS: 6, State: killmatrix.OK},
 		}
 		mu := killmatrix.Mutant{ID: 1, Compiled: true, Schema: true}
-		if _, err := r.testsFailFast(ctx, mu, tests, nil, nil, nil); err == nil {
+		if _, err := r.testsFailFast(ctx, Target{Mutant: mu, Tests: tests}); err == nil {
 			t.Fatal("expected cancellation error in multi fail confirm")
 		}
 	})
@@ -265,7 +269,7 @@ func TestZ(t *testing.T) {
 			{ID: 2, Name: "TestZ", BaselineMS: 6, State: killmatrix.OK},
 		}
 		mu := killmatrix.Mutant{ID: 1, Compiled: true, Schema: true}
-		if _, err := r.testsFailFast(ctx, mu, tests, nil, nil, nil); err == nil {
+		if _, err := r.testsFailFast(ctx, Target{Mutant: mu, Tests: tests}); err == nil {
 			t.Fatal("expected cancellation error in multi timeout recheck")
 		}
 	})
@@ -280,7 +284,7 @@ func TestZ(t *testing.T) {
 			{ID: 2, Name: "TestZ", BaselineMS: 6, State: killmatrix.OK},
 		}
 		mu := killmatrix.Mutant{ID: 1, Compiled: true, Schema: true}
-		if _, err := r.testsFailFast(ctx, mu, tests, nil, nil, nil); err == nil {
+		if _, err := r.testsFailFast(ctx, Target{Mutant: mu, Tests: tests}); err == nil {
 			t.Fatal("expected cancellation error in multi timeout then kill")
 		}
 	})
@@ -295,7 +299,7 @@ func TestZ(t *testing.T) {
 			{ID: 2, Name: "TestZ", BaselineMS: 6, State: killmatrix.OK},
 		}
 		mu := killmatrix.Mutant{ID: 1, Compiled: true, Schema: true}
-		if _, err := r.testsFailFast(ctx, mu, tests, nil, nil, nil); err == nil {
+		if _, err := r.testsFailFast(ctx, Target{Mutant: mu, Tests: tests}); err == nil {
 			t.Fatal("expected cancellation error in multi crash confirm")
 		}
 	})

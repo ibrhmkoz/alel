@@ -451,6 +451,24 @@ func (r Runner) runPackage(ctx context.Context, m *killmatrix.Matrix, pkg *packa
 			m.Tests = append(m.Tests, t)
 		}
 	}
+	// The tests that reached each function, for kill.Target.Reached: nil
+	// means every test runs, which a package variable's mutant needs.
+	var reachedByFn map[int]map[string]bool
+	if reached != nil {
+		reachedByFn = map[int]map[string]bool{}
+		for _, id := range fn {
+			if id >= 0 {
+				reachedByFn[id] = map[string]bool{}
+			}
+		}
+		for top, ids := range reached {
+			for id := range ids {
+				if id >= 0 {
+					reachedByFn[id][top] = true
+				}
+			}
+		}
+	}
 	tests := m.Tests[firstTest:]
 	m.Candidates += len(mutants)
 	if r.Pick != nil {
@@ -476,6 +494,7 @@ func (r Runner) runPackage(ctx context.Context, m *killmatrix.Matrix, pkg *packa
 	r.logf("%s: %d top-level tests, %d leaves, %d mutants\n", pkg.PkgPath, len(tops), len(tests), len(mutants))
 
 	results := make([][]killmatrix.Result, len(mutants))
+	outcomes := make([]*kill.Outcome, len(mutants))
 	errs := make([]error, len(mutants))
 	jobs := make(chan int)
 	var wg sync.WaitGroup
@@ -483,10 +502,12 @@ func (r Runner) runPackage(ctx context.Context, m *killmatrix.Matrix, pkg *packa
 		wg.Go(func() {
 			for i := range jobs {
 				if mutants[i].Schema {
-					results[i], errs[i] = r.killer(dir, schema).Tests(ctx, mutants[i], tests, reached, reachedSite, fn)
+					target := kill.Target{Mutant: mutants[i], Tests: tests, Site: reachedSite}
+					target.Reached = reachedByFn[fn[mutants[i].ID]] // nil when fn is -1 or Select is off
+					outcomes[i], errs[i] = r.killer(dir, schema).Tests(ctx, target)
 					continue
 				}
-				results[i], errs[i] = r.runMutant(ctx, dir, tmp, &mutants[i], found[mutants[i].ID], tests)
+				outcomes[i], errs[i] = r.runMutant(ctx, dir, tmp, &mutants[i], found[mutants[i].ID], tests)
 			}
 		})
 	}
@@ -512,7 +533,15 @@ func (r Runner) runPackage(ctx context.Context, m *killmatrix.Matrix, pkg *packa
 		return err
 	}
 	*deferRecheck = func() error {
-		err := r.killer(dir, schema).Settle(ctx, tests, results)
+		var err error
+		for i, out := range outcomes {
+			if out == nil {
+				continue
+			}
+			if results[i], err = out.Settle(ctx); err != nil {
+				break
+			}
+		}
 		for _, rs := range results {
 			m.Results = append(m.Results, rs...)
 		}
@@ -633,7 +662,7 @@ func functions(fset *token.FileSet, sources []source, mutants []killmatrix.Mutan
 	return fn
 }
 
-func (r Runner) runMutant(ctx context.Context, dir, tmp string, mu *killmatrix.Mutant, found mutant.Mutant, tests []killmatrix.Test) ([]killmatrix.Result, error) {
+func (r Runner) runMutant(ctx context.Context, dir, tmp string, mu *killmatrix.Mutant, found mutant.Mutant, tests []killmatrix.Test) (*kill.Outcome, error) {
 	work, err := os.MkdirTemp(tmp, fmt.Sprintf("m%d-", mu.ID))
 	if err != nil {
 		return nil, err
@@ -662,7 +691,7 @@ func (r Runner) runMutant(ctx context.Context, dir, tmp string, mu *killmatrix.M
 		r.logf("M%d build error\n", mu.ID)
 		return nil, nil
 	}
-	return r.killer(dir, bin).Tests(ctx, *mu, tests, nil, nil, nil)
+	return r.killer(dir, bin).Tests(ctx, kill.Target{Mutant: *mu, Tests: tests})
 }
 
 // killer runs the tests of bin against mutants, in the settings of the run.

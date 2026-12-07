@@ -151,31 +151,23 @@ func choose(o Options, path string, ms []mutant.Mutant) (keep, ignored []int) {
 	return keep, ignored
 }
 
-// pick keeps one of a line's mutants by what the baseline saw (§21, R2b).
-// Real faults hide where no test looks. See the order in the body.
+// pick keeps one of a line's mutants by what the baseline saw.
+// Real faults hide where no test looks (measurements section 21, R2b).
 func pick(cs []mutate.Candidate) int {
-	// Order of preference:
-	//  1. A mutant whose site no test reaches, while others on the line are
-	//     reached (the right side of a short-circuit).
-	//  2. An if's condition forced true or false that no test infects. No
-	//     test takes that branch one way. A nil check is no pick, as it
-	//     mostly guards defensive paths.
-	//  3. The mutant the fewest tests infect. A weak test's mutant shows.
-	//
-	// On 79 real faults this reports a mutant coupled to the fault on 80% of
-	// the lines holding one. A hash pick gets 73%. It leaves 2% fewer
-	// survivors, and on the corpus it raises D from 0.887 to 0.920.
-	// Without the baseline's counts, and to break ties, a hash of the file
-	// and line picks. Reruns then pick the same.
+	// A hash of file and line breaks ties. Reruns pick the same.
 	h := fnv.New32a()
 	_, _ = fmt.Fprintf(h, "%s:%d", filepath.Base(cs[0].Path), cs[0].Line) // a hash never fails to write
 	hashed := int(h.Sum32() % uint32(len(cs)))
 	if slices.ContainsFunc(cs, func(c mutate.Candidate) bool { return c.Reached < 0 }) {
 		return hashed
 	}
+	// An unreached site while others on the line are reached, such as the
+	// right side of a short-circuit.
 	if i := slices.IndexFunc(cs, func(c mutate.Candidate) bool { return c.Reached == 0 }); i >= 0 {
 		return i
 	}
+	// An untaken branch that is not a nil check. Nil checks mostly guard
+	// defensive paths.
 	best := -1
 	for i, c := range cs {
 		if c.Infected == 0 && untakenBranch(c.Mutant) && (best < 0 || c.Reached < cs[best].Reached) {
@@ -185,6 +177,7 @@ func pick(cs []mutate.Candidate) int {
 	if best >= 0 {
 		return best
 	}
+	// The mutant the fewest tests infect. A weak test's mutant shows.
 	best = hashed
 	for i, c := range cs {
 		if c.Infected > 0 && (cs[best].Infected == 0 || c.Infected < cs[best].Infected) {

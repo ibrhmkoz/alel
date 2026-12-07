@@ -1,8 +1,8 @@
 // Command kovan runs coding agents on throwaway boxd VMs. Each runs in a
 // tab of the VM's Rex session. A laptop or phone can watch it.
 //
-//	kovan up NAME                  VM NAME from the repo's snapshot, ready for agents
-//	kovan run NAME AGENT [TASK]    AGENT (claude or agy) on it, TASK its first message, - reads stdin
+//	kovan up NAME                  start VM NAME from the repo's snapshot
+//	kovan run NAME AGENT [TASK]    start claude or agy (- reads stdin)
 //	kovan ls                       VMs and what each agent is doing
 //	kovan rm NAME                  VM and its Rex host gone
 //	kovan send NAME [TAB] MESSAGE  MESSAGE to the agent, - reads stdin

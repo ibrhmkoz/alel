@@ -1,7 +1,11 @@
 // Package boxd drives boxd (boxd.sh) machines through the boxd CLI and
 // ssh on PATH. boxd machines are Linux VMs that scale to zero.
 //
-//	spec := boxd.Spec{Snapshot: "alel-base", TTL: "7d", Labels: map[string]string{"managed-by": "petek"}}
+//	spec := boxd.Spec{
+//		Snapshot: "alel-base",
+//		TTL:      "7d",
+//		Labels:   map[string]string{"managed-by": "petek"},
+//	}
 //	m, err := boxd.Ensure(ctx, "feat-a", spec) // returns once ssh answers
 //	out, err := m.Exec(ctx, "/home/boxd/alel", "make ci")
 //	machines, err := boxd.List(ctx, boxd.Filter{Labels: spec.Labels})
@@ -70,7 +74,7 @@ func List(ctx context.Context, filter Filter) ([]Info, error) {
 // Spec is how Ensure makes a machine.
 type Spec struct {
 	Snapshot string            // a new machine starts from it
-	TTL      string            // boxd deletes a new machine after this long, such as "7d"
+	TTL      string            // lifetime of a new machine, such as "7d"
 	Labels   map[string]string // set on a new machine, added to an existing one
 }
 

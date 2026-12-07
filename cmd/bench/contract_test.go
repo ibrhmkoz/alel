@@ -162,7 +162,8 @@ func TestContractListsAreSortedAndOutsideAllNamesALineOnce(t *testing.T) {
 		other.Mutated = "a < b"
 		return []verdict{reported(line, "p.go", "killed"), other}
 	}
-	// Map order is random: with eight lines, an unsorted result is almost sure to show.
+	// Map order is random. With eight lines, an unsorted result almost always
+	// shows.
 	var vs []verdict
 	for _, n := range []int{8, 7, 6, 5, 4, 3, 2} {
 		vs = append(vs, two(n)...)

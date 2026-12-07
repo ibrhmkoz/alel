@@ -43,7 +43,7 @@ func findToolchain(ctx context.Context, corpus string, repos []string) (toolchai
 		cmd := exec.CommandContext(ctx, filepath.Join(goroot, "bin", "go"), "test", "-count=1", "-run", "^$", "./...")
 		cmd.Dir = filepath.Join(corpus, repo)
 		cmd.Env = tc.env("", warm)
-		_ = cmd.Run() // best effort, see above
+		_ = cmd.Run() // best effort
 	}
 	return tc, func() { _ = os.RemoveAll(warm) }, nil //alel:ignore a leftover temp dir changes no result
 }

@@ -19,29 +19,26 @@ type Options struct {
 	Runs int
 	// Workers is how many top-level tests run at once. Less than 1 means 1.
 	// With more than one, a test that is not OK gets one more measurement
-	// alone, since the load of the others may have made it fail.
+	// alone. The load of the others may have made it fail.
 	Workers int
-	// ReachDir, if set, is where each test records which mutant sites it
-	// reached, one file per test. MeasureAll makes the directory if it is
-	// missing. The caller removes it.
+	// ReachDir, if set, is where each test records the mutant sites it
+	// reached, one file per test. MeasureAll makes it. The caller removes it.
 	ReachDir string
 }
 
-// Result is what MeasureAll saw of a binary.
 type Result struct {
 	// Tests holds the leaves of every top-level test, in the order of the
-	// tops given, with ids 1 to len(Tests).
+	// tops, with IDs 1 to len(Tests).
 	Tests []matrix.Test
-	// Reach is what each top-level test reached, by name. It is empty for
-	// a test when Options.ReachDir was not set.
+	// Reach is what each top-level test reached, by name. It is empty when
+	// Options.ReachDir is not set.
 	Reach map[string]schemata.Reach
 
 	passing []schemata.Reach
 }
 
-// PassingReach returns what each top-level test with at least one OK leaf
-// reached, in the order of the tops given. Only those tests run against
-// mutants.
+// PassingReach returns what each top-level test with an OK leaf reached, in
+// the order of the tops. Only those tests run against mutants.
 func (r Result) PassingReach() []schemata.Reach { return slices.Clone(r.passing) }
 
 // String prints each leaf with its id, package, state and time.
@@ -94,7 +91,7 @@ func MeasureAll(ctx context.Context, run Run, pkg string, tops []string, opts Op
 	// Measure any test that is not OK alone before it is left out.
 	if opts.Workers > 1 {
 		for i := range tops {
-			if slices.ContainsFunc(measured[i], func(t matrix.Test) bool { return t.State != matrix.OK }) { //alel:ignore < is the same: no other state sorts at or after "ok"
+			if slices.ContainsFunc(measured[i], func(t matrix.Test) bool { return t.State != matrix.OK }) { //alel:ignore < equals !=: no state sorts after "ok"
 				measure(i)
 				if ctx.Err() != nil {
 					return Result{}, ctx.Err()

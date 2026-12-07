@@ -3,13 +3,9 @@
 //
 //	faults -name uuid -o uuid.ndjson path/to/uuid
 //
-// A candidate is a commit whose message says fix or bug and that changes,
-// in one package, both code and tests. Its revealing tests are the leaf
-// tests that pass on the fix and fail when the package's changed code
-// files are put back as they were before it. The fault is coupled when
-// some mutant of the fixed package is killed by a revealing test and by no
-// other test (adequacy.Matrix.Coupled). Each package of each candidate
-// becomes one NDJSON row, with a status saying why it was dropped if it was.
+// Each fix commit that changes code and tests in one package becomes one
+// NDJSON row per package. The row says whether the fault is coupled, or why
+// the package was dropped.
 package main
 
 import (
@@ -38,7 +34,7 @@ import (
 )
 
 var (
-	only    []string // commit hash prefixes to measure; all when empty
+	only    []string // commit hash prefixes to measure. All when empty
 	details *json.Encoder
 )
 
@@ -89,16 +85,16 @@ type fault struct {
 	Revealing []string `json:"revealing"`
 	Mutants   int      `json:"mutants"`
 	Killable  int      `json:"killable"`
-	// Coupled counts mutants killed by a revealing test and no other;
+	// Coupled counts mutants killed by a revealing test and no other.
 	// OnFix and CoupledOnFix count those on lines the fix added or changed.
 	Coupled        int            `json:"coupled"`
 	OnFix          int            `json:"on_fix"`
 	CoupledOnFix   int            `json:"coupled_on_fix"`
 	Operators      map[string]int `json:"coupled_operators"`
 	OnFixOperators map[string]int `json:"coupled_on_fix_operators"`
-	// Chance and ChanceOnFix control for the size of the revealing test
-	// set: the share of 200 random sets of as many other tests that would
-	// make the fault look coupled. -1 when too few other tests exist.
+	// Chance and ChanceOnFix control for the size of the revealing test set.
+	// They are the share of 200 random sets of as many other tests that
+	// would make the fault look coupled. -1 means too few other tests.
 	Chance      float64 `json:"chance"`
 	ChanceOnFix float64 `json:"chance_on_fix"`
 }
@@ -132,7 +128,7 @@ func run(ctx context.Context, repo, name, out string, jobs int) error {
 	}
 	var rows []fault
 	for c := range strings.FieldsSeq(string(commits)) {
-		if !wanted(c, only) { //alel:ignore the driver runs only on the corpus; wanted is tested
+		if !wanted(c, only) { //alel:ignore wanted is tested
 			continue
 		}
 		fs, err := candidate(ctx, repo, name, c, string(module[1]), jobs)
@@ -144,7 +140,7 @@ func run(ctx context.Context, repo, name, out string, jobs int) error {
 		}
 		rows = append(rows, fs...)
 	}
-	return ndjson.WriteFile(out, rows) //alel:ignore the driver runs only on the corpus; ndjson.WriteFile is tested
+	return ndjson.WriteFile(out, rows) //alel:ignore ndjson.WriteFile is tested
 }
 
 type change struct{ status, path string }
@@ -217,7 +213,7 @@ func candidate(ctx context.Context, repo, name, commit, module string, jobs int)
 }
 
 // measure fills f for one package of a fix and returns its status. Errors
-// are for the tool itself; a commit that does not build is a status.
+// are for the tool itself. A commit that does not build is a status.
 func measure(ctx context.Context, repo, tree, parent, commit, dir string, changes []change, jobs int, f *fault) (string, error) {
 	fixed := goTest(ctx, tree, dir, "")
 	if !fixed.built {
@@ -281,7 +277,7 @@ func measure(ctx context.Context, repo, tree, parent, commit, dir string, change
 		if err != nil {
 			return "", err
 		}
-		onFix[path.Base(c.path)] = unidiff.Lines(d) //alel:ignore the driver runs only on the corpus; unidiff.Lines is tested
+		onFix[path.Base(c.path)] = unidiff.Lines(d) //alel:ignore unidiff.Lines is tested
 	}
 	f.Mutants = len(compiled)
 	for _, k := range kills {
@@ -297,7 +293,7 @@ func measure(ctx context.Context, repo, tree, parent, commit, dir string, change
 	f.Chance, f.ChanceOnFix = chance(adequacyMatrix, revealed, index, func(i int) bool { return onFix[compiled[i].File][compiled[i].Line] }) //alel:ignore the driver runs only on the corpus
 	f.Operators, f.OnFixOperators = map[string]int{}, map[string]int{}
 	coupled := adequacyMatrix.Coupled(revealed)
-	if details != nil { //alel:ignore the driver runs only on the corpus; infections and countOf are tested
+	if details != nil { //alel:ignore infections and countOf are tested
 		counts, err := infections(ctx, filepath.Join(tree, dir), f.Revealing)
 		if err != nil {
 			fmt.Fprintf(os.Stderr, "%s %s: infections: %v\n", f.Repo, commit[:12], err)
@@ -350,9 +346,9 @@ func chance(m *adequacy.Matrix, revealed adequacy.Set, index map[int]int, onFix 
 	return float64(hits) / draws, float64(hitsOnFix) / draws
 }
 
-// buggyOverlay writes an overlay that puts the package's changed code
-// files back as they were in parent: a file the fix added is removed, one
-// it deleted comes back.
+// buggyOverlay writes an overlay that puts the package's changed code files
+// back as they were in parent. A file the fix added is removed. A deleted one
+// comes back.
 func buggyOverlay(ctx context.Context, repo, tree, parent string, changes []change) (string, error) {
 	work, err := os.MkdirTemp("", "faults-overlay")
 	if err != nil {

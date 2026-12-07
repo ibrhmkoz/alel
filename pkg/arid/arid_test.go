@@ -29,8 +29,8 @@ func (lockedImporter) Import(path string) (*types.Package, error) {
 	return stdImporter.Import(path)
 }
 
-// fake is a package that can be imported by path: its functions and its
-// types, each with methods, take no arguments and return nothing.
+// fake is a package importable by path. Its functions and the methods of its
+// types take no arguments and return nothing.
 func fake(path, name string, funcs []string, typeMethods map[string][]string) *types.Package {
 	pkg := types.NewPackage(path, name)
 	sig := types.NewSignatureType(nil, nil, nil, nil, nil, false)
@@ -53,8 +53,8 @@ type importerFunc func(path string) (*types.Package, error)
 
 func (f importerFunc) Import(path string) (*types.Package, error) { return f(path) }
 
-// find parses and type-checks src and returns its arid spans. Imports
-// resolve to the fake packages first, then to the standard library.
+// find parses and type-checks src and returns its arid spans. Imports resolve
+// to the fake packages first, then to the standard library.
 func find(t *testing.T, src string, fakes ...*types.Package) arid.Spans {
 	t.Helper()
 	imp := importerFunc(func(path string) (*types.Package, error) {
@@ -492,7 +492,6 @@ println(len(log.Prefix())): process wiring
 `)
 }
 
-// The smallest span wins whatever the order of the spans in the file.
 func TestWhyPicksTheSmallestOfNestedSpans(t *testing.T) {
 	t.Parallel()
 	src := `package p
@@ -672,8 +671,6 @@ switch {
 `)
 }
 
-// func main whose body only logs is both process wiring and only arid
-// statements, in one and the same span: the first reason wins.
 func TestOfTwoReasonsForOneSpanTheFirstWins(t *testing.T) {
 	t.Parallel()
 	src := `package main

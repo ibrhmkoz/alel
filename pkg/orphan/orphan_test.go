@@ -28,8 +28,8 @@ func (lockedImporter) Import(path string) (*types.Package, error) {
 	return stdImporter.Import(path)
 }
 
-// orphans of the piece of src that reads snippet, as a line: the
-// expressions, or "none", or "not possible".
+// orphans returns the orphans of the piece of src that reads snippet, as one
+// line: the expressions, "none" or "not possible".
 func orphans(t *testing.T, src, snippet string) string {
 	t.Helper()
 	fset := token.NewFileSet()
@@ -123,10 +123,10 @@ func TestAVariableDeclaredInThePieceGoesWithIt(t *testing.T) {
 	}
 }
 
-// The uses of a variable are found in map order, so one inside the piece and
-// many after it make the test see a use outside whichever way the map goes.
 func TestAUseOutsideThePieceAfterOneInsideKeepsTheLocal(t *testing.T) {
 	t.Parallel()
+	// Uses come in map order. One use inside and many after it still show a
+	// use outside, whichever way the map goes.
 	src := "package p\n\nfunc f() {\n\tx := 1\n\tprintln(x)\n" + strings.Repeat("\tprintln(x + 1)\n", 12) + "}\n"
 	for range 60 {
 		if got := orphans(t, src, "println(x)"); got != "none" {
@@ -174,7 +174,6 @@ func TestAnImportUsedOnlyInThePieceIsOrphaned(t *testing.T) {
 	}
 }
 
-// Of two uses of one import, the expression that keeps it used is the first.
 func TestTheFirstUseNamesTheExpression(t *testing.T) {
 	t.Parallel()
 	src := "package p\n\nimport \"strings\"\n\nfunc f() {\n\t{\n\t\t_ = strings.ToUpper(\"a\")\n\t\t_ = strings.ToLower(\"b\")\n\t\t_ = strings.TrimSpace(\"c\")\n\t}\n}\n"
@@ -186,8 +185,6 @@ func TestTheFirstUseNamesTheExpression(t *testing.T) {
 	}
 }
 
-// A selector of something that is no name (a field of a field, a call) is no
-// use of a package.
 func TestASelectorOfASelectorIsNoPackageUse(t *testing.T) {
 	t.Parallel()
 	src := "package p\n\ntype in struct{ v int }\ntype out struct{ i in }\n\nfunc f(o out) {\n\tx := o.i.v\n\tprintln(x)\n}\n"
@@ -216,7 +213,6 @@ func TestAFileWithNoUsesOrphansNothing(t *testing.T) {
 	}
 }
 
-// A use before the piece keeps the local too.
 func TestAUseBeforeThePieceKeepsTheLocal(t *testing.T) {
 	t.Parallel()
 	src := "package p\n\nfunc f() {\n\tx := 1\n\tprintln(x + 2)\n\tprintln(x)\n}\n"
@@ -227,8 +223,6 @@ func TestAUseBeforeThePieceKeepsTheLocal(t *testing.T) {
 	}
 }
 
-// A generic use names no expression, so a plain use of the same import
-// elsewhere in the piece does. Not possible only when there is none.
 func TestAPlainUseOfAnImportMakesUpForAGenericOne(t *testing.T) {
 	t.Parallel()
 	src := "package p\n\nimport \"sync/atomic\"\n\nfunc f() {\n\t{\n\t\tvar _ atomic.Pointer[int]\n\t\tvar _ atomic.Int64\n\t}\n}\n"

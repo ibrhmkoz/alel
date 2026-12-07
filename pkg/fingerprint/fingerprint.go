@@ -1,12 +1,14 @@
-// Package fingerprint hashes what a Go package's test results depend on,
-// so that a tool can reuse results whose inputs have not changed.
+// Package fingerprint hashes what a Go package's test results depend on. A
+// tool can reuse results whose inputs have not changed.
 //
-// A Print covers the go command's version and target, the package's files,
-// the files of every package it or its tests import outside the standard
-// library, the files it embeds and its testdata directory. Each Test,
-// Example and Fuzz function is hashed on its own, so a tool can tell that
-// only some tests changed. Not covered: environment variables, external
-// services, and files tests read outside the package's testdata.
+// A Print covers the go version and target and the package's files. It
+// covers the files of every non-standard package that the package or its
+// tests import, its embedded files and its testdata directory. Each Test,
+// Example and Fuzz function is hashed alone. A tool can tell that only some
+// tests changed.
+//
+// Not covered: environment variables, external services, and files that
+// tests read outside the package's testdata.
 package fingerprint
 
 import (
@@ -67,9 +69,9 @@ func Load(ctx context.Context, dir string, patterns ...string) (map[string]Print
 	if err != nil {
 		return nil, err
 	}
-	// With Tests, a package comes back with its test variants, which
-	// ForTest names it in, and the test binary's generated main package,
-	// whose list of tests is in Tests.
+	// With Tests set, a package comes back with its test variants. ForTest
+	// names the package in each. The test binary's generated main package
+	// comes back too. It only lists the tests. Skip it.
 	variants := map[string][]*packages.Package{}
 	for _, p := range loaded {
 		if p.Name == "main" && strings.HasSuffix(p.PkgPath, ".test") {
@@ -85,9 +87,9 @@ func Load(ctx context.Context, dir string, patterns ...string) (map[string]Print
 	return prints, nil
 }
 
-// of hashes the inputs of a package, reached through its variants: the
-// package itself and, if it has tests, the packages its test binary is
-// built from. All of them share the package's directory and module.
+// of hashes the inputs of a package through its variants. These are the
+// package itself and the packages its test binary is built from. They share
+// the package's directory and module.
 func of(variants []*packages.Package, toolchain []byte) Print {
 	pkg := variants[0]
 	label := map[string]string{} // file → its name in the hash
@@ -125,7 +127,7 @@ func of(variants []*packages.Package, toolchain []byte) Print {
 func splitTests(shared hash.Hash, tests map[string]string, label string, src []byte) {
 	fset := token.NewFileSet()
 	f, err := parser.ParseFile(fset, "", src, 0)
-	if err != nil { //alel:ignore Load fails on a file that does not parse before it gets here
+	if err != nil { //alel:ignore Load already rejects unparseable files
 		frame(shared, label, src) //alel:ignore
 		return
 	}
@@ -141,8 +143,8 @@ func splitTests(shared hash.Hash, tests map[string]string, label string, src []b
 	}
 }
 
-// isTest reports whether go test runs a function of this name, by its
-// rule: a prefix not followed by a lowercase letter. TestMain is no test.
+// isTest reports whether go test runs a function of this name. The prefix
+// must not be followed by a lowercase letter. TestMain is no test.
 func isTest(name string) bool {
 	for _, prefix := range []string{"Test", "Example", "Fuzz"} {
 		rest, ok := strings.CutPrefix(name, prefix)
@@ -155,14 +157,14 @@ func isTest(name string) bool {
 	return false
 }
 
-// name is a file's name relative to its module, so that a print does not
-// depend on where the module sits on disk.
+// name is a file's name relative to its module. A print must not depend on
+// where the module sits on disk.
 func name(m *packages.Module, f string) string {
 	rel, _ := filepath.Rel(m.Dir, f)
 	return m.Path + "@" + m.Version + "/" + filepath.ToSlash(rel)
 }
 
-// frame writes data with its label and length, so that no two different
+// frame writes data with its label and length. Then no two different
 // sequences of inputs hash the same bytes.
 func frame(h hash.Hash, label string, data []byte) {
 	_, _ = fmt.Fprintf(h, "%s:%d\x00", label, len(data))

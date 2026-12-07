@@ -73,9 +73,9 @@ func TestMeasureAllRunsEachTestRunsTimes(t *testing.T) {
 	}
 }
 
-// Both tests wait for each other, so they pass only if they run side by side.
 func TestMeasureAllRunsWorkersTestsAtOnce(t *testing.T) {
 	t.Parallel()
+	// Both tests wait for each other. They pass only if they run side by side.
 	var arrived sync.WaitGroup
 	arrived.Add(2)
 	run := func(_ context.Context, top, _ string) gotest.Report {
@@ -114,8 +114,6 @@ func TestMeasureAllNeverRunsMoreThanWorkersAtOnce(t *testing.T) {
 	}
 }
 
-// A test that fails under the load of parallel runs gets one more
-// measurement alone. With one worker there is no load to blame.
 func TestMeasureAllRechecksANonOKTestAloneUnderParallelLoad(t *testing.T) {
 	t.Parallel()
 	for _, tt := range []struct {
@@ -131,7 +129,7 @@ func TestMeasureAllRechecksANonOKTestAloneUnderParallelLoad(t *testing.T) {
 			mu.Lock()
 			defer mu.Unlock()
 			seen++
-			// The first measurement, one run, fails; the next passes.
+			// The first measurement, one run, fails. The next passes.
 			if seen == 1 {
 				return report(time.Millisecond, "!TestSlow")
 			}
@@ -196,7 +194,6 @@ func TestMeasureAllWithNoReachDirAsksForNoReach(t *testing.T) {
 	}
 }
 
-// Only a test with a passing leaf counts, and each keeps its place.
 func TestPassingReachSkipsTestsWithNoOKLeaf(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()
@@ -251,7 +248,6 @@ func TestMeasureAllFailsWhenItCannotMakeTheReachDirectory(t *testing.T) {
 	}
 }
 
-// The measurement alone is the second one of the test. Its context can end too.
 func TestMeasureAllStopsWhenTheContextEndsDuringARecheck(t *testing.T) {
 	t.Parallel()
 	ctx, cancel := context.WithCancel(t.Context())

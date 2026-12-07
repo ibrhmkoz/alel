@@ -38,7 +38,8 @@ A comment must say something the code cannot:
 ### 3. How to write
 
 - Plain words. One idea per sentence. About 15 words, never over 22.
-- No `;`. No chain of `:` in a sentence. Split instead.
+- No `;`. No `, so`. No chain of `:` in a sentence. Split instead. One `:` before a
+  list or a label is fine.
 - Present tense, active voice: "Up makes", not "is made by Up".
 - A doc comment starts with the name of what it documents.
 
@@ -47,7 +48,9 @@ A comment must say something the code cannot:
 - Exported name: one or two sentences. A second paragraph only for a real
   contract.
 - No doc comment on `String`, `Error`, `Len`, `Less`, `Swap`, sentinel errors
-  whose message says it all, self-evident constants, or self-evident fields.
+  whose message says it all, self-evident constants, or self-evident fields. Keep one when the format or
+  the order is not obvious: the glyph legend of `Matrix.String`, NaN order in
+  a `Less`.
   Comment a field for its unit, its sentinel value, its default, or why it is
   `json:"-"`.
 - Unexported name: none by default. Comment a trap, a precondition or a
@@ -79,18 +82,19 @@ A package doc keeps the contracts and drops the function tour
 (`pkg/petek/petek.go`):
 
 ```go
-// Before: 16 lines, one paragraph per function.
+// Before: 16 lines, three paragraphs that tour Up, List, Remove, Start
+// and FindTab.
 
 // After
 // Package petek runs programs in Rex tabs on throwaway boxd VMs.
 // Each program reports its status over OSC 7501.
 //
 // A VM pairs a boxd machine with a Rex session on host NAME.petek over ssh.
-// Up and Remove are idempotent. FindTab looks up a tab from any process,
-// so Send, Wait and Screen work across separate invocations.
+// Up and Remove are idempotent. FindTab looks up a tab from any process.
+// Send, Wait and Screen work across separate runs.
 ```
 
-The API doc keeps the invariant, the body holds the reason (`pkg/matrix`):
+The API doc keeps the invariant, the body holds the reason (`pkg/matrix/matrix.go`):
 
 ```go
 // Before
@@ -132,14 +136,19 @@ golangci-lint and the tests.
 | Check | Fails when | Message |
 | --- | --- | --- |
 | test-doc | `Test*`, `Benchmark*` or `Fuzz*` has a doc comment | remove the doc comment on TestX; put the behavior in the name or inline |
-| long-sentence | a prose sentence has over 22 words | sentence has 29 words (max 22); split it |
-| chained-clause | prose has `;`, or two `: ` in one sentence | split into short sentences |
+| long-sentence | a prose sentence has over 22 words (doc and inline comments) | sentence has 29 words (max 22); split it |
+| chained-clause | prose has `;`, `, so`, or two `: ` in one sentence | split into short sentences |
 | doc-length | a doc comment is over 12 lines (package), 8 (exported), 4 (unexported); 8 for a `cmd/` package | keep the contract; move the essay to docs/adr/ |
-| ignore-shape | an `//alel:ignore` reason is over 10 words or is filler (`as above`) | shorten the reason or drop it |
+| ignore-shape | an `//alel:ignore` reason is over 10 words, or is `as above`, `same` or `see above` | shorten the reason or drop it |
+
+Line counts skip blank `//` lines. Field docs use the exported or unexported
+cap. Inline body comments have no length cap. Sentence splitting ignores
+dotted names (`m.Mutants`) and `e.g.`, `i.e.`.
 
 Skipped: generated files, directives, indented code samples, URLs. A `: `
 means colon and space, so `file:line` is safe. A rare table or protocol sample
 may carry `//commentlint:ok <reason>`; a reviewer signs off on each one.
+The form passes golangci-lint's comment-spacing rule.
 
 Already covered by golangci-lint, so not repeated: the doc starts with the
 name, the package comment form, directive form, comment spacing, spelling.
@@ -166,15 +175,17 @@ every PR that changes Go, against `git diff BASE -- '*.go'`:
 
 **Rollout.** The check lands first with an allowlist of the directories not
 yet cleaned. A new package is never on it, so no new debt starts. The cleanup
-PRs touch only comments, so none edits the allowlist. The last PR empties the
-list and deletes the allowlist code.
+PRs do not edit the allowlist. Parallel PRs would conflict on it, and each
+rebase restarts the one-hour bench check. The last PR empties the list and
+deletes the allowlist code.
 
 ### 7. Cleanup must not change code
 
 Each cleanup PR shows that the code is the same. `scripts/` holds a check that
-parses every changed Go file before and after with comments dropped, prints
-both, and compares them. Directives are compared too. A PR that changes
-anything else fails it.
+parses every changed Go file before and after, prints each without comments,
+and compares the two. `//go:` lines and build tags must match exactly. An
+`//alel:ignore` must stay on the same line; its reason may change or go. A PR
+that changes anything else fails it.
 
 ## Consequences
 

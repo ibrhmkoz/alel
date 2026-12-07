@@ -18,3 +18,6 @@ Each record captures the context and reasoning behind a significant decision. Re
 | [0012](0012-split-killmatrix-and-mutant.md) | Split killmatrix and mutant into small packages | Accepted |
 | [0013](0013-layer-by-decisions.md) | Layer mutation testing by decisions | Accepted |
 | [0014](0014-pkg-over-internal.md) | Move standalone packages from internal/ to pkg/ | Accepted |
+| [0015](0015-name-free-mutant-and-schemata.md) | Free `mutant` and `schemata` of alel's name | Accepted |
+| [0016](0016-verdictcache-and-one-mutate.md) | Rework cache, pipeline and mutate | Accepted |
+| [0017](0017-comment-rules.md) | Comments say what code cannot, and a check enforces the shape | Accepted |

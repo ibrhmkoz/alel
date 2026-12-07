@@ -11,10 +11,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/ibrhmkoz/alel/internal/mutate"
 	"github.com/ibrhmkoz/alel/pkg/assert"
 	"github.com/ibrhmkoz/alel/pkg/matrix"
 	"github.com/ibrhmkoz/alel/pkg/mutant"
+	"github.com/ibrhmkoz/alel/pkg/mutate"
 	"github.com/ibrhmkoz/alel/pkg/unidiff"
 )
 
@@ -202,7 +202,7 @@ func TestRunnerConfirmsKills(t *testing.T) {
 	if r.Filter.Pick != nil {
 		t.Fatal("-all picks no mutant per line")
 	}
-	m, err := r.Run(t.Context(), "../../internal/mutate/testdata", "./flaky")
+	m, err := r.Run(t.Context(), "../../pkg/mutate/testdata", "./flaky")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -279,7 +279,7 @@ func TestRunnerWorkersDefaultToTheCPUs(t *testing.T) {
 }
 
 func TestExplainRunsEveryMutantOfTheLine(t *testing.T) {
-	dir, err := filepath.Abs("../mutate/testdata")
+	dir, err := filepath.Abs("../../pkg/mutate/testdata")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -304,7 +304,7 @@ func TestExplainRunsEveryMutantOfTheLine(t *testing.T) {
 }
 
 func TestExplainOfAFileThatIsNotThereNamesNoFlag(t *testing.T) {
-	dir, err := filepath.Abs("../mutate/testdata")
+	dir, err := filepath.Abs("../../pkg/mutate/testdata")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -318,7 +318,7 @@ func TestExplainOfAFileThatIsNotThereNamesNoFlag(t *testing.T) {
 }
 
 func TestRunMutatesOnlyTheLinesOfTheDiff(t *testing.T) {
-	dir, err := filepath.Abs("../mutate/testdata")
+	dir, err := filepath.Abs("../../pkg/mutate/testdata")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -338,7 +338,7 @@ func TestRunMutatesOnlyTheLinesOfTheDiff(t *testing.T) {
 }
 
 func TestRunKeepsVerdictsInTheCacheDirUnlessToldNotTo(t *testing.T) {
-	dir, err := filepath.Abs("../mutate/testdata")
+	dir, err := filepath.Abs("../../pkg/mutate/testdata")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -372,7 +372,7 @@ func TestPickTakesAnUntakenBranchThatComesFirst(t *testing.T) {
 }
 
 func TestRunFailsOnAPackageThatIsNotThere(t *testing.T) {
-	dir, err := filepath.Abs("../mutate/testdata")
+	dir, err := filepath.Abs("../../pkg/mutate/testdata")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -409,7 +409,7 @@ func TestRunListsTheGeneratedFilesOfTheDiffOnly(t *testing.T) {
 
 // The packages given are the ones built: the file's own package is not added.
 func TestExplainTakesThePackagesItIsGiven(t *testing.T) {
-	dir, err := filepath.Abs("../mutate/testdata")
+	dir, err := filepath.Abs("../../pkg/mutate/testdata")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -423,7 +423,7 @@ func TestExplainTakesThePackagesItIsGiven(t *testing.T) {
 }
 
 func TestExplainTakesARelativeOrUncleanedFile(t *testing.T) {
-	dir, err := filepath.Abs("../mutate/testdata")
+	dir, err := filepath.Abs("../../pkg/mutate/testdata")
 	if err != nil {
 		t.Fatal(err)
 	}

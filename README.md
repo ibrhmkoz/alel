@@ -107,7 +107,7 @@ Defaults come from measurements on 10 libraries and 3 services (`make measuremen
 | `pkg/schemata/build` | Compiles a schema test binary, dropping mutants the compiler rejects (`Schema`) |
 | `pkg/assert` | Text comparison helpers with readable diffs |
 | `internal/alel` | Runs mutation testing with `alel`'s choices (`Run`, `Explain`, `Passed`) |
-| `internal/mutate` | Runs mutation testing on one loaded Go package (`Runner.Package`) or on many, merged into one matrix (`Runner.Run`) |
+| `pkg/mutate` | Runs mutation testing on one loaded Go package (`Runner.Package`) or on many, merged into one matrix (`Runner.Run`) |
 | `internal/release` | Prints the next semantic release tag from git history (`make next-version`) |
 | `cmd/alel` | CLI |
 | `cmd/bench` | Scores `alel` builds (see [ROADMAP.md](ROADMAP.md)) |

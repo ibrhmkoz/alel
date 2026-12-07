@@ -5,7 +5,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/ibrhmkoz/alel/internal/mutate"
+	"github.com/ibrhmkoz/alel/pkg/mutate"
 )
 
 // overlapWriter notes whether a write ever began before the last one ended;

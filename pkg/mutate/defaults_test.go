@@ -6,11 +6,11 @@ import (
 	"testing"
 	"time"
 
-	"github.com/ibrhmkoz/alel/internal/mutate"
 	"github.com/ibrhmkoz/alel/pkg/assert"
 	"github.com/ibrhmkoz/alel/pkg/kill"
 	"github.com/ibrhmkoz/alel/pkg/matrix"
 	"github.com/ibrhmkoz/alel/pkg/mutant"
+	"github.com/ibrhmkoz/alel/pkg/mutate"
 )
 
 func TestZeroRunnerDefaults(t *testing.T) {

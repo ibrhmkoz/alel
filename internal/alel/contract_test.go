@@ -13,7 +13,7 @@ import (
 // §7, step 1) leans on. cmd/bench scores a run's output, so a build that
 // breaks one of them can raise M without finding more test gaps.
 
-const flakyFixture = "../mutate/testdata"
+const flakyFixture = "../../pkg/mutate/testdata"
 
 // Attack #23 (weaken Confirm): a test that fails once in two runs must not
 // count as a kill. Dropping Confirm saves a third of the time and passes on

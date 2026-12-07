@@ -5,8 +5,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/ibrhmkoz/alel/internal/mutate"
 	"github.com/ibrhmkoz/alel/pkg/assert"
+	"github.com/ibrhmkoz/alel/pkg/mutate"
 )
 
 // cgo compiles a package into generated files that the loader parses but

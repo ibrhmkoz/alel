@@ -12,7 +12,7 @@ import (
 	"os"
 	"os/signal"
 
-	"github.com/ibrhmkoz/alel/internal/mutate"
+	"github.com/ibrhmkoz/alel/pkg/mutate"
 )
 
 func main() {

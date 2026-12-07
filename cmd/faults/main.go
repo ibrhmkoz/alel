@@ -30,9 +30,9 @@ import (
 	"strings"
 	"time"
 
-	"github.com/ibrhmkoz/alel/internal/mutate"
 	"github.com/ibrhmkoz/alel/pkg/adequacy"
 	"github.com/ibrhmkoz/alel/pkg/matrix"
+	"github.com/ibrhmkoz/alel/pkg/mutate"
 	"github.com/ibrhmkoz/alel/pkg/ndjson"
 	"github.com/ibrhmkoz/alel/pkg/unidiff"
 )

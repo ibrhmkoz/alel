@@ -62,7 +62,6 @@ jobs:
             mise.lock
             mise.toml
             internal/alel/**
-            internal/mutate/**
             pkg/adequacy/**
             pkg/arid/**
             pkg/baseline/**
@@ -71,6 +70,7 @@ jobs:
             pkg/kill/**
             pkg/matrix/**
             pkg/mutant/**
+            pkg/mutate/**
             pkg/ndjson/**
             pkg/orphan/**
             pkg/overlay/**

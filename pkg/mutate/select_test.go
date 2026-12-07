@@ -7,7 +7,7 @@ import (
 
 	"github.com/ibrhmkoz/alel/pkg/kill"
 
-	"github.com/ibrhmkoz/alel/internal/mutate"
+	"github.com/ibrhmkoz/alel/pkg/mutate"
 )
 
 // A package variable's initializer runs in every test, so a test reaches

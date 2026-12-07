@@ -21,8 +21,8 @@ import (
 	"github.com/ibrhmkoz/alel/pkg/kill"
 	"github.com/ibrhmkoz/alel/pkg/matrix"
 	"github.com/ibrhmkoz/alel/pkg/mutant"
+	"github.com/ibrhmkoz/alel/pkg/replay"
 	"github.com/ibrhmkoz/alel/pkg/schemata"
-	"github.com/ibrhmkoz/alel/pkg/verdictcache"
 )
 
 const discountGo = `package disc
@@ -218,7 +218,7 @@ func TestTheCacheIsSavedBySettleAndReplayed(t *testing.T) {
 	}
 	cacheDir := t.TempDir()
 	opts := fast
-	opts.Cache = verdictcache.Store{Dir: cacheDir}
+	opts.Cache = replay.Store{Dir: cacheDir}
 	opts.Print = prints["example.com/disc"]
 	pending, err := pipeline.Run(t.Context(), load(t, dir), opts)
 	if err != nil {
@@ -756,7 +756,7 @@ func TestAnExactHitReplaysOnlyTheMutantsPickKept(t *testing.T) {
 		t.Fatal(err)
 	}
 	opts := fast
-	opts.Cache = verdictcache.Store{Dir: t.TempDir()}
+	opts.Cache = replay.Store{Dir: t.TempDir()}
 	opts.Print = prints["example.com/disc"]
 	opts.Pick = func(cs []pipeline.Candidate) int { return len(cs) - 1 }
 
@@ -796,7 +796,7 @@ func TestAnExactHitReplaysOnlyTheMutantsPickKept(t *testing.T) {
 func TestPartialReuseLinesUpWithTheMutantsPickKept(t *testing.T) {
 	dir := module(t, map[string]string{"discount.go": discountGo, "discount_test.go": discountTestGo})
 	opts := fast
-	opts.Cache = verdictcache.Store{Dir: t.TempDir()}
+	opts.Cache = replay.Store{Dir: t.TempDir()}
 	// The survivor of line 4, and the first mutant of line 5, a kill.
 	opts.Pick = func(cs []pipeline.Candidate) int {
 		for i, c := range cs {
@@ -840,7 +840,7 @@ func TestVIPAt100(t *testing.T) {
 	}
 
 	fresh := opts
-	fresh.Cache = verdictcache.Store{}
+	fresh.Cache = replay.Store{}
 	pending, err = pipeline.Run(t.Context(), load(t, dir), fresh)
 	if err != nil {
 		t.Fatal(err)
@@ -896,7 +896,7 @@ func TestAPackageWhoseKillsAllHoldIsNotBuiltAndIsSaved(t *testing.T) {
 			t.Fatal(err)
 		}
 		opts := fast
-		opts.Cache = verdictcache.Store{Dir: cacheDir}
+		opts.Cache = replay.Store{Dir: cacheDir}
 		opts.Print = prints["example.com/disc"]
 		pending, err := pipeline.Run(t.Context(), load(t, dir), opts)
 		if err != nil {
@@ -948,7 +948,7 @@ func TestPartialReuseDoesNotBuildAKillAgainThatBuildsOnItsOwn(t *testing.T) {
 	dir := module(t, map[string]string{"discount.go": discountGo, "discount_test.go": discountTestGo})
 	opts := fast
 	opts.Schemata, opts.Select = false, false
-	opts.Cache = verdictcache.Store{Dir: t.TempDir()}
+	opts.Cache = replay.Store{Dir: t.TempDir()}
 	runOnce := func() *matrix.Matrix {
 		prints, err := fingerprint.Load(t.Context(), dir, ".")
 		if err != nil {

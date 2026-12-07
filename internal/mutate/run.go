@@ -30,8 +30,8 @@ import (
 	"github.com/ibrhmkoz/alel/pkg/kill"
 	"github.com/ibrhmkoz/alel/pkg/matrix"
 	"github.com/ibrhmkoz/alel/pkg/mutant"
+	"github.com/ibrhmkoz/alel/pkg/replay"
 	"github.com/ibrhmkoz/alel/pkg/schemata"
-	"github.com/ibrhmkoz/alel/pkg/verdictcache"
 )
 
 // Candidate is a mutant on offer to Runner.Pick with what the baseline
@@ -158,7 +158,7 @@ func (r Runner) Run(ctx context.Context, dir string, patterns ...string) (*matri
 					Ignore:       r.Ignore,
 					Env:          r.Env,
 					Pick:         r.Pick,
-					Cache:        verdictcache.Store{Dir: r.CacheDir},
+					Cache:        replay.Store{Dir: r.CacheDir},
 					Print:        prints[pkgs[i].PkgPath],
 					Workers:      r.Workers,
 					Gate:         gate,

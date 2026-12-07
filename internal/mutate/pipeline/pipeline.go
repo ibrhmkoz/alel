@@ -33,9 +33,9 @@ import (
 	"github.com/ibrhmkoz/alel/pkg/matrix"
 	"github.com/ibrhmkoz/alel/pkg/mutant"
 	"github.com/ibrhmkoz/alel/pkg/overlay"
+	"github.com/ibrhmkoz/alel/pkg/replay"
 	"github.com/ibrhmkoz/alel/pkg/schemata"
 	"github.com/ibrhmkoz/alel/pkg/schemata/build"
-	"github.com/ibrhmkoz/alel/pkg/verdictcache"
 )
 
 // Candidate is a mutant on offer to Options.Pick with what the baseline
@@ -91,7 +91,7 @@ type Options struct {
 	// Exact hits skip building and running; test-only additions reuse kills
 	// from unchanged test functions and re-run only survivors. The zero
 	// Store caches nothing.
-	Cache verdictcache.Store
+	Cache replay.Store
 	// Print is the package's fingerprint, the cache's key. Needed only with
 	// a Cache.
 	Print fingerprint.Print
@@ -309,10 +309,10 @@ func (r runner) runPackage(ctx context.Context, p *Pending, pkg *packages.Packag
 		return nil
 	}
 
-	var plan *verdictcache.Plan
+	var plan *replay.Plan
 	reused := make([]bool, len(mutants))
 	if r.Cache.Dir != "" && r.Kill.FailFast { //alel:ignore
-		plan = r.Cache.Plan(pkg.PkgPath, verdictcache.NewSnapshot(r.cacheSettings(), fp, mutants))
+		plan = r.Cache.Plan(pkg.PkgPath, replay.NewSnapshot(r.cacheSettings(), fp, mutants))
 		if plan.Exact() {
 			m.Candidates += len(mutants)
 			// With Pick the cache holds only the mutants it kept; the

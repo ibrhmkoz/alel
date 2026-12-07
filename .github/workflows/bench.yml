@@ -78,7 +78,8 @@ jobs:
             pkg/schemata/**
             pkg/schemata/build/**
             pkg/unidiff/**
-            pkg/verdictcache/**
+            pkg/filecache/**
+            pkg/replay/**
             scripts/bench
         run: |
           needed=true

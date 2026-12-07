@@ -1,4 +1,4 @@
-// Package verdictcache keeps the verdicts of a Go package's mutants between
+// Package replay keeps the verdicts of a Go package's mutants between
 // runs, and says which of them still hold.
 //
 // A Store holds one json file per package. A Snapshot is what the package
@@ -14,34 +14,32 @@
 // A Store with no directory misses on every Plan and saves nothing. So does
 // a Snapshot of an empty fingerprint: it keys nothing, and an entry saved
 // under it would hit whatever the code became.
-package verdictcache
+package replay
 
 import (
 	"crypto/sha256"
 	"encoding/hex"
-	"encoding/json"
 	"fmt"
 	"maps"
-	"os"
-	"path/filepath"
 	"slices"
 
+	"github.com/ibrhmkoz/alel/pkg/filecache"
 	"github.com/ibrhmkoz/alel/pkg/fingerprint"
 	"github.com/ibrhmkoz/alel/pkg/gotest"
 	"github.com/ibrhmkoz/alel/pkg/matrix"
 )
 
-// v2 added cachedMutant.Passed, v3 cachedMutant.PassedBy.
+// v2 added savedMutant.Passed, v3 savedMutant.PassedBy.
 const formatVersion = "v3"
 
-type cacheEntry struct {
+type entry struct {
 	FullKey   string            `json:"full_key"`
 	ProdKey   string            `json:"prod_key"`
 	TestDecls map[string]string `json:"test_decls"`
-	Mutants   []cachedMutant    `json:"mutants"`
+	Mutants   []savedMutant     `json:"mutants"`
 }
 
-type cachedMutant struct {
+type savedMutant struct {
 	Key       string         `json:"key"`
 	Verdict   matrix.Verdict `json:"verdict"`
 	KillerTop string         `json:"killer_top,omitempty"`
@@ -53,47 +51,6 @@ type cachedMutant struct {
 
 func mutantKey(mu matrix.Mutant) string {
 	return fmt.Sprintf("%s:%d:%d:%s:%s->%s", mu.File, mu.Line, mu.Col, mu.Operator, mu.Original, mu.Mutated)
-}
-
-func cachePath(cacheDir, pkgPath string) string {
-	sum := sha256.Sum256([]byte(pkgPath))
-	return filepath.Join(cacheDir, hex.EncodeToString(sum[:16])+".json")
-}
-
-func loadCache(cacheDir, pkgPath string) (cacheEntry, bool) {
-	data, err := os.ReadFile(cachePath(cacheDir, pkgPath))
-	if err != nil {
-		return cacheEntry{}, false
-	}
-	var e cacheEntry
-	if err := json.Unmarshal(data, &e); err != nil { //alel:ignore Unmarshal leaves e empty on error, and an empty entry misses the same as no entry
-		return cacheEntry{}, false
-	}
-	return e, true
-}
-
-func saveCache(cacheDir, pkgPath string, e cacheEntry) {
-	// Best-effort persistence: filesystem errors drop the cache write rather
-	// than failing the run.
-	if err := os.MkdirAll(cacheDir, 0o700); err != nil { //alel:ignore
-		return
-	}
-	data, err := json.Marshal(e)
-	if err != nil { //alel:ignore
-		return
-	}
-	tmp, err := os.CreateTemp(cacheDir, "cache-*.tmp")
-	if err != nil { //alel:ignore
-		return
-	}
-	name := tmp.Name()
-	_, werr := tmp.Write(data)
-	cerr := tmp.Close()
-	if werr != nil || cerr != nil { //alel:ignore
-		_ = os.Remove(name) //alel:ignore
-		return
-	}
-	_ = os.Rename(name, cachePath(cacheDir, pkgPath))
 }
 
 // Snapshot is what a package looks like to the cache. The zero Snapshot
@@ -135,12 +92,13 @@ type Store struct {
 // verdicts go. It does not change once made, so calls on it may overlap
 // except Save. The nil Plan is a miss.
 type Plan struct {
-	dir, pkg string
-	entry    cacheEntry
-	byKey    map[string]cachedMutant
-	snap     Snapshot
-	exact    bool
-	partial  bool
+	files   filecache.Store[entry]
+	pkg     string
+	entry   entry
+	byKey   map[string]savedMutant
+	snap    Snapshot
+	exact   bool
+	partial bool
 }
 
 // Plan loads the entry of pkg and compares it with snap. Without a
@@ -150,18 +108,18 @@ func (s Store) Plan(pkg string, snap Snapshot) *Plan {
 	if s.Dir == "" || snap.fullKey == "" {
 		return p
 	}
-	p.dir, p.pkg = s.Dir, pkg
-	entry, ok := loadCache(s.Dir, pkg)
+	p.files, p.pkg = filecache.Store[entry]{Dir: s.Dir}, pkg
+	saved, ok := p.files.Load(pkg)
 	if !ok {
 		return p
 	}
-	p.entry = entry
-	p.byKey = make(map[string]cachedMutant, len(entry.Mutants))
-	for _, cm := range entry.Mutants {
+	p.entry = saved
+	p.byKey = make(map[string]savedMutant, len(saved.Mutants))
+	for _, cm := range saved.Mutants {
 		p.byKey[cm.Key] = cm
 	}
-	p.exact = entry.FullKey == snap.fullKey
-	p.partial = entry.ProdKey == snap.prodKey
+	p.exact = saved.FullKey == snap.fullKey
+	p.partial = saved.ProdKey == snap.prodKey
 	return p
 }
 
@@ -209,10 +167,10 @@ func (p *Plan) Reuse(mu matrix.Mutant) (matrix.Mutant, bool) {
 // mutants and results. A mutant killed by a reused verdict has no result,
 // and keeps the killer the entry named for it.
 func (p *Plan) Save(m *matrix.Matrix) {
-	if p == nil || p.dir == "" || m == nil { //alel:ignore < is the same: with no directory, saveCache fails to make it and returns
+	if p == nil || p.files.Dir == "" || m == nil { //alel:ignore < is the same: with no directory, Save writes nothing
 		return
 	}
-	saveCache(p.dir, p.pkg, p.entryOf(m))
+	p.files.Save(p.pkg, p.entryOf(m))
 }
 
 // String says what the plan can replay: "miss", "exact, 3 verdicts" or
@@ -228,7 +186,7 @@ func (p *Plan) String() string {
 	}
 }
 
-func (p *Plan) entryOf(m *matrix.Matrix) cacheEntry {
+func (p *Plan) entryOf(m *matrix.Matrix) entry {
 	byTestID := map[int]string{}
 	for _, t := range m.Tests {
 		byTestID[t.ID] = gotest.Top(t.Name)
@@ -240,14 +198,14 @@ func (p *Plan) entryOf(m *matrix.Matrix) cacheEntry {
 		}
 	}
 	verdicts, passed, passedBy := m.Verdicts(), m.Passed(), m.PassedBy()
-	out := make([]cachedMutant, len(m.Mutants))
+	out := make([]savedMutant, len(m.Mutants))
 	for i, mu := range m.Mutants {
 		v := verdicts[mu.ID]
 		killer, ran := killerOf[mu.ID]
 		if !ran && mu.Verdict == matrix.VerdictKilled {
 			killer = p.byKey[mutantKey(mu)].KillerTop
 		}
-		out[i] = cachedMutant{
+		out[i] = savedMutant{
 			Key:       mutantKey(mu),
 			Verdict:   v,
 			KillerTop: killer,
@@ -255,7 +213,7 @@ func (p *Plan) entryOf(m *matrix.Matrix) cacheEntry {
 			PassedBy:  passedBy[mu.ID],
 		}
 	}
-	return cacheEntry{
+	return entry{
 		FullKey:   p.snap.fullKey,
 		ProdKey:   p.snap.prodKey,
 		TestDecls: p.snap.testDecls,

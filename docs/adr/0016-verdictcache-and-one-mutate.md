@@ -65,8 +65,8 @@ func (s Store[T]) Save(key string, value T)
 - The zero `Store` (no `Dir`) misses every `Load` and writes nothing. It never
   reads the working directory.
 - Rejected: one package for both jobs. The storage half has other clients
-  (any tool that caches by import path, file or URL), and the verdict half
-  would then hold no `os` or `json` code.
+  (any tool that caches by import path, file or URL). Splitting it out also
+  keeps `os` and `json` out of `replay`.
 
 **`pkg/replay`** keeps the verdicts of a package's mutants between runs and
 says which still hold. It imports `filecache`, `fingerprint`, `gotest` and
@@ -169,9 +169,10 @@ alel's behavior must not change, so these stay as they are. Each is a file in
 
 1. `pkg/matrix`: `Mutant.Verdict`. Judge.
 2. `pkg/baseline`: `MeasureAll`, and `pipeline` uses it.
-3. `pkg/filecache`: new, nothing uses it yet.
-   `pkg/replay`: rework and move the cache onto it. `pipeline` stops making
-   `TestID: 0`. Fixes the shift bug. Judge (`bench.yml` names the paths).
+3a. `pkg/filecache`: new, nothing uses it yet.
+3b. `pkg/replay`: rework and move the cache onto `filecache`. `pipeline`
+   stops making `TestID: 0`. Fixes the shift bug. Judge (`bench.yml` names
+   the paths).
 4. Fold `pipeline` into `internal/mutate`, with `Runner.Package`. Judge.
 5. `Runner` takes `Schema` and `Filter`.
 6. Move `internal/mutate` to `pkg/mutate`. Delete the dead `TestID != 0` in

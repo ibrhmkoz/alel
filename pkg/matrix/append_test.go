@@ -107,3 +107,27 @@ func TestStringWithTestsAndNoMutants(t *testing.T) {
 		  T1 TestA
 	`)
 }
+
+// A package whose verdicts came from the cache has no results. Appending it
+// after a package that ran tests keeps its counts and names exact.
+func TestAppendKeepsAVerdictWithoutResults(t *testing.T) {
+	t.Parallel()
+	first := &matrix.Matrix{
+		Mutants: []matrix.Mutant{{ID: 1, Pkg: "a", File: "a.go", Line: 3, Col: 5, Operator: "ROR", Original: "x > 1", Mutated: "x >= 1", Compiled: true}},
+		Tests:   []matrix.Test{{ID: 1, Pkg: "a", Name: "TestA", State: matrix.OK}, {ID: 2, Pkg: "a", Name: "TestA2", State: matrix.OK}},
+		Results: []matrix.Result{{MutantID: 1, TestID: 1, Status: matrix.Survived}},
+	}
+	second := &matrix.Matrix{
+		Mutants: []matrix.Mutant{{ID: 1, Pkg: "b", File: "b.go", Line: 4, Col: 9, Operator: "AOR", Original: "a + b", Mutated: "a - b", Compiled: true,
+			Verdict: matrix.VerdictSurvived, Passed: 1, PassedBy: []string{"TestB"}}},
+	}
+
+	total := &matrix.Matrix{}
+	total.Append(first)
+	total.Append(second)
+
+	assert.Prints(t, printer(show(total)), `
+		M1 survived, 1 pass [TestA]
+		M2 survived, 1 pass [TestB]
+	`)
+}

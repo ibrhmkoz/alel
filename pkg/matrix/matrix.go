@@ -78,6 +78,11 @@ type Mutant struct {
 	Passed int `json:"-"`
 	// PassedBy, likewise, names those tests, in test order.
 	PassedBy []string `json:"-"`
+	// Verdict, if set, is what the mutant's outcome is before any result
+	// is read. A verdict reused from the cache sets it, because the
+	// results of the run that found it are gone. Verdict, Passed and
+	// PassedBy are not written to or read from the tables.
+	Verdict Verdict `json:"-"`
 }
 
 // TestState says whether a test is in the matrix. Flaky and failing tests
@@ -131,13 +136,18 @@ const (
 
 // Verdicts returns each mutant's verdict, by id: killed if a test killed
 // it, else timeout if a run timed out, else survived, or not covered when
-// no test reached it in the baseline (every run skipped).
+// no test reached it in the baseline (every run skipped). A mutant with a
+// Verdict starts from it, and the results go on top.
 func (m *Matrix) Verdicts() map[int]Verdict {
 	v := map[int]Verdict{}
 	for _, mu := range m.Mutants {
-		v[mu.ID] = VerdictNotCovered
-		if !mu.Compiled {
+		switch {
+		case mu.Verdict != "":
+			v[mu.ID] = mu.Verdict
+		case !mu.Compiled:
 			v[mu.ID] = VerdictNoBuild
+		default:
+			v[mu.ID] = VerdictNotCovered
 		}
 	}
 	for _, r := range m.Results {

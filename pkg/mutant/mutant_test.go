@@ -22,7 +22,7 @@ import (
 	"github.com/ibrhmkoz/alel/pkg/mutant"
 )
 
-// stdImporter caches standard library packages so tests do not re-read export data.
+// stdImporter caches stdlib packages so tests skip re-reading export data.
 var stdImporter = &cachedImporter{base: importer.Default(), cache: map[string]*types.Package{}}
 
 type cachedImporter struct {
@@ -798,7 +798,7 @@ func record(c Counter, n int) {
 
 func TestRepairPicksFirstUse(t *testing.T) {
 	// A mutant's text is part of its identity in caches and reports.
-	// So import repair must pick the same use on every run.
+	// Import repair must pick the same use on every run.
 	src := `package p
 
 import "math"

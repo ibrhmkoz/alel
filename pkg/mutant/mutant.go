@@ -44,30 +44,28 @@ type Mutant struct {
 	// statement before and after the change. Mutated is empty for SDL.
 	Original string
 	Mutated  string
-	// Equivalent names the rule that shows the mutant cannot change behavior,
-	// if one applies. Find keeps such mutants. A killed one proves the rule wrong.
+	// Equivalent names the rule proving the mutant cannot change behavior,
+	// if one applies. Find keeps it so a kill matrix can catch wrong rules.
 	Equivalent string
-	// Always is "true" or "false" when the mutant turns a comparison into
-	// that constant for every value of its type. x >= 0 does so for an
-	// unsigned x. Such a mutant shows only whether a test runs both ways.
+	// Always is "true" or "false" when a mutated comparison becomes constant
+	// for its type. Unsigned x >= 0 is one example. Such a mutant only tests
+	// whether both branches run.
 	Always string
-	// ErrorPath is set for a mutant in the body of an if err != nil that
-	// ends in return. It is also set for one that turns its condition to false.
-	// Only a test that makes the call fail can kill it. Any test that passes
-	// the check kills the other changes to the condition.
-	// It is not a sign of equivalence. Most labeled survivors were a missing test.
+	// ErrorPath marks mutants in the body of an `if err != nil { ... return }`
+	// or turning its condition to false. Only a failing call can kill them.
+	// Passing tests kill the other condition mutations. ErrorPath does not
+	// mean equivalent: most labeled survivors were missing tests.
 	ErrorPath bool
-	// Arid names why a mutant sits in code no one tests, if it does. The
-	// reasons are logging, metrics, tracing, a capacity hint, or an if that
-	// does only such things (Google's arid nodes). It can also hold the
-	// directive MarkIgnored found on the line. Find keeps such mutants so the
-	// rule can be measured.
+	// Arid names why a mutant sits in untestable code. Reasons include
+	// logging, metrics, tracing, capacity hints, and ifs doing only those
+	// (Google's arid nodes). It can also hold a MarkIgnored directive. Find
+	// keeps arid mutants so the rule can be measured.
 	Arid string
 	// IgnoreReason is the text after the directive when MarkIgnored set Arid.
 	// It is empty when the comment gives none.
 	IgnoreReason string
-	// Repaired is set when the change removes the only use of a local
-	// variable or an import, which Go rejects. The mutant keeps it used with _ = x.
+	// Repaired is set when the mutation drops the only use of a local or
+	// import, which Go rejects. The mutant keeps it used with _ = x.
 	Repaired bool
 
 	start, end int
@@ -76,9 +74,10 @@ type Mutant struct {
 	alt        string
 }
 
-// Change returns the syntax node the mutant changes and what it changes it to.
-// That is an operator, true or false for a condition, nil for a returned
-// error, or "" for a deleted statement. Package schemata rewrites the node from it.
+// Change returns the syntax node the mutant edits and its replacement.
+// The replacement is an operator, true/false for a condition, nil for a
+// returned error, or "" for a deleted statement. Package schemata rewrites
+// the node from it.
 func (m Mutant) Change() (node ast.Node, to string) { return m.node, m.alt }
 
 // Relational returns the relational operators ROR swaps, in mutant order.
@@ -152,9 +151,9 @@ func Find(fset *token.FileSet, file *ast.File, src []byte, info *types.Info) []M
 	return f.found
 }
 
-// markErrorPaths sets ErrorPath on each mutant inside an error path's body,
-// and on the one that turns its condition to false.
-// An if with an else is not an error path. Both branches are normal flow.
+// markErrorPaths sets ErrorPath on each mutant inside an error path's body
+// and on the one turning its condition to false. An if with an else is
+// normal flow, not an error path.
 func (f *finder) markErrorPaths(file *ast.File) {
 	ast.Inspect(file, func(n ast.Node) bool {
 		stmt, ok := n.(*ast.IfStmt)
@@ -221,7 +220,7 @@ func MarkIgnored(fset *token.FileSet, file *ast.File, src []byte, mutants []Muta
 			if strings.TrimSpace(before) == "" && strings.TrimSpace(after) == "" {
 				line = end.Line + 1
 			}
-			// The reason prints on one line. Block comment line breaks become spaces.
+			// Reasons print on one line. Collapse block comment line breaks.
 			ignored[line] = strings.Join(strings.Fields(strings.TrimSuffix(text, "*/")), " ")
 		}
 	}
@@ -323,9 +322,8 @@ func blank(exprs []string) string {
 
 var repaired = regexp.MustCompile(`func\(\) (?:bool|error) \{ _(?:, _)* = [^;]*; return (true|false|nil) \}\(\)`)
 
-// Readable returns mutated with each closure that keeps a variable used
-// replaced by the replacement it wraps. A report shows if false, the change
-// a person reads. The compiler gets a closure that returns false.
+// Readable strips variable-keeping closures from mutated so reports show
+// what a human reads (such as `if false`) rather than the compiler closure.
 func Readable(mutated string) string { return repaired.ReplaceAllString(mutated, "$1") }
 
 var (
@@ -356,8 +354,8 @@ func (f *finder) visit(n ast.Node) bool {
 			m := f.add(ERR, n, n, last.Pos(), last.End(), text)
 			m.Repaired, m.alt = repaired, "nil"
 		}
-	// Statements are deleted only from statement lists.
-	// Deleting a for loop's post statement or a select case's receive breaks the syntax.
+	// Delete statements only from statement lists. Deleting a for post or
+	// select receive breaks the syntax.
 	case *ast.BlockStmt:
 		f.deleteEach(n.List)
 	case *ast.CaseClause:
@@ -490,8 +488,8 @@ func (f *finder) equivalent(n *ast.BinaryExpr, op, alt token.Token) string {
 	return ""
 }
 
-// always returns "true" or "false" when x alt min, or min alt x, holds for
-// every x. That needs x to be at least min. x >= min is true and x < min is false.
+// always returns "true" or "false" when comparing x with min is constant.
+// With x >= min, x >= min is always true and x < min is always false.
 func (f *finder) always(n *ast.BinaryExpr, alt token.Token) string {
 	var x, min ast.Expr
 	switch {
@@ -528,8 +526,6 @@ func (f *finder) isSmallest(e ast.Expr) bool {
 }
 
 // atLeast reports whether x can never be below min, a constant 0 or "".
-// Every string is >= "". Unsigned values, len, cap, range indices and
-// x & mask with mask >= 0 are >= 0.
 func (f *finder) atLeast(x, min ast.Expr) bool {
 	if f.info.Types[min].Value.Kind() == constant.String {
 		return f.isString(x)
@@ -549,7 +545,7 @@ func (f *finder) nonnegative(e ast.Expr) bool {
 		return f.indices[f.info.Uses[e]]
 	case *ast.BinaryExpr:
 		// The sign bit of x & y is set only when both operands have it.
-		// So flags&mask != 0 is flags&mask > 0 for any mask >= 0.
+		// For mask >= 0, flags&mask != 0 equals flags&mask > 0.
 		return e.Op == token.AND && (f.nonnegative(e.X) || f.nonnegative(e.Y))
 	case *ast.CallExpr:
 		id, _ := ast.Unparen(e.Fun).(*ast.Ident)

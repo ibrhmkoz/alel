@@ -67,8 +67,8 @@ func TestGrade(t *testing.T) {
 		reported(5, "p.go", "build error"),    // build regression
 		reported(9, "p.go", "killed"),         // not in the reference
 		reported(4, "other/s.go", "survived"), // another package
-		reported(6, "p.go", "build error"),    // did not build in the reference either
-		reported(7, "p.go", "killed"),         // two reference mutants share its key
+		reported(6, "p.go", "build error"),    // also failed to build in ref
+		reported(7, "p.go", "killed"),         // ambiguous key in ref
 	), "reported 8 unknown 4 stable 4 hidden 1 false 1 timeout 1 build 1")
 	// Packages are told apart by their whole directory. A mutant reported twice
 	// counts once. A verdict the mutant tool does not define hides a gap.

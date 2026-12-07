@@ -132,7 +132,7 @@ func parseBins(args []string) ([]bin, error) {
 		if !ok {
 			name, path = filepath.Base(a), a
 		}
-		abs, _ := filepath.Abs(path) // fails only when the working directory is gone
+		abs, _ := filepath.Abs(path) // fails only if cwd is gone
 		bins = append(bins, bin{name, abs})
 	}
 	return bins, nil

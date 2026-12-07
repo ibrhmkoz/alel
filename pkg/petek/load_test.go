@@ -262,7 +262,7 @@ func TestLoad(t *testing.T) {
 			label, text := out.(string), fmt.Sprintf("note %d: it's $HOME", r.IntN(1_000_000))
 			// Start returns at the fake's first report, working. A message
 			// sent now queues behind it, and the wait may see that turn's
-			// answer. So wait for the tab first.
+			// answer. Wait for the tab first.
 			_, _ = record.Do(ctx, 4, load.Call{Command: "wait", Args: []string{vm, label}, Run: timed(func(ctx context.Context) (any, error) {
 				tab, err := petek.FindTab(ctx, vm, label)
 				if err != nil {

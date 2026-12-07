@@ -7,7 +7,7 @@
 //	ls                      petek.Fleet
 //	rm NAME                 -
 //	send NAME TAB TEXT      -
-//	wait NAME TAB           rex.BlockInfo, the program's report once it stopped working
+//	wait NAME TAB           rex.BlockInfo once the program stops working
 //	stop NAME               - (fault: boxd stops the VM)
 //	drop-host NAME          - (fault: someone deletes the Rex host)
 //	kill-session NAME       - (fault: the VM's Rex sessions die)
@@ -329,13 +329,13 @@ func tabsOnlyGrow(records []load.Record, names []string) []string {
 // quietStepsFollow is a metamorphic relation. Two ls with only calls
 // between them agree after each call's effect:
 //
-//	up N              N runs. A new or restarted N, or one with no session, has [shell]. Else unchanged.
+//	up N              N runs (new, restarted or sessionless gets [shell])
 //	run N A -> L      as up, then L is added, and L is the next free label for A
 //	rm N              N is gone
 //	drop-host N       unchanged: petek heals it unseen
 //	kill-session N    N runs with no tabs
 //	stop N            N is stopped
-//	pause N           a running N is on standby, keeping its tabs. up or run wakes it
+//	pause N           running N enters standby with tabs kept (up/run wakes it)
 //	hibernate N       as pause
 //	send N L, wait N L   unchanged, but N must have L. They wake N on standby
 //
@@ -435,8 +435,8 @@ func quietChains(records []load.Record) [][]load.Record {
 				j+1 < len(sorted) && sorted[j+1].Overlaps(first.Start, last.End) {
 				break
 			}
-			// A failed call may have done any part of its work. So its
-			// effect is not known.
+			// A failed call may have done part of its work, leaving its effect
+			// unknown.
 			if !slices.ContainsFunc(sorted[i:j+1], func(r load.Record) bool { return r.Error != "" }) {
 				chains = append(chains, sorted[i:j+1])
 			}
@@ -675,11 +675,15 @@ func (s vmState) vm() string {
 // order: create, session, then start for run. A failed call did the first
 // parts, maybe none and maybe all.
 type step struct {
-	Op             string // create, session, start, rm, stop, kill-session, pause, hibernate, send, wait, ls
-	Ok             bool
-	Program, Label string // start: Label is empty if run failed. send, wait: the tab
-	NoTab          bool   // send, wait: it found no such tab
-	Seen           seen   // ls
+	// Op is one of create, session, start, rm, stop, kill-session, pause,
+	// hibernate, send, wait, or ls.
+	Op string
+	Ok bool
+	// Program and Label apply to start (Label empty if run failed), send,
+	// and wait.
+	Program, Label string
+	NoTab          bool // send, wait: it found no such tab
+	Seen           seen // ls
 	// Call is the call's index in the history. Part counts from 0.
 	Call, Part int
 	Last       bool
@@ -836,7 +840,7 @@ func steps(records []load.Record, name string) []porcupine.Operation {
 		case "rm", "stop", "kill-session", "pause", "hibernate":
 			add(r, step{Op: r.Command, Ok: ok, Call: call})
 		case "send", "wait":
-			// "no tab" is an answer. So it is Ok: the model must explain it.
+			// "no tab" is an answer, not an error. The model must explain it.
 			add(r, step{Op: r.Command, Ok: ok || noTab(r), Label: r.Args[1], NoTab: noTab(r), Call: call})
 		}
 	}

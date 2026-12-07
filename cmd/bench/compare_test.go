@@ -300,7 +300,8 @@ func TestCLIScoresTheWorstRep(t *testing.T) {
 	writeFile(t, filepath.Join(corpus, "m", "hiding.json"), line(reported(1, "p.go", "killed"))+line(reported(4, "sub/s.go", "killed")))
 	dir := t.TempDir()
 	count := filepath.Join(dir, "count")
-	// Call 1 is the untimed rep, call 2 rep 1 (hides a gap), calls 3 and 4 are clean.
+	// Call 1 is untimed, call 2 is rep 1 (hides a gap), calls 3 and 4 are
+	// clean.
 	script := "#!/bin/sh\nn=$(cat " + count + " 2>/dev/null || echo 0)\necho $((n+1)) > " + count + "\n" +
 		"if [ $n -eq 1 ]; then cat " + corpus + "/m/hiding.json; else cat " + corpus + "/m/good.json; fi\n"
 	if err := os.WriteFile(filepath.Join(dir, "early"), []byte(script), 0o700); err != nil {

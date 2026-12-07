@@ -283,7 +283,7 @@ func TestOnARealVM(t *testing.T) {
 	if out, err := exec.CommandContext(ctx, "boxd", "machine", "stop", "petek-e2e").CombinedOutput(); err != nil {
 		t.Fatalf("boxd machine stop: %v: %s", err, out)
 	}
-	// ssh would not wake a stopped VM. So FindTab says so.
+	// ssh cannot wake a stopped VM. FindTab says so.
 	_, err = petek.FindTab(ctx, "petek-e2e", "echo")
 	assert.EqualText(t, fmt.Sprint(err), "no tab: petek-e2e is stopped")
 	if !errors.Is(err, petek.ErrStopped) {

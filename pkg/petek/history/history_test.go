@@ -272,8 +272,8 @@ func TestANoteHidesTheTabs(t *testing.T) {
 }
 
 func TestQuietNeedsNothingBeside(t *testing.T) {
-	// An rm that starts while the second ls runs makes the stretch not
-	// quiet. So the up's effect is not checked.
+	// An rm starting during the second ls breaks quietness. The up is not
+	// checked.
 	assert.EqualText(t, check(t, `
 {"process":0,"command":"up","args":["a"],"start_ns":0,"end_ns":10}
 {"process":4,"command":"ls","start_ns":20,"end_ns":30,"output":{"vms":[{"name":"a","status":"running","tabs":[{"label":"shell"}]}]}}

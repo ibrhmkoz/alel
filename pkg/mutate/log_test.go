@@ -8,8 +8,8 @@ import (
 	"github.com/ibrhmkoz/alel/pkg/mutate"
 )
 
-// overlapWriter notes whether a write ever began before the last one ended;
-// each write holds on long enough for a concurrent one to arrive.
+// overlapWriter notes whether a write began before the last one ended.
+// Each write waits long enough for a concurrent one to arrive.
 type overlapWriter struct {
 	inFlight   atomic.Int32
 	overlapped atomic.Bool
@@ -24,9 +24,8 @@ func (w *overlapWriter) Write(p []byte) (int, error) {
 	return len(p), nil
 }
 
-// Packages run side by side, and Log is often a bytes.Buffer or a file that
-// is not safe for concurrent writes.
 func TestRunWritesLogOneLineAtATime(t *testing.T) {
+	// Log is often a bytes.Buffer or file, not safe for concurrent writes.
 	t.Parallel()
 	w := &overlapWriter{}
 	r := mutate.Runner{Workers: 4, BaselineRuns: 1, Schema: &mutate.Schema{}, Log: w}

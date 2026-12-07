@@ -27,10 +27,10 @@ import (
 	"github.com/ibrhmkoz/alel/pkg/schemata/build"
 )
 
-// Candidate is a mutant on offer to Runner.Pick with what the baseline
-// saw of it: how many top-level tests reached its site and how many
-// infected it. Both are -1 when the baseline did not record reach: no
-// schema, or the mutant builds on its own.
+// Candidate is a mutant on offer to Filter.Pick. Reached and Infected count
+// the top-level tests that reached its site and infected it in the baseline.
+// Both are -1 when the baseline recorded no reach: no schema, or the mutant
+// builds on its own.
 type Candidate struct {
 	matrix.Mutant
 	Reached, Infected int
@@ -55,12 +55,10 @@ func (p *Pending) Settled() bool {
 	return !slices.ContainsFunc(p.outcomes, func(out *kill.Outcome) bool { return !out.Settled() })
 }
 
-// Settle runs the open kills alone, adds every result to the matrix, saves
-// the package's verdicts to the cache and removes the directory Package made.
-// It sets TimeoutBudget and Unrechecked on the matrix from the budget its
-// package ran under. A second call returns the same matrix and runs nothing.
-// When ctx ends midway, the kills decided stay decided and Settle can be
-// called again.
+// Settle runs the open kills alone and adds every result to the matrix.
+// It saves the verdicts to the cache and removes the work directory.
+// A second call returns the same matrix and runs nothing.
+// When ctx ends midway, decided kills stay decided and Settle can run again.
 func (p *Pending) Settle(ctx context.Context) (*matrix.Matrix, error) {
 	if p.done {
 		return p.matrix, nil
@@ -86,8 +84,7 @@ func (p *Pending) Settle(ctx context.Context) (*matrix.Matrix, error) {
 }
 
 // cacheSettings names the settings that change which verdicts a run gets.
-// Whether Pick runs changes which mutants a run keeps: with it the entry
-// holds one per line, without it every candidate.
+// Pick is one: with it the entry holds one mutant per line.
 func (r *runner) cacheSettings() string {
 	return fmt.Sprintf("%v:%v:%v:%v:%v:%d:%g:%d:%v",
 		r.Schema != nil, r.selects(), r.Kill.Infect, r.Kill.FailFast, r.Kill.Confirm, r.BaselineRuns, r.Kill.TimeoutFactor, r.Kill.TimeoutPad, r.Filter.Pick != nil) //alel:ignore any boolean that differs keeps the two apart
@@ -98,7 +95,7 @@ type source struct {
 	src     []byte
 	file    *ast.File
 	mutants []int // indices into the package's mutants
-	find    []int // for each of Find's mutants, its index among them, -1 if not chosen
+	find    []int // mutant.Find index to package mutant index, -1 if dropped
 }
 
 func (r *runner) runPackage(ctx context.Context, p *Pending, pkg *packages.Package, tmp string) error {
@@ -109,8 +106,8 @@ func (r *runner) runPackage(ctx context.Context, p *Pending, pkg *packages.Packa
 	dir := filepath.Dir(pkg.GoFiles[0])
 
 	firstMutant := len(m.Mutants)
-	// found holds each row's mutant by the row's id. Rows are dropped in
-	// place (keep), so a slice beside them would drift.
+	// found holds each row's mutant by id. Rows are dropped in place (keep).
+	// A slice beside them would drift.
 	found := map[int]mutant.Mutant{}
 	var sources []source
 	for _, f := range pkg.Syntax {
@@ -174,8 +171,8 @@ func (r *runner) runPackage(ctx context.Context, p *Pending, pkg *packages.Packa
 	}
 	mutants := m.Mutants[firstMutant:]
 	if len(mutants) == 0 {
-		// Without mutants its tests could kill nothing; skipping the build and
-		// baseline is what makes mutant -diff cheap in packages it misses.
+		// Skipping the build and baseline keeps mutant -diff cheap in
+		// packages it misses.
 		return nil
 	}
 
@@ -185,8 +182,7 @@ func (r *runner) runPackage(ctx context.Context, p *Pending, pkg *packages.Packa
 		plan = replay.Store{Dir: r.CacheDir}.Plan(pkg.PkgPath, replay.NewSnapshot(r.cacheSettings(), fp, mutants))
 		if plan.Exact() {
 			m.Candidates += len(mutants)
-			// With Pick the cache holds only the mutants it kept; the
-			// other candidates never ran.
+			// With Pick the cache holds only the kept mutants.
 			mutants = keep(m, firstMutant, func(mu matrix.Mutant) bool { _, ok := plan.Replay(mu); return ok })
 			for i := range mutants {
 				mutants[i], _ = plan.Replay(mutants[i])
@@ -209,10 +205,8 @@ func (r *runner) runPackage(ctx context.Context, p *Pending, pkg *packages.Packa
 	schema := ""
 	if r.Schema != nil {
 		var err error
-		// buildSchema returns an error only on temp-dir FS errors or ctx cancellation.
-		// Pick needs every candidate counted, kills reused from the
-		// cache too, or it cannot weigh the line; reused mutants are
-		// embedded then, and still not run.
+		// Pick must count every candidate, reused ones too, or it cannot
+		// weigh the line. Reused mutants are embedded then but not run.
 		skip := reused
 		if r.Filter.Pick != nil {
 			skip = make([]bool, len(mutants))
@@ -222,7 +216,7 @@ func (r *runner) runPackage(ctx context.Context, p *Pending, pkg *packages.Packa
 		}
 	}
 	if schema != "" {
-		bin = schema // the baseline runs in it too, with no mutant on
+		bin = schema // The baseline runs in it with no mutant on.
 	} else if out, err := r.build(ctx, dir, bin, ""); err != nil {
 		return fmt.Errorf("baseline build: %w\n%s", err, out)
 	}
@@ -236,7 +230,8 @@ func (r *runner) runPackage(ctx context.Context, p *Pending, pkg *packages.Packa
 		return err
 	}
 	reachDir := ""
-	if r.selects() { // with no schema binary the reach files stay empty and nothing reads them
+	if r.selects() {
+		// With no schema binary, reach files stay empty and unused.
 		reachDir = filepath.Join(tmp, strings.ReplaceAll(pkg.PkgPath, "/", "_")+".reach")
 	}
 	runOnce := func(ctx context.Context, top, reach string) gotest.Report {
@@ -246,8 +241,8 @@ func (r *runner) runPackage(ctx context.Context, p *Pending, pkg *packages.Packa
 	if err != nil {
 		return err
 	}
-	var reached map[string]map[int]bool       // top-level test → functions it reached
-	var reachedSite map[string]schemata.Reach // top-level test → what it recorded
+	var reached map[string]map[int]bool       // top-level test to reached functions
+	var reachedSite map[string]schemata.Reach // top-level test to recorded sites
 	if reachDir != "" {
 		reached = map[string]map[int]bool{}
 		reachedSite = base.Reach
@@ -262,7 +257,7 @@ func (r *runner) runPackage(ctx context.Context, p *Pending, pkg *packages.Packa
 	tests := m.Tests
 	m.Candidates += len(mutants)
 	if r.Filter.Pick != nil {
-		// Only tests that pass run against mutants, so only theirs count.
+		// Only passing tests run against mutants. Only their reach counts.
 		kept := picks(r.Filter.Pick, mutants, base.PassingReach(), reachedSite != nil)
 		var keptReused []bool
 		for i := range mutants {
@@ -293,8 +288,8 @@ func (r *runner) runPackage(ctx context.Context, p *Pending, pkg *packages.Packa
 			}
 		})
 	}
-	// Dispatch non-schema mutants first so their individual builds overlap
-	// with fast schema runs instead of sitting at the tail.
+	// Non-schema mutants go first. Their slow builds then overlap with the
+	// fast schema runs instead of sitting at the tail.
 	for i := range mutants {
 		if reused[i] {
 			continue
@@ -318,9 +313,8 @@ func (r *runner) runPackage(ctx context.Context, p *Pending, pkg *packages.Packa
 	return nil
 }
 
-// reachedTops is the set of top-level tests that reached function fnID, for
-// kill.Target.Reached. Nil is no filter: Select is off, or the mutant lies
-// outside any function (a package variable's initializer runs in every test).
+// reachedTops returns the top-level tests that reached function fnID.
+// Nil means no filter: Select is off, or the mutant lies outside any function.
 // A function no test reached gives an empty set, not nil.
 func reachedTops(reached map[string]map[int]bool, fnID int) map[string]bool {
 	if reached == nil || fnID < 0 {
@@ -335,9 +329,6 @@ func reachedTops(reached map[string]map[int]bool, fnID int) map[string]bool {
 	return tops
 }
 
-// picks returns the ids of the mutants pick keeps, one per line. ids holds
-// each top-level test's baseline reach: which mutants' sites it ran and
-// which of them it infected.
 func picks(pick func([]Candidate) int, mutants []matrix.Mutant, ids []schemata.Reach, recorded bool) map[int]bool {
 	reached, infected := schemata.Tally(ids)
 	type line struct {
@@ -371,9 +362,9 @@ func keep(m *matrix.Matrix, firstMutant int, ok func(matrix.Mutant) bool) []matr
 	return left
 }
 
-// buildSchema builds pkg's test binary with every mutant it can embed and
-// marks those mutants Schema. When the build cannot be made to work, it
-// returns "" and every mutant builds on its own.
+// buildSchema builds the test binary with every mutant it can embed and marks
+// them Schema. If the build cannot work, it returns "" and each mutant builds
+// on its own.
 func (r *runner) buildSchema(ctx context.Context, pkg *packages.Package, dir, tmp string, sources []source, mutants []matrix.Mutant, skip []bool) (string, error) {
 	in := build.Input{
 		Fset:    pkg.Fset,
@@ -381,9 +372,9 @@ func (r *runner) buildSchema(ctx context.Context, pkg *packages.Package, dir, tm
 		Package: pkg.Name,
 		Dir:     dir,
 		Work:    filepath.Join(tmp, strings.ReplaceAll(pkg.PkgPath, "/", "_")+".schema"),
-		// Embed's helpers are generic; a file older than Go 1.18 cannot call them.
+		// Embed's helpers are generic. An older module needs a shim.
 		// An empty version compares as below any other.
-		OldGo: pkg.Module == nil || version.Compare("go"+pkg.Module.GoVersion, "go1.21") < 0, //alel:ignore != is the same in effect: the shim on a newer module changes nothing
+		OldGo: pkg.Module == nil || version.Compare("go"+pkg.Module.GoVersion, "go1.21") < 0, //alel:ignore != is equivalent: the shim on newer modules is harmless
 		Build: r.build,
 		Env:   r.schemaEnv(),
 	}
@@ -416,9 +407,8 @@ func (r *runner) buildSchema(ctx context.Context, pkg *packages.Package, dir, tm
 	return result.Bin, nil
 }
 
-// functions maps each mutant's id to the function declaration it lies in,
-// numbered across the package, or -1 outside any: a package variable's
-// initializer runs in every test.
+// functions maps each mutant's id to the number of the function it lies in,
+// or -1 outside any. A package variable's initializer runs in every test.
 func functions(fset *token.FileSet, sources []source, mutants []matrix.Mutant, found map[int]mutant.Mutant) map[int]int {
 	fn := map[int]int{}
 	n := 0
@@ -476,7 +466,6 @@ func (r *runner) runMutant(ctx context.Context, dir, tmp string, mu *matrix.Muta
 	return r.killer(dir, bin).Tests(ctx, kill.Target{Mutant: *mu, Tests: tests})
 }
 
-// killer runs the tests of bin against mutants, in the settings of the run.
 func (r *runner) killer(dir, bin string) kill.Runner {
 	return kill.Runner{
 		Run: func(ctx context.Context, top string, limit time.Duration, id int) gotest.Report {
@@ -504,12 +493,11 @@ func (r *runner) run(ctx context.Context, dir, bin, top string, limit time.Durat
 func (r *runner) runBatch(ctx context.Context, dir, bin string, tops []string, limit time.Duration, id int) gotest.Report {
 	defer r.gate()()
 	env := r.schemaEnv().Vars(id, "")
-	// With one test, failfast would only skip the subtests after a failure,
-	// once the mutant is killed.
-	return gotest.Run(ctx, bin, gotest.Options{Dir: dir, Tests: tops, Limit: limit, Env: env, FailFast: len(tops) > 1}) //alel:ignore as above
+	// With one test, failfast would only skip its subtests after a kill.
+	return gotest.Run(ctx, bin, gotest.Options{Dir: dir, Tests: tops, Limit: limit, Env: env, FailFast: len(tops) > 1}) //alel:ignore
 }
 
-// Log is progress only; a failed write must not stop a run.
+// A failed log write must not stop a run.
 func (r *runner) logf(format string, args ...any) { _, _ = fmt.Fprintf(r.Log, format, args...) }
 
 func ms(d time.Duration) float64 { return float64(d) / float64(time.Millisecond) }

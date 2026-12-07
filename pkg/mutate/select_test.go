@@ -10,10 +10,9 @@ import (
 	"github.com/ibrhmkoz/alel/pkg/mutate"
 )
 
-// A package variable's initializer runs in every test, so a test reaches
-// it without reaching any function. A mutant there is killed by the test
-// that checks the variable, though no function holds it.
 func TestSelectRunsEveryTestAgainstAMutantInAPackageVariable(t *testing.T) {
+	// A package variable's initializer runs in every test.
+	// No function holds the mutant.
 	t.Parallel()
 	dir := writeModule(t, map[string]string{
 		"go.mod": "module fixture\n\ngo 1.27\n",

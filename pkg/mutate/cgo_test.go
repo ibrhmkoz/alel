@@ -9,11 +9,9 @@ import (
 	"github.com/ibrhmkoz/alel/pkg/mutate"
 )
 
-// cgo compiles a package into generated files that the loader parses but
-// that are not among the package's own GoFiles. They are build output, so
-// they are neither mutated nor reported as skipped, while the package's
-// plain .go files are still mutated.
 func TestCgoGeneratedFilesAreNotReported(t *testing.T) {
+	// cgo output is in the loaded files, not in GoFiles. Plain .go files are
+	// still mutated.
 	t.Parallel()
 	if out, err := exec.Command("go", "env", "CGO_ENABLED").Output(); err != nil || strings.TrimSpace(string(out)) != "1" {
 		t.Skip("cgo disabled")

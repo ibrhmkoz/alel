@@ -283,8 +283,6 @@ func formatPassed(m *matrix.Matrix) string {
 	return b.String()
 }
 
-// A report says how many tests pass with a survivor; an exact cache hit
-// must say the same as the run it replays.
 func TestCacheKeepsPassCounts(t *testing.T) {
 	t.Parallel()
 	dir := copyDiscount(t)
@@ -302,10 +300,8 @@ func TestCacheKeepsPassCounts(t *testing.T) {
 	assert.EqualText(t, formatPassed(warm), formatPassed(cold))
 }
 
-// Package a runs its tests again and package b is replayed from the cache.
-// The survivor of b must still say how many of its own tests pass, and the
-// matrix must stay consistent (no result may name a test of package a).
 func TestACachedPackageAfterOneThatRanKeepsItsPassCounts(t *testing.T) {
+	// No result may name a test of package a.
 	t.Parallel()
 	discount := func(pkg string) string {
 		return "package " + pkg + `

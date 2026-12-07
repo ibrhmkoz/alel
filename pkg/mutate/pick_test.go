@@ -66,8 +66,8 @@ func TestPick(t *testing.T) {
 	if len(seen) != 0 {
 		t.Errorf("a cache hit picked again: %v", seen)
 	}
-	// A new test reruns the baseline and Pick; the kills of unchanged
-	// tests are reused, so neither kept mutant runs again.
+	// A new test reruns the baseline and Pick. Kills of unchanged tests are
+	// reused. Neither kept mutant runs again.
 	testPath := filepath.Join(dir, "discount_test.go")
 	orig, err := os.ReadFile(testPath)
 	if err != nil {
@@ -123,8 +123,6 @@ func listMutants(m *matrix.Matrix) string {
 	return b.String()
 }
 
-// TestPickPackages checks that mutant ids stay unique across packages when
-// Pick leaves candidates out.
 func TestPickPackages(t *testing.T) {
 	t.Parallel()
 	r := mutate.Runner{Workers: min(4, runtime.NumCPU()), BaselineRuns: 1, Schema: &mutate.Schema{Select: true}, Kill: kill.Policy{TimeoutPad: 500 * time.Millisecond, FailFast: true, Infect: true}}
@@ -149,8 +147,6 @@ func TestPickPackages(t *testing.T) {
 	}
 }
 
-// TestPickCountsPassingTests checks that a failing baseline test does not
-// affect Pick's reach or infection counts.
 func TestPickCountsPassingTests(t *testing.T) {
 	t.Parallel()
 	dir := copyDiscount(t)

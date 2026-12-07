@@ -39,7 +39,8 @@ func TestTransient(t *testing.T) {
 }
 `,
 	})
-	// Pick x >= 0 on F (skipping index 0, which would kill TestF if s.find[0] != -1).
+	// Pick x >= 0 on F. Skipping index 0 checks s.find[0] == -1, or index 0
+	// would kill TestF.
 	r := mutate.Runner{
 		Schema: &mutate.Schema{},
 		Filter: mutate.Filter{Choose: func(_ string, ms []mutant.Mutant) ([]int, []int) {
@@ -68,9 +69,6 @@ func TestTransient(t *testing.T) {
 	}
 }
 
-// TestConfirmRecheckAndBatchPaths packs baseline edge cases (parallel recheck,
-// median sort, crash before reporting, subtest exit 0) and all eight FailFast/
-// Confirm/recheck/batch scenarios into ONE package isolated per function via Select=true.
 func TestConfirmRecheckAndBatchPaths(t *testing.T) {
 	t.Parallel()
 	dir := writeModule(t, map[string]string{

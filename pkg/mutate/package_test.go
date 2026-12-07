@@ -55,7 +55,6 @@ func TestVIPUnder100(t *testing.T) {
 }
 `
 
-// module writes files under a new directory with a go.mod and returns it.
 func module(t *testing.T, files map[string]string) string {
 	t.Helper()
 	dir := t.TempDir()
@@ -68,7 +67,6 @@ func module(t *testing.T, files map[string]string) string {
 	return dir
 }
 
-// load keeps the package of dir loaded the way Run wants it.
 func load(t *testing.T, dir string) *packages.Package {
 	t.Helper()
 	pkgs, err := packages.Load(&packages.Config{
@@ -123,8 +121,6 @@ func TestRunOfOnePackageGivesItsMatrix(t *testing.T) {
 `)
 }
 
-// Every kill is decided at once, so nothing is left to Settle and Run
-// removes the directory it made.
 func TestRunRemovesItsOwnDirectoryWhenNothingIsOpen(t *testing.T) {
 	tmp := t.TempDir()
 	t.Setenv("TMPDIR", tmp)
@@ -168,7 +164,6 @@ func TestSettleTwiceGivesTheSameMatrixAndAddsNothing(t *testing.T) {
 	}
 }
 
-// The verdicts are saved by Settle, not before, and the next Run replays them.
 func TestTheCacheIsSavedBySettleAndReplayed(t *testing.T) {
 	dir := module(t, map[string]string{"discount.go": discountGo, "discount_test.go": discountTestGo})
 	cacheDir := t.TempDir()
@@ -251,8 +246,6 @@ func TestAPackageWithoutTestsHasAnEmptyMatrix(t *testing.T) {
 	}
 }
 
-// A kill that fails alongside the original stays open. The binary stays on
-// disk until Settle, which decides it and removes the directory.
 func TestAnOpenKillKeepsTheDirectoryUntilSettle(t *testing.T) {
 	tmp := t.TempDir()
 	t.Setenv("TMPDIR", tmp)
@@ -266,7 +259,8 @@ func TestAnOpenKillKeepsTheDirectoryUntilSettle(t *testing.T) {
 	}
 	dir := module(t, map[string]string{"load.go": string(loadGo), "load_test.go": string(loadTestGo)})
 	opts := fast
-	opts.Schema = &mutate.Schema{Env: schemata.Env{Active: "ALEL"}} // the fixture reads ALEL
+	// The fixture reads ALEL.
+	opts.Schema = &mutate.Schema{Env: schemata.Env{Active: "ALEL"}}
 	opts.Workers = 1
 	opts.Kill = kill.Policy{Confirm: true, TimeoutPad: 500 * time.Millisecond}
 	pending, err := opts.Package(t.Context(), load(t, dir))
@@ -326,8 +320,6 @@ func TestAnOpenKillKeepsTheDirectoryUntilSettle(t *testing.T) {
 `)
 }
 
-// The zero Options are the defaults: three baseline runs find a test that
-// fails once as flaky, and a pad of one second leaves a slow mutant run time.
 func TestZeroOptionsUseTheDefaults(t *testing.T) {
 	dir := module(t, map[string]string{
 		"p.go": `package disc
@@ -376,7 +368,6 @@ func TestTransient(t *testing.T) {
 	}
 }
 
-// The tests see the mutant that Env.Active names.
 func TestEnvNamesTheVariableThatSwitchesAMutantOn(t *testing.T) {
 	dir := module(t, map[string]string{
 		"p.go": `package disc
@@ -455,8 +446,6 @@ func (w *cancelOnLog) Write(p []byte) (int, error) {
 	return len(p), nil
 }
 
-// The run is cancelled once the baseline is done: Run fails and takes its
-// directory with it.
 func TestARunThatFailsRemovesItsDirectory(t *testing.T) {
 	tmp := t.TempDir()
 	t.Setenv("TMPDIR", tmp)
@@ -582,8 +571,6 @@ func TestTriple(t *testing.T) {
 }
 `
 
-// Select runs a test against a mutant only if the baseline saw the test
-// reach the function that holds the mutant.
 func TestSelectSkipsTestsThatNeverReachedTheMutantsFunction(t *testing.T) {
 	dir := module(t, map[string]string{"two.go": twoFunctionsGo, "two_test.go": twoFunctionsTestGo})
 	opts := fast
@@ -608,8 +595,6 @@ func TestSelectSkipsTestsThatNeverReachedTheMutantsFunction(t *testing.T) {
 	}
 }
 
-// Pick sees how many tests reached each candidate and how many infected it.
-// Without Select the baseline records no reach, and both are -1.
 func TestPickSeesTheReachOfEachCandidate(t *testing.T) {
 	for _, tt := range []struct {
 		name       string
@@ -648,8 +633,6 @@ func TestPickSeesTheReachOfEachCandidate(t *testing.T) {
 	}
 }
 
-// With Pick the cache holds one mutant per line. An exact hit replays those
-// and no other, though the run offers every candidate again.
 func TestAnExactHitReplaysOnlyTheMutantsPickKept(t *testing.T) {
 	dir := module(t, map[string]string{"discount.go": discountGo, "discount_test.go": discountTestGo})
 	opts := fast
@@ -686,9 +669,6 @@ func TestAnExactHitReplaysOnlyTheMutantsPickKept(t *testing.T) {
 	}
 }
 
-// Only tests changed: the kills of tests that did not change are taken from
-// the cache, and the survivors run again. Pick leaves out some candidates,
-// and the ones taken from the cache must still line up with the ones kept.
 func TestPartialReuseLinesUpWithTheMutantsPickKept(t *testing.T) {
 	dir := module(t, map[string]string{"discount.go": discountGo, "discount_test.go": discountTestGo})
 	opts := fast
@@ -774,8 +754,6 @@ func TestUnrelated(t *testing.T) {
 }
 `
 
-// When every verdict can be taken from the cache, the run builds nothing and
-// still saves the entry of the changed tests.
 func TestAPackageWhoseKillsAllHoldIsNotBuiltAndIsSaved(t *testing.T) {
 	dir := module(t, map[string]string{"double.go": doubleGo, "double_test.go": fmt.Sprintf(doubleTestGo, 1)})
 	cacheDir := t.TempDir()
@@ -829,8 +807,6 @@ func TestAPackageWhoseKillsAllHoldIsNotBuiltAndIsSaved(t *testing.T) {
 	}
 }
 
-// A mutant that builds on its own is not built again when its kill is taken
-// from the cache.
 func TestPartialReuseDoesNotBuildAKillAgainThatBuildsOnItsOwn(t *testing.T) {
 	dir := module(t, map[string]string{"discount.go": discountGo, "discount_test.go": discountTestGo})
 	opts := fast
@@ -876,8 +852,6 @@ func TestVIPAt100(t *testing.T) {
 	}
 }
 
-// Cancelled once the baseline has started, the run fails before it goes on
-// to the mutants, and takes its directory with it.
 func TestARunCancelledDuringTheBaselineFails(t *testing.T) {
 	tmp := t.TempDir()
 	t.Setenv("TMPDIR", tmp)
@@ -916,8 +890,8 @@ func TestStarted(t *testing.T) {
 	}
 }
 
-// Every test marks that it runs by making a file, counts the files that are
-// there, and leaves a note of the count.
+// Each test makes a marker file, counts the markers and leaves a note of the
+// count.
 const concurrencyTestGo = `package conc
 
 import (
@@ -964,8 +938,6 @@ func mostAtOnce(t *testing.T, trackDir string) int {
 	return most
 }
 
-// Workers is how many build and test processes run at once, in the baseline
-// and against mutants. One worker never has two tests running.
 func TestOneWorkerRunsOneProcessAtATime(t *testing.T) {
 	trackDir := t.TempDir()
 	t.Setenv("TRACK_DIR", trackDir)
@@ -986,7 +958,6 @@ func TestOneWorkerRunsOneProcessAtATime(t *testing.T) {
 	}
 }
 
-// Without the cap the same tests overlap, so the test above measures the cap.
 func TestFourWorkersRunProcessesSideBySide(t *testing.T) {
 	trackDir := t.TempDir()
 	t.Setenv("TRACK_DIR", trackDir)
@@ -1007,7 +978,6 @@ func TestFourWorkersRunProcessesSideBySide(t *testing.T) {
 	}
 }
 
-// The budget of a lone Package is its own, and its matrix says so.
 func TestSettleOfAPackageReportsItsTimeoutBudget(t *testing.T) {
 	pkgs, err := packages.Load(&packages.Config{
 		Dir:  "testdata",
@@ -1030,12 +1000,10 @@ func TestSettleOfAPackageReportsItsTimeoutBudget(t *testing.T) {
 	}
 }
 
-// With a cache, Package loads the fingerprint of its package. When that
-// fails, so does Package, and nothing is left behind.
 func TestPackageFailsWhenItCannotFingerprintItsPackage(t *testing.T) {
 	tmp := t.TempDir()
 	t.Setenv("TMPDIR", tmp)
-	// No mutants, so without the error nothing else would stop the run.
+	// No mutants. Without the error nothing else would stop the run.
 	dir := module(t, map[string]string{"x.go": "package disc\n\nvar X = 1\n"})
 	pkg := load(t, dir)
 	pkg.PkgPath = "example.com/disc/missing" // go list cannot find it
@@ -1053,7 +1021,6 @@ func TestPackageFailsWhenItCannotFingerprintItsPackage(t *testing.T) {
 	}
 }
 
-// Without a Schema every mutant builds on its own.
 func TestWithoutASchemaEveryMutantBuildsOnItsOwn(t *testing.T) {
 	dir := module(t, map[string]string{"discount.go": discountGo, "discount_test.go": discountTestGo})
 	opts := fast

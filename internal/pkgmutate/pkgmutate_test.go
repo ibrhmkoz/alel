@@ -502,3 +502,36 @@ func TestARunThatFailsRemovesItsDirectory(t *testing.T) {
 		t.Errorf("directories left after a failed Run: %v", left)
 	}
 }
+
+// overlapWriter notes when two Write calls are inside it at once.
+type overlapWriter struct {
+	active  atomic.Int32
+	overlap atomic.Bool
+}
+
+func (w *overlapWriter) Write(p []byte) (int, error) {
+	if w.active.Add(1) > 1 {
+		w.overlap.Store(true)
+	}
+	time.Sleep(2 * time.Millisecond)
+	w.active.Add(-1)
+	return len(p), nil
+}
+
+func TestLogWritesDoNotOverlap(t *testing.T) {
+	dir := module(t, map[string]string{"discount.go": discountGo, "discount_test.go": discountTestGo})
+	var log overlapWriter
+	opts := fast
+	opts.Workers = 4
+	opts.Log = &log
+	pending, err := pkgmutate.Run(t.Context(), load(t, dir), opts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := pending.Settle(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if log.overlap.Load() {
+		t.Error("two writes to Log were inside it at once")
+	}
+}

@@ -102,7 +102,8 @@ type Options struct {
 	// removed once nothing needs it: at the end of Run when every kill is
 	// settled, else at the end of Settle, or when Run fails.
 	Work string
-	// Log, if set, receives a line per package and per mutant.
+	// Log, if set, receives a line per package and per mutant. Run writes
+	// to it one line at a time, so it need not be safe for concurrent use.
 	Log io.Writer
 }
 
@@ -114,6 +115,8 @@ func (o Options) withDefaults() Options {
 	if o.Log == nil {
 		o.Log = io.Discard
 	}
+	// Mutants run side by side and each logs.
+	o.Log = &lockedWriter{w: o.Log}
 	if o.Gate == nil {
 		sem := make(chan struct{}, o.Workers)
 		o.Gate = func() func() {
@@ -122,6 +125,17 @@ func (o Options) withDefaults() Options {
 		}
 	}
 	return o
+}
+
+type lockedWriter struct {
+	mu sync.Mutex
+	w  io.Writer
+}
+
+func (l *lockedWriter) Write(p []byte) (int, error) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.w.Write(p)
 }
 
 // Pending is a package's matrix with kills still open. Settle closes them.

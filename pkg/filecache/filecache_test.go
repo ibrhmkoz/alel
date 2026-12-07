@@ -65,16 +65,17 @@ func TestATornFileIsAMissAndTheNextSaveReplacesIt(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()
 	store := filecache.Store[note]{Dir: dir}
-	store.Save("k", note{Text: "first"})
+	store.Save("k", note{Text: "first", Marks: []string{"a"}})
 	files, err := filepath.Glob(filepath.Join(dir, "*.json"))
 	if err != nil || len(files) != 1 {
 		t.Fatalf("files = %v, %v; want one", files, err)
 	}
-	if err := os.WriteFile(files[0], []byte(`{"text": "`), 0o600); err != nil {
+	if err := os.WriteFile(files[0], []byte(`{"text": "first", "marks": [`), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if _, ok := store.Load("k"); ok {
-		t.Fatal("a torn file is a hit")
+	// Unmarshal fills the fields it read before it failed; Load must not.
+	if got, ok := store.Load("k"); ok || !reflect.DeepEqual(got, note{}) {
+		t.Fatalf("Load = %+v, %v; want the zero value and false", got, ok)
 	}
 	store.Save("k", note{Text: "second"})
 	got, ok := store.Load("k")
@@ -154,5 +155,34 @@ func TestAStoreWithoutADirectoryDoesNotReadTheWorkingDirectory(t *testing.T) {
 	}
 	if _, ok := (filecache.Store[note]{}).Load("k"); ok {
 		t.Error("a store with no directory read the working directory")
+	}
+}
+
+func TestSaveLeavesNoTempFileWhenTheRenameFails(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	store := filecache.Store[note]{Dir: dir}
+	store.Save("k", note{Text: "x"})
+	files, err := filepath.Glob(filepath.Join(dir, "*.json"))
+	if err != nil || len(files) != 1 {
+		t.Fatalf("files = %v, %v; want one", files, err)
+	}
+	// A directory where the file goes cannot be replaced by a rename.
+	if err := os.Remove(files[0]); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(files[0], 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(files[0], "in"), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	store.Save("k", note{Text: "y"})
+	left, err := filepath.Glob(filepath.Join(dir, "*.tmp"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(left) != 0 {
+		t.Errorf("temp files left: %v", left)
 	}
 }

@@ -38,7 +38,7 @@ func (s Store[T]) Load(key string) (T, bool) {
 	// A file that cannot be read gives no data, and no data is not JSON.
 	data, _ := os.ReadFile(s.path(key))
 	var value T
-	if err := json.Unmarshal(data, &value); err != nil { //alel:ignore Unmarshal may fill value before it fails; a torn file must give the zero value
+	if err := json.Unmarshal(data, &value); err != nil {
 		return zero, false
 	}
 	return value, true
@@ -68,5 +68,7 @@ func (s Store[T]) Save(key string, value T) {
 		_ = os.Remove(name) //alel:ignore
 		return
 	}
-	_ = os.Rename(name, s.path(key))
+	if err := os.Rename(name, s.path(key)); err != nil {
+		_ = os.Remove(name)
+	}
 }

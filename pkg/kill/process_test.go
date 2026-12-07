@@ -17,8 +17,6 @@ import (
 	"github.com/ibrhmkoz/alel/pkg/matrix"
 )
 
-// TestCancelHelpers builds one tiny test binary and exercises the OS-process
-// cancellation paths in Settle, Tests, testsFailFast and recordSingle without paying for ten separate go test -c builds.
 func TestCancelHelpers(t *testing.T) {
 	t.Parallel()
 	srcDir := t.TempDir()
@@ -84,7 +82,8 @@ func TestZ(t *testing.T) {
 	if out, err := gotest.Build(t.Context(), srcDir, bin, ""); err != nil {
 		t.Fatalf("build: %v\n%s", err, out)
 	}
-	// Warm macOS AMFI code-signature check once so tight timeout subtests start in ~3ms.
+	// Warm macOS AMFI code-signature check once so tight timeout subtests
+	// start in ~3ms.
 	if _, err := gotest.List(t.Context(), srcDir, bin); err != nil {
 		t.Fatalf("warm list: %v", err)
 	}

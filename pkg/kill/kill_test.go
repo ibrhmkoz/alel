@@ -17,13 +17,10 @@ import (
 	"github.com/ibrhmkoz/alel/pkg/schemata"
 )
 
-// The fixture is one test binary whose tests do what a plan file in their
-// working directory says: each line is "TestName mutantID action", and the
-// mutant that is switched on is the one named in the KILL_MUTANT environment
-// variable, 0 for the original code. An action is fail, sleep (past any
-// limit), crash, failfirst (fail the first time in this directory),
-// failtwice, sleepfirst (sleep the first time), sleepthenfail (sleep the
-// first time, fail after) or crashfirst.
+// The fixture tests follow plan.txt in their working directory.
+// Each line is "TestName mutantID action". KILL_MUTANT is the active
+// mutant, 0 for the original code. A "first" action acts only the first
+// time in this directory.
 const fixture = `package khelper
 
 import (
@@ -105,7 +102,6 @@ func TestS(t *testing.T) {
 }
 `
 
-// fixtureDir holds the built fixture until the tests end.
 var (
 	fixtureMu  sync.Mutex
 	fixtureDir string
@@ -121,7 +117,6 @@ func TestMain(m *testing.M) {
 	os.Exit(code)
 }
 
-// binary builds the fixture once.
 var binary = sync.OnceValues(func() (string, error) {
 	dir, err := os.MkdirTemp("", "kill-fixture")
 	if err != nil {
@@ -146,8 +141,6 @@ var binary = sync.OnceValues(func() (string, error) {
 	return bin, nil
 })
 
-// runner returns a Runner that runs the fixture in dir, whose plan.txt holds
-// plan.
 func runner(t *testing.T, plan string) kill.Runner {
 	t.Helper()
 	bin, err := binary()
@@ -256,7 +249,6 @@ func TestFlakyAndFailingTestsDoNotRun(t *testing.T) {
 	}
 }
 
-// A test that never reached the function of the mutant cannot fail on it.
 func TestATestThatNeverReachedTheMutantsFunctionIsSkipped(t *testing.T) {
 	t.Parallel()
 	r := runner(t, "TestA 1 fail\nTestB 1 fail\n")
@@ -274,7 +266,6 @@ func TestATestThatNeverReachedTheMutantsFunctionIsSkipped(t *testing.T) {
 	`)
 }
 
-// A mutant outside any function (a package variable) is reached by every test.
 func TestAMutantOutsideAnyFunctionIsReachedByEveryTest(t *testing.T) {
 	t.Parallel()
 	r := runner(t, "TestB 1 fail\n")
@@ -326,8 +317,6 @@ func TestConfirmDoesNotCountAKillThatDoesNotRepeat(t *testing.T) {
 	`)
 }
 
-// The original fails too: the machine may be too loaded to tell. Settle
-// decides, with nothing else running.
 func TestSettleDecidesAKillTheOriginalClouded(t *testing.T) {
 	t.Parallel()
 	for name, c := range map[string]struct {
@@ -434,8 +423,6 @@ func TestSettleHandsOutACopy(t *testing.T) {
 	assert.Prints(t, show(second), "M1 T1 killed\n")
 }
 
-// ctx ends while the second test is being settled. The first stays settled,
-// and the next call runs only the second.
 func TestSettleAfterACancelRunsOnlyWhatIsLeft(t *testing.T) {
 	t.Parallel()
 	r := runner(t, "TestA 1 fail\nTestB 1 fail\nTestA 0 failfirst\nTestB 0 failfirst\n")
@@ -481,7 +468,6 @@ func TestSettleAfterACancelRunsOnlyWhatIsLeft(t *testing.T) {
 	`)
 }
 
-// A nil Reached runs every test. An empty one is a function no test reached.
 func TestAnEmptyReachedSkipsEveryTestAndANilOneNone(t *testing.T) {
 	t.Parallel()
 	for _, failFast := range []bool{false, true} {
@@ -629,8 +615,6 @@ func TestFailFastRunsAllWhenTheMutantHasNoFunctionEntry(t *testing.T) {
 	`)
 }
 
-// A test that ran the mutant's site and never saw a value differ cannot kill
-// it, so it does not run: here it would kill the mutant.
 func TestInfectSkipsATestTheMutantNeverInfected(t *testing.T) {
 	t.Parallel()
 	r := runner(t, "TestA 1 fail\nTestB 1 fail\n")
@@ -711,9 +695,6 @@ func TestAPlainRunReportsATimeout(t *testing.T) {
 	`)
 }
 
-// With Confirm, a timeout runs again at three times the limit. The fixture
-// sleeps every time, so the second run times out too, and the budget is not
-// spent.
 func TestConfirmRunsATimeoutAgainAtALongerLimit(t *testing.T) {
 	t.Parallel()
 	r := runner(t, "TestA 1 sleep\n")
@@ -747,7 +728,6 @@ func TestConfirmRunsATimeoutAgainAtALongerLimit(t *testing.T) {
 	}
 }
 
-// Once the budget is spent a timeout is taken as final, and counted.
 func TestASpentBudgetTakesATimeoutAsFinal(t *testing.T) {
 	t.Parallel()
 	r := runner(t, "TestA 1 sleep\n")
@@ -772,8 +752,6 @@ func TestASpentBudgetTakesATimeoutAsFinal(t *testing.T) {
 	}
 }
 
-// One test of a batch crashes the process: the tests before it passed, the
-// crash is the kill, and nothing after it is blamed.
 func TestACrashInABatchIsAttributedToItsTest(t *testing.T) {
 	t.Parallel()
 	r := runner(t, "TestB 1 crash\n")
@@ -857,7 +835,6 @@ func TestFailFastLogsEachMutantOnce(t *testing.T) {
 	}
 }
 
-// A batch has the limit of the sum of its tests' baselines.
 func TestABatchHasTheSumOfItsBaselinesAsItsLimit(t *testing.T) {
 	t.Parallel()
 	r := runner(t, "")
@@ -880,7 +857,6 @@ func TestABatchHasTheSumOfItsBaselinesAsItsLimit(t *testing.T) {
 	}
 }
 
-// The last test of a batch fails and does not repeat: nothing is left over.
 func TestAFlakyKillOfTheLastTestOfABatchLeavesNothingToRun(t *testing.T) {
 	t.Parallel()
 	r := runner(t, "TestC 1 failfirst\n")
@@ -910,7 +886,6 @@ func TestAFlakyKillOfTheLastTestOfABatchLeavesNothingToRun(t *testing.T) {
 	}
 }
 
-// The tests after a failed one in a batch did not run, so they run again.
 func TestTheTestsAfterAFlakyKillInABatchRunAgain(t *testing.T) {
 	t.Parallel()
 	r := runner(t, "TestA 1 failfirst\n")
@@ -940,8 +915,6 @@ func TestTheTestsAfterAFlakyKillInABatchRunAgain(t *testing.T) {
 	}
 }
 
-// A batch times out in its second test. The first passed, the third never
-// started. The second runs again alone, at a longer limit, and passes.
 func TestATimeoutInABatchIsRunAloneAndTheRestFollows(t *testing.T) {
 	t.Parallel()
 	r := runner(t, "TestB 1 sleepfirst\n")
@@ -973,7 +946,6 @@ func TestATimeoutInABatchIsRunAloneAndTheRestFollows(t *testing.T) {
 	}
 }
 
-// Without Confirm the timeout in a batch is final, and the rest never runs.
 func TestATimeoutInABatchWithoutConfirmIsFinal(t *testing.T) {
 	t.Parallel()
 	r := runner(t, "TestB 1 sleep\n")
@@ -993,7 +965,6 @@ func TestATimeoutInABatchWithoutConfirmIsFinal(t *testing.T) {
 	`)
 }
 
-// A timeout in a batch whose recheck times out too is a timeout.
 func TestATimeoutInABatchThatRepeatsIsATimeout(t *testing.T) {
 	t.Parallel()
 	r := runner(t, "TestB 1 sleep\n")
@@ -1015,10 +986,9 @@ func TestATimeoutInABatchThatRepeatsIsATimeout(t *testing.T) {
 	`)
 }
 
-// Two parallel tests are running when the process dies: nobody can say whose
-// fault it was, so each runs alone, and the first alone is the kill.
 func TestAmbiguousFailureRunsEachTestAlone(t *testing.T) {
 	t.Parallel()
+	// TestP2 sleeps so both parallel tests are running when TestP1 crashes.
 	r := runner(t, "TestP1 1 crash\nTestP2 1 sleep\n")
 	r.FailFast = true
 	inner := r.RunBatch
@@ -1059,7 +1029,6 @@ func TestAResultHasTheTimeTheRunTookInMilliseconds(t *testing.T) {
 	}
 }
 
-// A test that takes 60 ms or more runs alone, and its kill is confirmed there.
 func TestASlowTestsKillIsConfirmedAlone(t *testing.T) {
 	t.Parallel()
 	for name, c := range map[string]struct {
@@ -1080,7 +1049,7 @@ func TestASlowTestsKillIsConfirmedAlone(t *testing.T) {
 			r.FailFast = true
 			r.Confirm = true
 			ts := tests("TestA")
-			ts[0].BaselineMS = 60
+			ts[0].BaselineMS = 60 // above fastTestMS (50 ms) so TestA runs alone
 			out, err := r.Tests(t.Context(), kill.Target{Mutant: matrix.Mutant{ID: 1, Compiled: true, Schema: c.schema}, Tests: ts})
 			if err != nil {
 				t.Fatal(err)
@@ -1097,8 +1066,6 @@ func TestASlowTestsKillIsConfirmedAlone(t *testing.T) {
 	}
 }
 
-// A slow test times out, runs again at a longer limit and passes: the
-// timeout was load, and the mutant survives.
 func TestATimeoutThatPassesOnTheSecondRunIsASurvivor(t *testing.T) {
 	t.Parallel()
 	r := runner(t, "TestA 1 sleepfirst\n")
@@ -1121,7 +1088,6 @@ func TestATimeoutThatPassesOnTheSecondRunIsASurvivor(t *testing.T) {
 	`)
 }
 
-// The last test of a batch times out once: nothing follows it.
 func TestATimeoutInTheLastTestOfABatchLeavesNothingToRun(t *testing.T) {
 	t.Parallel()
 	r := runner(t, "TestB 1 sleepfirst\n")
@@ -1152,7 +1118,6 @@ func TestATimeoutInTheLastTestOfABatchLeavesNothingToRun(t *testing.T) {
 	}
 }
 
-// A crash that does not repeat is no kill, and the tests after it run again.
 func TestACrashThatDoesNotRepeatLetsTheRestRun(t *testing.T) {
 	t.Parallel()
 	for name, c := range map[string]struct {
@@ -1191,10 +1156,9 @@ func TestACrashThatDoesNotRepeatLetsTheRestRun(t *testing.T) {
 	}
 }
 
-// The mutant fails twice, the original once: Settle runs them alone, and the
-// mutant passes. It was load.
 func TestSettleCallsAKillThatDoesNotRepeatAloneFlaky(t *testing.T) {
 	t.Parallel()
+	// Fails initial and confirm runs, then passes in Settle.
 	r := runner(t, "TestA 1 failtwice\nTestA 0 failfirst\n")
 	r.Confirm = true
 	out, err := r.Tests(t.Context(), kill.Target{Mutant: matrix.Mutant{ID: 1, Compiled: true, Schema: true}, Tests: tests("TestA")})
@@ -1211,7 +1175,6 @@ func TestSettleCallsAKillThatDoesNotRepeatAloneFlaky(t *testing.T) {
 	assert.Prints(t, show(got), "M1 T1 flaky\n")
 }
 
-// Leaves of one top-level test share the two runs of Settle.
 func TestSettleRunsATopLevelTestOnceForAllItsLeaves(t *testing.T) {
 	t.Parallel()
 	r := runner(t, "TestS/one 1 fail\nTestS/two 1 fail\nTestS/one 0 fail\nTestS/two 0 fail\n")
@@ -1240,8 +1203,6 @@ func TestSettleRunsATopLevelTestOnceForAllItsLeaves(t *testing.T) {
 	`)
 }
 
-// A batch times out in its second test, which on its own fails: that is a kill,
-// and the third test never runs.
 func TestATimeoutInABatchThatFailsAloneIsAKill(t *testing.T) {
 	t.Parallel()
 	r := runner(t, "TestB 1 sleepthenfail\n")
@@ -1263,14 +1224,12 @@ func TestATimeoutInABatchThatFailsAloneIsAKill(t *testing.T) {
 	`)
 }
 
-// The binary dies before any test starts: nobody can say whose fault it is,
-// and there is one test, so it is the kill.
 func TestABinaryThatDiesBeforeAnyTestStartsKillsTheOnlyTestInTheBatch(t *testing.T) {
 	t.Parallel()
 	r := runner(t, "INIT 1 crash\n")
 	r.FailFast = true
-	// The wrong path asks for the same batch again and again: a deadline ends it,
-	// sooner than the limit alel gives the test, so that it counts as a kill.
+	// A broken single-test check loops forever on the same batch.
+	// A short deadline fails the test before alel's timeout, killing that mutant.
 	ctx, cancel := context.WithTimeout(t.Context(), 250*time.Millisecond)
 	defer cancel()
 	out, err := r.Tests(ctx, kill.Target{Mutant: matrix.Mutant{ID: 1, Compiled: true}, Tests: tests("TestA")})
@@ -1286,7 +1245,6 @@ func TestABinaryThatDiesBeforeAnyTestStartsKillsTheOnlyTestInTheBatch(t *testing
 	`)
 }
 
-// Two parallel tests fail in one batch: the first is the kill.
 func TestTwoFailuresInOneBatchTheFirstIsTheKill(t *testing.T) {
 	t.Parallel()
 	r := runner(t, "TestP1 1 fail\nTestP2 1 fail\n")

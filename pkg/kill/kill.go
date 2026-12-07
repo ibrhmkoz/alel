@@ -1,15 +1,12 @@
 // Package kill finds which tests kill one mutant in one test binary.
 //
-// The mutant is a schema binary's mutant switched on by its id, or the
-// binary of a build of the mutant alone. A Runner runs the top-level tests
-// of the binary against it and says, per leaf test, whether it killed the
-// mutant, survived it, timed out, or failed in a way that did not repeat.
+// A Runner runs a binary's top-level tests against a mutant, either switched
+// on by id in a schema binary or built alone. Each leaf test kills it,
+// survives it, times out, or fails without repeating.
 //
-// By default every test runs. FailFast runs the fastest first, in batches
-// of fast tests, and stops at the first kill. Confirm runs a failing test
-// again, and the original once, before it counts a kill: timing tests fail
-// under load. A kill it cannot tell from load is left open until Settle,
-// which runs it with nothing else running.
+// Confirm runs a failing test again before it counts as a kill, because
+// timing tests fail under load. A kill that Confirm cannot tell from load
+// stays open until Settle runs it with nothing else running.
 package kill
 
 import (
@@ -26,69 +23,64 @@ import (
 	"github.com/ibrhmkoz/alel/pkg/schemata"
 )
 
-// recheck marks a kill that Confirm could not tell from load, until Settle
-// runs it alone. It never leaves this package: Outcome.Settle rewrites it.
+// recheck marks a kill that Settle must still decide. It never leaves this
+// package.
 const recheck matrix.Status = "recheck"
 
 // Policy is how a Runner treats a mutant's tests.
 type Policy struct {
-	// FailFast stops running tests against a mutant once one kills it.
+	// FailFast runs the fastest tests first, in batches, and stops at the
+	// first kill.
 	FailFast bool
-	// Infect, with FailFast, does not run a test against a mutant whose site
-	// the test ran without the mutant ever changing a value there.
+	// Infect, with FailFast, skips a test that ran the mutant's site without
+	// ever seeing a changed value there.
 	Infect bool
 	// Confirm runs a failing test again, and the original once, before a kill
 	// counts.
 	Confirm bool
-	// TimeoutFactor and TimeoutPad set the limit of a run as the test's
-	// baseline time times the factor, plus the pad.
+	// A run's limit is the test's baseline time times TimeoutFactor, plus
+	// TimeoutPad.
 	TimeoutFactor float64
 	TimeoutPad    time.Duration
 }
 
 // Runner runs the tests of one binary against mutants.
 type Runner struct {
-	// Run runs the top-level test top of the binary, against mutant id (0 for
-	// the original code), and stops it after limit (0 for no limit). The
-	// caller decides how many runs go at once.
+	// Run runs top-level test top against mutant id (0 for the original code).
+	// A limit of 0 means no limit. The caller decides how many runs go at once.
 	Run func(ctx context.Context, top string, limit time.Duration, id int) gotest.Report
-	// RunBatch runs several top-level tests in one process, in order. Tests
-	// after a failure are skipped when there is more than one.
+	// RunBatch runs several top-level tests in one process, in order. With
+	// more than one, tests after a failure are skipped.
 	RunBatch func(ctx context.Context, tops []string, limit time.Duration, id int) gotest.Report
 
 	Policy
-	// Budget caps the time spent on running timed-out runs again. A nil budget
-	// has no cap.
+	// Budget caps the time spent on rerunning timeouts. Nil is no cap.
 	Budget *Budget
-	// Log, if set, receives a line per mutant.
+	// Log receives a line per mutant. Nil is silent.
 	Log io.Writer
 }
 
 // Target is one mutant and the tests to run against it.
 type Target struct {
-	// Mutant is built into the binary alone, or into a schema binary that
-	// switches it on by its id (Mutant.Schema).
+	// Set Mutant.Schema for a schema binary so Confirm checks the original.
 	Mutant matrix.Mutant
 	Tests  []matrix.Test
-	// Reached holds the top-level tests that ran Mutant's function in the
-	// baseline. Nil is no filter: every test runs. Empty and not nil is a
-	// function no test reached: its leaves survive, since code that never
-	// runs cannot fail them.
+	// Reached holds top-level tests that ran Mutant's function in the
+	// baseline. Nil is no filter. Empty means no test reached it and every
+	// leaf survives.
 	Reached map[string]bool
-	// Site is each top-level test's baseline reach, to skip a test that ran
-	// Mutant's site and never saw its value differ. Nil is no filter.
+	// Site is each top-level test's baseline reach, for Policy.Infect. Nil is
+	// no filter.
 	Site map[string]schemata.Reach
 }
 
-// Outcome is what the tests did to one mutant. A kill that Confirm could not
-// tell from load stays open until Settle.
+// Outcome is what the tests did to one mutant.
 type Outcome struct {
 	runner  Runner
 	tests   []matrix.Test
 	results []matrix.Result
 }
 
-// Settled reports whether every result is final.
 func (o *Outcome) Settled() bool {
 	if o == nil {
 		return true
@@ -96,11 +88,10 @@ func (o *Outcome) Settled() bool {
 	return !slices.ContainsFunc(o.results, func(res matrix.Result) bool { return res.Status == recheck })
 }
 
-// Settle decides, one at a time with nothing else running, the kills Confirm
-// left open: the original runs first and must pass, then the mutant must
-// fail. Both run once per top-level test. A settled outcome runs nothing, so
-// calling Settle again is free. When ctx ends midway, the results decided so
-// far stay decided, and the next call runs only the rest.
+// Settle decides the kills that Confirm left open. It runs them one at a
+// time. The original must pass and then the mutant must fail, once per
+// top-level test. Settling a settled outcome runs nothing. If ctx ends
+// midway, decided results stay decided and the next call runs only the rest.
 func (o *Outcome) Settle(ctx context.Context) ([]matrix.Result, error) {
 	if o == nil {
 		return nil, nil
@@ -129,14 +120,14 @@ func (o *Outcome) Settle(ctx context.Context) ([]matrix.Result, error) {
 			ran[top] = p //alel:ignore caching recheck per top-level test changes cost, not verdicts
 		}
 		res.Status = matrix.FlakyKill
-		if statusOf(p.original, t.Name) == matrix.Survived && statusOf(p.mutant, t.Name) == matrix.Killed { //alel:ignore <= is the same: statusOf gives killed, survived or timeout, and "killed" sorts first
+		if statusOf(p.original, t.Name) == matrix.Survived && statusOf(p.mutant, t.Name) == matrix.Killed { //alel:ignore statusOf gives three values, "killed" sorts first
 			res.Status = matrix.Killed
 		}
 	}
 	return slices.Clone(o.results), nil
 }
 
-// Tests runs every test against the target.
+// Tests runs the target's tests against its mutant.
 func (r Runner) Tests(ctx context.Context, target Target) (*Outcome, error) {
 	var results []matrix.Result
 	var err error
@@ -155,9 +146,9 @@ func (r Runner) testsAll(ctx context.Context, target Target) ([]matrix.Result, e
 	mu, tests := target.Mutant, target.Tests
 	var results []matrix.Result
 	var rep, again, original gotest.Report
-	ran, ranAgain := "", "" // the top-level tests rep, and again and original, are from
+	ran, ranAgain := "", "" // top-level tests behind rep and again/original
 	for _, t := range tests {
-		if t.State != matrix.OK { //alel:ignore < is the same: no other state sorts at or after "ok"
+		if t.State != matrix.OK { //alel:ignore no other state sorts at or after "ok"
 			continue
 		}
 		if target.Reached != nil && !target.Reached[gotest.Top(t.Name)] {
@@ -172,13 +163,13 @@ func (r Runner) testsAll(ctx context.Context, target Target) ([]matrix.Result, e
 			}
 		}
 		status := statusOf(rep, t.Name)
-		if status == matrix.Killed && r.Confirm { //alel:ignore <= is the same: statusOf gives killed, survived or timeout, and "killed" sorts first
+		if status == matrix.Killed && r.Confirm { //alel:ignore statusOf gives three values, "killed" sorts first
 			if ranAgain != ran { //alel:ignore caching confirm runs across subtests changes cost, not verdicts
 				limit := r.limit(t.BaselineMS)
 				again, ranAgain = r.Run(ctx, ran, limit, mu.ID), ran
 				original = gotest.Report{OK: true}
-				// Cost-only skip: when again passed, every leaf becomes FlakyKill
-				// and original is never read, so mutating this guard cannot change verdicts.
+				// When again passed, every leaf is FlakyKill and original is never
+				// read. Skipping the run changes cost, not verdicts.
 				if mu.Schema && !again.OK { //alel:ignore
 					original = r.Run(ctx, ran, limit, 0)
 				}
@@ -187,11 +178,11 @@ func (r Runner) testsAll(ctx context.Context, target Target) ([]matrix.Result, e
 				}
 			}
 			switch {
-			case statusOf(again, t.Name) != matrix.Killed: //alel:ignore > is the same: statusOf gives killed, survived or timeout, and "killed" sorts first
+			case statusOf(again, t.Name) != matrix.Killed: //alel:ignore statusOf gives three values, "killed" sorts first
 				status = matrix.FlakyKill
-			case statusOf(original, t.Name) != matrix.Survived: //alel:ignore not checked before the move either: no test has the original time out in a recheck
-				// The original fails too: the machine may be too loaded
-				// to tell. Decided after every mutant has run, alone.
+			case statusOf(original, t.Name) != matrix.Survived: //alel:ignore no test has the original time out here
+				// The original fails too. Load may be the cause. Settle decides
+				// it later, alone.
 				status = recheck
 			}
 		}
@@ -201,8 +192,8 @@ func (r Runner) testsAll(ctx context.Context, target Target) ([]matrix.Result, e
 	return results, nil
 }
 
-// Fast-test batching bounds: tests below fastTestMS are grouped into one
-// process invocation (up to maxBatchLen tests) to amortize process startup.
+// Tests below fastTestMS share one process, up to maxBatchLen at a time, to
+// amortize process startup.
 const (
 	fastTestMS  = 50.0
 	maxBatchLen = 32
@@ -220,15 +211,14 @@ func (r Runner) testsFailFast(ctx context.Context, target Target) ([]matrix.Resu
 	var groups []topGroup
 	var uninfected []matrix.Result
 	for _, t := range tests {
-		if t.State != matrix.OK { //alel:ignore < is the same: no other state sorts at or after "ok"
+		if t.State != matrix.OK { //alel:ignore no other state sorts at or after "ok"
 			continue
 		}
 		top := gotest.Top(t.Name)
 		if target.Reached != nil && !target.Reached[top] {
 			continue
 		}
-		// A test that ran the mutant's site and never saw its value differ
-		// cannot kill it: it survives without running.
+		// A test that never saw the site's value differ cannot kill the mutant.
 		if r.Infect && reachedSite != nil && reachedSite[top].Reached(mu.ID) && !reachedSite[top].Infected(mu.ID) {
 			uninfected = append(uninfected, matrix.Result{MutantID: mu.ID, TestID: t.ID, Status: matrix.Survived})
 			continue
@@ -241,7 +231,7 @@ func (r Runner) testsFailFast(ctx context.Context, target Target) ([]matrix.Resu
 		}
 		groups[idx].leaves = append(groups[idx].leaves, t)
 	}
-	// Fastest first: the order changes how many tests run, not verdicts.
+	// Fastest first. The order changes how many tests run, not verdicts.
 	slices.SortStableFunc(groups, func(a, b topGroup) int { //alel:ignore
 		return cmp.Or(cmp.Compare(a.baseMS, b.baseMS), cmp.Compare(a.name, b.name))
 	})
@@ -258,8 +248,8 @@ func (r Runner) testsFailFast(ctx context.Context, target Target) ([]matrix.Resu
 			sumMS += g.baseMS
 			names[i] = g.name
 		}
-		// The tests of a batch run one after another; each baseline also
-		// counts a process start the batch pays once, which only loosens it.
+		// Tests run one after another. Each baseline counts a process start
+		// the batch pays once, which only loosens the limit.
 		limit := r.limit(sumMS)
 		rep := r.RunBatch(ctx, names, limit, mu.ID)
 		if ctx.Err() != nil {
@@ -277,7 +267,7 @@ func (r Runner) testsFailFast(ctx context.Context, target Target) ([]matrix.Resu
 			continue
 		}
 
-		if rep.OK { //alel:ignore the failed-batch path below records the same survivors, test by test
+		if rep.OK { //alel:ignore the failed-batch path records the same survivors
 			for _, g := range batch {
 				for _, t := range g.leaves {
 					results = append(results, matrix.Result{MutantID: mu.ID, TestID: t.ID, Status: matrix.Survived, MS: ms(rep.Elapsed)})
@@ -286,12 +276,12 @@ func (r Runner) testsFailFast(ctx context.Context, target Target) ([]matrix.Resu
 			continue
 		}
 
-		// Multi-test batch failed or timed out: separate finished tests from
-		// unfinished ones so unrun tests are never misattributed.
+		// Separate finished tests from unfinished ones. Tests that never ran
+		// must not take the blame.
 		var failedIdx = -1
 		var unfinished []topGroup
 		for i, g := range batch {
-			if topFailed(g, rep) { //alel:ignore falling back to single runs gives the same verdicts: it changes cost
+			if topFailed(g, rep) { //alel:ignore changes cost, not verdicts
 				if failedIdx < 0 {
 					failedIdx = i
 				}
@@ -308,7 +298,7 @@ func (r Runner) testsFailFast(ctx context.Context, target Target) ([]matrix.Resu
 
 		if failedIdx >= 0 {
 			killed, err := r.recordSingle(ctx, mu, batch[failedIdx], rep, &results)
-			if err != nil { //alel:ignore the next run sees the cancelled context and ends the call
+			if err != nil { //alel:ignore the next run sees the cancelled context
 				return nil, err
 			}
 			if killed {
@@ -332,13 +322,13 @@ func (r Runner) testsFailFast(ctx context.Context, target Target) ([]matrix.Resu
 
 		if len(startedUnfinished) == 1 { //alel:ignore falling back to single runs changes cost, not verdicts
 			g := startedUnfinished[0]
-			if rep.TimedOut { //alel:ignore recordSingle reads the same timeout from rep; this path only confirms it first
-				if r.Confirm && r.Budget.allowRecheck(rep.Elapsed) { //alel:ignore without Confirm a rerun that times out again gives the same verdict; only cost differs
-					// Under load a fast test can hit its deadline; recheck alone
-					// before letting an unconfirmed timeout stop FailFast.
+			if rep.TimedOut { //alel:ignore recordSingle reads the same timeout
+				if r.Confirm && r.Budget.allowRecheck(rep.Elapsed) { //alel:ignore changes cost, not verdicts
+					// Under load a fast test can hit its deadline. Recheck alone
+					// before an unconfirmed timeout stops FailFast.
 					limit := r.recheckLimit(g.baseMS)
 					again := r.Run(ctx, g.name, limit, mu.ID)
-					if ctx.Err() != nil { //alel:ignore the next run sees the cancelled context and ends the call
+					if ctx.Err() != nil { //alel:ignore the next run sees the cancelled context
 						return nil, ctx.Err()
 					}
 					if !again.TimedOut { //alel:ignore delegating a confirmed timeout to recordSingle changes cost, not verdicts
@@ -358,12 +348,12 @@ func (r Runner) testsFailFast(ctx context.Context, target Target) ([]matrix.Resu
 				for _, t := range g.leaves {
 					results = append(results, matrix.Result{MutantID: mu.ID, TestID: t.ID, Status: matrix.Timeout, MS: ms(rep.Elapsed)})
 				}
-				// A timed-out mutant cannot survive; stop FailFast rather
-				// than waiting out repeated timeouts on the same loop.
+				// A timed-out mutant cannot survive. Stop rather than wait out
+				// repeated timeouts on the same loop.
 				break
 			}
 			stop, err := r.recordSingle(ctx, mu, g, rep, &results)
-			if err != nil { //alel:ignore the next run sees the cancelled context and ends the call
+			if err != nil { //alel:ignore the next run sees the cancelled context
 				return nil, err
 			}
 			if stop {
@@ -375,8 +365,8 @@ func (r Runner) testsFailFast(ctx context.Context, target Target) ([]matrix.Resu
 			continue
 		}
 
-		// Ambiguous attribution (e.g. t.Parallel() tests crashing/timing out
-		// together): fall back to running unfinished tests individually.
+		// Unclear whose fault it was, for example parallel tests that crash
+		// together. Run the unfinished tests alone.
 		singles := make([][]topGroup, len(unfinished))
 		for i, g := range unfinished {
 			singles[i] = []topGroup{g}
@@ -391,9 +381,8 @@ func (r Runner) limit(baseMS float64) time.Duration {
 	return time.Duration(baseMS*r.TimeoutFactor*float64(time.Millisecond)) + r.TimeoutPad
 }
 
-// recheckLimit is the limit of the run that confirms a timeout. Thrice the
-// first: a run that hit a stall on a busy machine must not time out again
-// and hide a mutant that survives.
+// recheckLimit is three times the first limit. A stall on a busy machine
+// must not time out again and hide a mutant that survives.
 func (r Runner) recheckLimit(baseMS float64) time.Duration {
 	return 3 * r.limit(baseMS)
 }
@@ -449,13 +438,13 @@ func (r Runner) recordSingle(ctx context.Context, mu matrix.Mutant, g topGroup, 
 	timedOut := false
 	for _, t := range g.leaves {
 		status := statusOf(rep, t.Name)
-		if status == matrix.Killed && r.Confirm { //alel:ignore <= is the same: statusOf gives killed, survived or timeout, and "killed" sorts first
+		if status == matrix.Killed && r.Confirm { //alel:ignore statusOf gives three values, "killed" sorts first
 			if !confirmed { //alel:ignore caching confirm runs across subtests changes cost, not verdicts
 				limit := r.limit(g.baseMS)
 				again = r.Run(ctx, g.name, limit, mu.ID)
 				original = gotest.Report{OK: true}
-				// Cost-only skip: when again passed, every leaf becomes FlakyKill
-				// and original is never read, so mutating this guard cannot change verdicts.
+				// When again passed, every leaf is FlakyKill and original is never
+				// read. Skipping the run changes cost, not verdicts.
 				if mu.Schema && !again.OK { //alel:ignore
 					original = r.Run(ctx, g.name, limit, 0)
 				}
@@ -465,16 +454,16 @@ func (r Runner) recordSingle(ctx context.Context, mu matrix.Mutant, g topGroup, 
 				confirmed = true //alel:ignore caching confirm runs across subtests changes cost, not verdicts
 			}
 			switch {
-			case statusOf(again, t.Name) != matrix.Killed: //alel:ignore > is the same: statusOf gives killed, survived or timeout, and "killed" sorts first
+			case statusOf(again, t.Name) != matrix.Killed: //alel:ignore statusOf gives three values, "killed" sorts first
 				status = matrix.FlakyKill
-			case statusOf(original, t.Name) != matrix.Survived: //alel:ignore not checked before the move either: no test has the original time out here
+			case statusOf(original, t.Name) != matrix.Survived: //alel:ignore no test has the original time out here
 				status = recheck
 			}
 		}
 		if status == matrix.Killed {
 			killed = true
 		}
-		if status == matrix.Timeout { //alel:ignore >= is the same: "timeout" sorts last of the three statusOf gives
+		if status == matrix.Timeout { //alel:ignore "timeout" sorts last of the three statusOf values
 			timedOut = true
 		}
 		*results = append(*results, matrix.Result{MutantID: mu.ID, TestID: t.ID, Status: status, MS: ms(rep.Elapsed)})
@@ -493,17 +482,16 @@ func statusOf(rep gotest.Report, leaf string) matrix.Status {
 }
 
 // Budget adds up the wall time of timed-out runs across workers.
-// A nil budget, or one with a limit of 0 or less, never runs out.
+// A nil budget, or a limit of 0 or less, never runs out.
 type Budget struct {
 	limit       time.Duration
 	spent       atomic.Int64
 	unrechecked atomic.Int64
 }
 
-// NewBudget returns a budget of limit; 0 or less is no cap.
 func NewBudget(limit time.Duration) *Budget { return &Budget{limit: limit} }
 
-// Unrechecked is how many timeouts were taken as final once the budget was spent.
+// Unrechecked counts timeouts taken as final because the budget was spent.
 func (b *Budget) Unrechecked() int {
 	if b == nil {
 		return 0
@@ -511,8 +499,7 @@ func (b *Budget) Unrechecked() int {
 	return int(b.unrechecked.Load())
 }
 
-// allowRecheck books a timed-out run of the given length. It reports
-// whether the timeout may still be run again.
+// allowRecheck books a timed-out run and reports whether it may run again.
 func (b *Budget) allowRecheck(elapsed time.Duration) bool {
 	if b == nil || b.limit <= 0 {
 		return true
@@ -524,7 +511,7 @@ func (b *Budget) allowRecheck(elapsed time.Duration) bool {
 	return false
 }
 
-// Log is progress only; a failed write must not stop a run.
+// logf ignores write errors. Progress must not stop a run.
 func (r Runner) logf(format string, args ...any) {
 	if r.Log != nil {
 		_, _ = fmt.Fprintf(r.Log, format, args...)

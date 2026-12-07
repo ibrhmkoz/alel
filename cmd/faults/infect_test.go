@@ -11,11 +11,10 @@ import (
 	"github.com/ibrhmkoz/alel/pkg/matrix"
 )
 
-// TestInfections checks reach and infection counts from the old suite on
-// testdata/infect: Five and Zero reach x > 0 (Zero infects >= 0, Five infects
-// < 0, neither infects != 0); TestSkipped and TestCases/at_zero are excluded;
-// no test reaches Unused.
 func TestInfections(t *testing.T) {
+	// Five and Zero reach x > 0. Zero infects >= 0. Five infects < 0.
+	// Neither infects != 0. TestSkipped and TestCases/at_zero are excluded.
+	// No test reaches Unused.
 	counts, err := infections(context.Background(), "testdata/infect", []string{"TestSkipped", "TestCases/at_zero"})
 	if err != nil {
 		t.Fatal(err)

@@ -1,11 +1,10 @@
-// Package baseline finds which tests of a test binary are stable, how long
-// they take, and which mutant sites they reach, by running each top-level
-// test a few times on the unmutated package.
+// Package baseline runs each top-level test of a test binary a few times on
+// the unmutated package. It finds which tests are stable, how long they take,
+// and which mutant sites they reach.
 //
-// A leaf test that passes in every run is ok. One that fails or goes
-// missing in some runs is flaky, and one that never passes is failing. A
-// binary that crashes before it reports counts as one failing test, the
-// top-level test.
+// A leaf test that passes in every run is ok. One that fails or goes missing
+// in some runs is flaky. One that never passes is failing. A binary that
+// crashes before it reports counts as one failing test, the top-level test.
 package baseline
 
 import (
@@ -21,13 +20,11 @@ import (
 
 // Run runs the top-level test top of the unmutated binary once. If reach is
 // not empty, a schema binary records into that file which mutant sites ran.
-// The caller decides how many runs go at once, and what a run costs.
 type Run func(ctx context.Context, top, reach string) gotest.Report
 
-// Measure runs top runs times (at least once) and returns its leaves, each with the median
-// time of the runs as BaselineMS. With reach, a file for a schema binary to
-// record into, it also returns what the test reached in any run. The file
-// is absent when the test reached no site, or when none is recorded.
+// Measure runs top runs times (at least once) and returns its leaves. Each
+// has the median time of the runs as BaselineMS. It also returns what the test
+// reached in any run, read from the reach file. The file may be absent.
 func Measure(ctx context.Context, run Run, pkg, top string, runs int, reach string) ([]matrix.Test, schemata.Reach) {
 	var times []time.Duration
 	var reports []gotest.Report
@@ -47,7 +44,7 @@ func Measure(ctx context.Context, run Run, pkg, top string, runs int, reach stri
 }
 
 // States returns the leaves of top that the reports saw, each with the state
-// the reports give it. Reports are the runs of one top-level test.
+// the reports give it. The reports are runs of one top-level test.
 func States(top string, reports []gotest.Report) []matrix.Test {
 	var names []string
 	for _, report := range reports {
@@ -65,9 +62,9 @@ func States(top string, reports []gotest.Report) []matrix.Test {
 	for _, leaf := range leaves {
 		passed := 0
 		for _, report := range reports {
-			// Unlike against a mutant, a leaf a baseline run did not
-			// report did not pass: its name may change from run to run.
-			// The exception is the top-level test standing in for a run
+			// Unlike against a mutant, a leaf that a run did not report
+			// did not pass. Its name may change from run to run. The
+			// exception is the top-level test that stands in for a run
 			// that reported nothing.
 			ok, seen := report.Passed(leaf)
 			if seen && ok || !seen && leaf == top && len(report.Reported()) == 0 && report.OK {

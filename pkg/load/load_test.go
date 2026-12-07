@@ -43,7 +43,7 @@ func (c *counter) decrease(context.Context) (any, error) {
 }
 
 // Each test runs in a synctest bubble. Time is fake and moves only when
-// every goroutine waits. So a call that sleeps 1s takes exactly 1s.
+// every goroutine waits. A call that sleeps 1s takes exactly 1s.
 
 func TestHistoryRecordsEachCall(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
@@ -108,8 +108,7 @@ func TestHistoryFailsOnOutputItCantEncode(t *testing.T) {
 	assert.EqualText(t, out.String(), "")
 }
 
-// failingWriter fails each write with the next of errs, then with the
-// last.
+// failingWriter fails each write with the next of errs, then with the last.
 type failingWriter struct {
 	errs  []error
 	calls int

@@ -25,10 +25,9 @@ import (
 // schemaEnv is the zero Env: faults needs no names of its own.
 var schemaEnv schemata.Env
 
-// infections returns, for each mutant of the package in dir, keyed by
-// mutantKey, how many top-level tests of the old suite reach its site and how
-// many infect it, from a schema binary run once per test with the reach file
-// set.
+// infections returns [reached, infected] counts per mutant (keyed by
+// mutantKey) from the old suite in dir. A schema binary runs once per
+// top-level test with the reach file set.
 func infections(ctx context.Context, dir string, revealing []string) (map[string][2]int, error) {
 	// go's -overlay matches absolute paths only.
 	dir, err := filepath.Abs(dir)
@@ -37,7 +36,7 @@ func infections(ctx context.Context, dir string, revealing []string) (map[string
 	}
 	cfg := &packages.Config{Context: ctx, Dir: dir, Mode: packages.NeedName | packages.NeedFiles | packages.NeedCompiledGoFiles | packages.NeedSyntax | packages.NeedTypes | packages.NeedTypesInfo}
 	pkgs, err := packages.Load(cfg, ".")
-	if err != nil { //alel:ignore go list failing outright; a bad package shows as no package below
+	if err != nil { //alel:ignore a bad package shows as no package below
 		return nil, err //alel:ignore go list failing outright
 	}
 	if len(pkgs) != 1 || len(pkgs[0].Syntax) == 0 {
@@ -65,7 +64,7 @@ func infections(ctx context.Context, dir string, revealing []string) (map[string
 		}
 		emb, embedded := schemata.Embed(p.Fset, f, src, p.TypesInfo, ids)
 		for k, m := range ms {
-			if embedded[k] { //alel:ignore a site Embed leaves out would only add a count of zero
+			if embedded[k] { //alel:ignore a site Embed skips adds only a zero count
 				key := mutantKey(filepath.Base(name), m.Pos.Line, m.Pos.Column, string(m.Operator), m.Original, m.Mutated)
 				keys[ids[k]] = key
 				counts[key] = [2]int{}
@@ -79,8 +78,8 @@ func infections(ctx context.Context, dir string, revealing []string) (map[string
 		replace := map[string]string{}
 		for _, f := range files {
 			src := srcs[f[0]]
-			if go121 { //alel:ignore the Go 1.21 shim matters only for modules older than the toolchain
-				src = schemata.WithGo121(src, f[0]) //alel:ignore the Go 1.21 shim matters only for modules older than the toolchain
+			if go121 { //alel:ignore the shim matters only for modules older than the toolchain
+				src = schemata.WithGo121(src, f[0]) //alel:ignore the shim matters only for modules older than the toolchain
 			}
 			if err := os.WriteFile(f[1], src, 0o600); err != nil {
 				return err //alel:ignore the OS refusing a temp file
@@ -102,7 +101,7 @@ func infections(ctx context.Context, dir string, revealing []string) (map[string
 		}
 		return nil
 	}
-	if err := build(true); err != nil { //alel:ignore only a module the Go 1.21 shim breaks takes the fallback
+	if err := build(true); err != nil { //alel:ignore only a module that the shim breaks falls back
 		if err := build(false); err != nil { //alel:ignore a failed build fails the -test.list run after it
 			return nil, err
 		}
@@ -123,14 +122,14 @@ func infections(ctx context.Context, dir string, revealing []string) (map[string
 		s := bufio.NewScanner(bytes.NewReader(data))
 		for s.Scan() {
 			n, err := strconv.Atoi(s.Text())
-			if err != nil { //alel:ignore a line that is no number parses as 0, which is no id
+			if err != nil { //alel:ignore a non-number line parses as 0, no id
 				continue
 			}
 			i := 0
 			if n < 0 {
 				n, i = -n, 1
 			}
-			// Every id the binary writes is one of keys; ok guards a stale file.
+			// Every id the binary writes is in keys. ok guards a stale file.
 			if key, ok := keys[n]; ok { //alel:ignore every id written is in keys
 				c := counts[key]
 				c[i]++
@@ -141,17 +140,15 @@ func infections(ctx context.Context, dir string, revealing []string) (map[string
 	return counts, nil
 }
 
-// runnable reports whether -test.list's line names a test, not the
-// benchmark or the "ok" line it may also print.
+// runnable skips the benchmarks and the "ok" line that -test.list also prints.
 func runnable(name string) bool {
 	return strings.HasPrefix(name, "Test") || strings.HasPrefix(name, "Example") || strings.HasPrefix(name, "Fuzz")
 }
 
-// oldSuite says how to run top-level test top as part of the old suite:
-// not at all when it is itself revealing, else with -test.skip skip, which
-// leaves out its revealing subtests (cmd/faults counts a mutant coupled at
-// the subtest level, so their siblings stay). A revealing subtest deeper
-// than one level skips the whole first-level subtest holding it.
+// oldSuite says how to run top-level test top as part of the old suite. A
+// revealing top does not run. Else -test.skip leaves out its revealing
+// subtests. Their siblings stay, since coupling counts at the subtest level.
+// A deeper revealing subtest skips the whole first-level subtest holding it.
 func oldSuite(top string, revealing []string) (run bool, skip string) {
 	var subs []string
 	for _, t := range revealing {
@@ -199,6 +196,6 @@ type detail struct {
 	Killable   bool   `json:"killable"`
 	Coupled    bool   `json:"coupled"`
 	OnFix      bool   `json:"on_fix"`
-	Reached    int    `json:"reached"`  // old tests reaching the site, -1 unknown
-	Infected   int    `json:"infected"` // old tests infecting the mutant, -1 unknown
+	Reached    int    `json:"reached"`  // old tests reaching (-1 unknown)
+	Infected   int    `json:"infected"` // old tests infecting (-1 unknown)
 }

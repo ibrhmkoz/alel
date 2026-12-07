@@ -1,11 +1,11 @@
-// Package arid finds the spans of a Go file that no one writes a test for:
-// logging, metrics, tracing, a capacity hint, a block or an if that does
-// only such things (Google's arid nodes), and the body of func main of a
-// main package.
+// Package arid finds the spans of a Go file that no one writes a test for.
+// These are logging, metrics and tracing calls, capacity hints, and blocks
+// that do only such things (Google's arid nodes). The body of func main of a
+// main package is one too.
 //
-// A mutant inside one of these spans changes speed, output or telemetry,
-// not what the program computes. Find says where they are. What to do with
-// a mutant in one is for the caller.
+// A mutant inside a span changes speed, output or telemetry, not what the
+// program computes. Find says where the spans are. The caller decides what to
+// do with a mutant in one.
 package arid
 
 import (
@@ -15,28 +15,27 @@ import (
 	"strings"
 )
 
-// span is a stretch of source, as byte offsets, and why it is arid.
 type span struct {
 	from, to int
 	why      string
 }
 
-// Spans are the arid spans of one file.
+// Spans holds the arid spans of one file.
 type Spans struct {
 	spans []span
 }
 
-// Why returns the reason of the smallest span that holds the source from
-// offset from to offset to, or "" when none does.
+// Why returns the reason of the smallest span that holds the byte offsets
+// from to to, or "" when none does.
 func (s Spans) Why(from, to int) string {
 	best := -1
 	for i, candidate := range s.spans {
 		if candidate.from > from || to > candidate.to {
 			continue
 		}
-		// Spans nest as the syntax does, so a span that holds the range and is
-		// not the same as the best so far lies inside it. The first of two
-		// equal spans wins.
+		// Spans nest as the syntax does. A span that holds the range and
+		// differs from the best so far lies inside it. The first of two equal
+		// spans wins.
 		if best < 0 || candidate.from > s.spans[best].from || candidate.to < s.spans[best].to {
 			best = i
 		}
@@ -139,18 +138,18 @@ func setOf(names ...string) map[string]bool {
 	return m
 }
 
-// call returns why a call made for its effect is arid: it logs
-// (package log, slog or another logging package, fmt.Print, or a method of
-// a type named like a logger; never Fatal or Panic, which stop the
-// program), records a metric, or touches a trace.
+// call returns why a call made for its effect is arid. It logs, records a
+// metric, or touches a trace. Logging means a log package, fmt.Print, or a
+// method of a type named like a logger. Fatal and Panic never count. They stop
+// the program.
 func (f *finder) call(call *ast.CallExpr) string {
 	sel, ok := ast.Unparen(call.Fun).(*ast.SelectorExpr)
 	if !ok {
 		return ""
 	}
 	name := sel.Sel.Name
-	// A selector of something that is no name (a call, an index) has no use to
-	// look up: x is nil, and the lookup finds no package.
+	// A selector on a call or an index has no name. x is nil, and the lookup
+	// finds no package.
 	x, _ := sel.X.(*ast.Ident)
 	if pkg, ok := f.info.Uses[x].(*types.PkgName); ok {
 		path := pkg.Imported().Path()
@@ -202,8 +201,8 @@ func (f *finder) isStdStream(e ast.Expr) bool {
 }
 
 // capacityArg returns the capacity of make([]T, len, cap) or the size hint
-// of make(map[K]V, n): they change speed and memory, not results. A
-// channel's buffer size changes behavior and is not one.
+// of make(map[K]V, n). They change speed and memory, not results. A channel's
+// buffer size changes behavior and is not one.
 func (f *finder) capacityArg(call *ast.CallExpr) ast.Expr {
 	id, ok := ast.Unparen(call.Fun).(*ast.Ident)
 	if !ok {

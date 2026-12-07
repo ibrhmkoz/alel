@@ -8,8 +8,9 @@ import (
 )
 
 type testRun struct {
-	built  bool
-	passed map[string]bool // every test reported, at any depth; skipped counts as passed
+	built bool
+	// passed tracks every reported test at any depth. Skipped counts as passed.
+	passed map[string]bool
 }
 
 func parseTestJSON(out []byte) testRun {
@@ -33,8 +34,8 @@ func parseTestJSON(out []byte) testRun {
 }
 
 // revealing returns the leaf tests that pass on the fixed code and fail on
-// the buggy one. A leaf missing from the buggy run counts as failing when
-// its top-level test failed: a panic ends the binary before siblings report.
+// the buggy one. A leaf missing from the buggy run counts as failing when its
+// top-level test failed. A panic ends the binary before siblings report.
 func revealing(fixed, buggy testRun) []string {
 	var names []string
 	for name, ok := range fixed.passed {

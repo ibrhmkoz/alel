@@ -1,12 +1,13 @@
-// Package load runs calls from several workers at once and writes each
-// call to a history, one line of JSON per call. Checks read the history
-// later: properties, metamorphic relations, linearizability.
+// Package load runs calls from several workers at once. It writes each call
+// to a history, one line of JSON per call. Checks read the history later:
+// properties, metamorphic relations, linearizability.
 //
-// Workers run closed loop. Each makes a call, waits for it, then makes
-// the next. So slow calls, such as making a VM, never pile up.
+// Workers run closed loop. Each makes a call, waits for it, then makes the
+// next. Slow calls, such as making a VM, never pile up.
 //
 //	history := load.NewHistory(file)
-//	err := load.Workers{History: history, Count: 3, Calls: 10, Seed: 1, Commands: commands}.Run(ctx)
+//	w := load.Workers{History: history, Count: 3, Calls: 10, Commands: cmds}
+//	err := w.Run(ctx)
 package load
 
 import (
@@ -32,7 +33,7 @@ type Call struct {
 }
 
 // Record is one call as the history stores it. Start and End count
-// from the history's start, in nanoseconds, on the monotonic clock.
+// nanoseconds from the history's start, on the monotonic clock.
 type Record struct {
 	Process int             `json:"process"`
 	Command string          `json:"command"`
@@ -43,7 +44,6 @@ type Record struct {
 	Error   string          `json:"error,omitempty"`
 }
 
-// Before reports whether r returned before o started.
 func (r Record) Before(o Record) bool { return r.End < o.Start }
 
 // Overlaps reports whether r ran at some point in [start, end].
@@ -87,7 +87,6 @@ func (h *History) Do(ctx context.Context, process int, call Call) (any, error) {
 	return out, err
 }
 
-// marshal is json.Marshal without HTML escapes, so "<" stays "<".
 func marshal(v any) (json.RawMessage, error) {
 	var b bytes.Buffer
 	enc := json.NewEncoder(&b)
@@ -98,7 +97,7 @@ func marshal(v any) (json.RawMessage, error) {
 	return bytes.TrimSuffix(b.Bytes(), []byte("\n")), nil
 }
 
-// Err is the first error writing the history, if any.
+// Err returns the first error from writing the history.
 func (h *History) Err() error {
 	h.mu.Lock()
 	defer h.mu.Unlock()
@@ -111,7 +110,6 @@ type Command struct {
 	Draw   func(r *rand.Rand) Call
 }
 
-// Workers is a group of workers that make calls at once.
 type Workers struct {
 	History *History
 	Count   int // workers
@@ -128,7 +126,7 @@ type Workers struct {
 }
 
 // Run runs the workers until each made its calls, or ctx ends. A call's
-// error goes to the history. It doesn't stop the run.
+// error goes to the history. It does not stop the run.
 func (w Workers) Run(ctx context.Context) error {
 	total := 0
 	for _, c := range w.Commands {
@@ -164,7 +162,6 @@ func (w Workers) Run(ctx context.Context) error {
 	return ctx.Err()
 }
 
-// pick draws a command by weight. total is the sum of the weights.
 func pick(r *rand.Rand, commands []Command, total int) int {
 	n := r.IntN(total)
 	for i, c := range commands {
@@ -176,7 +173,6 @@ func pick(r *rand.Rand, commands []Command, total int) int {
 	panic("load: weights sum to more than total")
 }
 
-// Report is each command's calls, errors and latencies.
 type Report []Stat
 
 type Stat struct {
@@ -211,14 +207,12 @@ func Summarize(records []Record) Report {
 	return report
 }
 
-// percentile is the nearest-rank percentile of sorted: the smallest
-// latency that p percent of the calls didn't exceed.
+// percentile is the nearest-rank percentile of sorted.
 func percentile(sorted []time.Duration, p float64) time.Duration {
 	rank := int(math.Ceil(p / 100 * float64(len(sorted))))
 	return sorted[max(rank, 1)-1]
 }
 
-// String lines the commands up in a table, one row each.
 func (r Report) String() string {
 	nameWidth, callsWidth := 0, 0
 	for _, s := range r {

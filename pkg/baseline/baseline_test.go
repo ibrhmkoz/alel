@@ -179,8 +179,6 @@ func TestMeasurePassesTheContextToEachRun(t *testing.T) {
 	baseline.Measure(ctx, run, "p", "TestA", 2, "")
 }
 
-// A leaf that one run did not report did not pass in it, even when that run
-// reported other tests and exited 0.
 func TestAMissingLeafInARunThatReportedOthersIsFlaky(t *testing.T) {
 	t.Parallel()
 	first := gotest.Parse(out("TestA"), true, false)

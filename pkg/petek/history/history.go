@@ -189,8 +189,6 @@ func label(r load.Record) string {
 	return l
 }
 
-// at prints a history time. Under a second it is exact. Else it rounds,
-// as in 12.3s.
 func at(ns int64) time.Duration {
 	if d := time.Duration(ns); d < time.Second {
 		return d

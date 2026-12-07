@@ -99,13 +99,11 @@ func listOwn(ctx context.Context) ([]boxd.Info, error) {
 	return boxd.List(ctx, boxd.Filter{Labels: ownLabels()})
 }
 
-// rideVM is ride for a call that has no tab to check yet.
 func rideVM[T any](ctx context.Context, name string, try func(context.Context) (T, error), list func(context.Context) ([]boxd.Info, error), pause time.Duration) (T, error) {
 	return ride(ctx, try, func(ctx context.Context) error { return vmGone(ctx, name, list) }, pause)
 }
 
-// vmGone returns ErrNoTab if boxd says VM name is gone or stopped. It
-// returns nil if the VM is there or boxd can't say.
+// Returns nil when boxd fails so ride retries.
 func vmGone(ctx context.Context, name string, list func(context.Context) ([]boxd.Info, error)) error {
 	machines, err := list(ctx)
 	if err != nil {

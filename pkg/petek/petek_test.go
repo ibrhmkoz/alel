@@ -47,8 +47,6 @@ func TestNamesBoxdAcceptsPassTheNameCheck(t *testing.T) {
 }
 
 func TestNoHintWhenTheHintedNameWouldBeBad(t *testing.T) {
-	// The hint must be a name boxd accepts. Leave it out if "item-" plus
-	// the name is still bad.
 	for _, name := range []string{"13-Foo", "13-x-", "13_x", "1" + strings.Repeat("a", 58)} {
 		_, err := petek.Up(t.Context(), name, petek.Config{})
 

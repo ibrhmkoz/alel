@@ -30,7 +30,6 @@ type Config struct {
 	Files    []File
 }
 
-// DefaultTTL keeps a forgotten VM a week.
 const DefaultTTL = "7d"
 
 // File is copied to a VM, its Path relative to the home directory.
@@ -301,7 +300,8 @@ type Fleet struct {
 
 // List returns petek's VMs and their tabs. It also fixes Rex hosts. It
 // adds a missing one and deletes one whose VM is gone. An unreachable VM
-// gets a Note. List never asks a stopped VM, which would wake it.
+// gets a Note. List skips non-running VMs so standby and hibernated VMs
+// stay asleep.
 func List(ctx context.Context) (Fleet, error) {
 	// Read hosts before machines. See tidyHosts.
 	hosts, err := rex.Hosts(ctx)
@@ -357,6 +357,8 @@ func tidyHosts(ctx context.Context) error {
 
 // fixHosts adds the Rex host of each VM that lacks one. It deletes each
 // host whose VM is gone. It returns why a host could not be added.
+// Callers must read hosts before machines. Else a VM that Up just made
+// looks gone and loses its Rex host.
 func fixHosts(ctx context.Context, hosts []string, machines []boxd.Info) map[string]error {
 	failed := map[string]error{}
 	for _, m := range machines {

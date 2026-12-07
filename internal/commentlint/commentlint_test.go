@@ -300,8 +300,8 @@ func f() {
 		t.Fatal(err)
 	}
 	assert.EqualText(t, findings(got).String(), `
-		p.go:6: [ignore-shape] shorten the //alel:ignore reason to 10 words or less, or drop it
-		p.go:7: [ignore-shape] shorten the //alel:ignore reason to 10 words or less, or drop it
+		p.go:6: [ignore-shape] drop the filler reason "as above"; say why or leave the directive bare
+		p.go:7: [ignore-shape] drop the filler reason "Same."; say why or leave the directive bare
 		p.go:9: [ignore-shape] shorten the //alel:ignore reason to 10 words or less, or drop it
 	`)
 }
@@ -585,5 +585,129 @@ func g() {}
 	assert.EqualText(t, findings(got).String(), `
 		p_test.go:3: [test-doc] remove the doc comment on TestX; put the behavior in the name or inline
 		p_test.go:6: [chained-clause] avoid ';'; split into short sentences: "A; b."
+	`)
+}
+
+func TestIndentedCodeIsNotCountedInDocLength(t *testing.T) {
+	t.Parallel()
+	src := `package p
+
+// Usage:
+//
+//	go run ./a
+//	go run ./b
+//	go run ./c
+//	go run ./d
+//	go run ./e
+//
+// | a | b |
+// | c | d |
+//
+// One.
+// Two.
+func Up() {}
+`
+	got, err := Check("p.go", []byte(src))
+	if err != nil {
+		t.Fatal(err)
+	}
+	assert.EqualText(t, findings(got).String(), "")
+}
+
+func TestWrappedListItemLinesAreChecked(t *testing.T) {
+	t.Parallel()
+	src := `package p
+
+// Rules:
+//   - One two three four five six seven eight nine ten eleven
+//     twelve thirteen fourteen fifteen sixteen seventeen
+//     eighteen nineteen twenty twenty-one twenty-two twenty-three.
+//   - Short.
+//     Wrapped; here.
+//
+// Plain text.
+//
+//	code
+//   - Item
+//
+//     after a blank line; not part of the item.
+func Up() {}
+`
+	got, err := Check("p.go", []byte(src))
+	if err != nil {
+		t.Fatal(err)
+	}
+	assert.EqualText(t, findings(got).String(), `
+		p.go:4: [long-sentence] sentence has 23 words (max 22); split it: "One two three four five six seven eight ..."
+		p.go:7: [chained-clause] avoid ';'; split into short sentences: "Wrapped; here."
+	`)
+}
+
+func TestQuotedStringsAndURLsAreOneWord(t *testing.T) {
+	t.Parallel()
+	src := `package p
+
+// Examples: "[done]: fix item 4" and "a; b, so c".
+//
+// See https://example.com/a;b?c=d: e: f for it.
+func Up() {}
+`
+	got, err := Check("p.go", []byte(src))
+	if err != nil {
+		t.Fatal(err)
+	}
+	assert.EqualText(t, findings(got).String(), "")
+}
+
+func TestExcerptCutsRunesNotBytes(t *testing.T) {
+	t.Parallel()
+	src := `package p
+
+// ` + strings.Repeat("→", 45) + `; end.
+func Up() {}
+`
+	got, err := Check("p.go", []byte(src))
+	if err != nil {
+		t.Fatal(err)
+	}
+	assert.EqualText(t, findings(got).String(), `
+		p.go:3: [chained-clause] avoid ';'; split into short sentences: "`+strings.Repeat("→", 40)+`..."
+	`)
+}
+
+func TestIgnoreFillerHasItsOwnMessage(t *testing.T) {
+	t.Parallel()
+	src := `package p
+
+func f() {
+	_ = 1 // alel:ignore as above
+	_ = 2 //alel:ignore one two three four five six seven eight nine ten eleven
+	_ = 3 //alel:ignorex
+}
+`
+	got, err := Check("p.go", []byte(src))
+	if err != nil {
+		t.Fatal(err)
+	}
+	assert.EqualText(t, findings(got).String(), `
+		p.go:4: [ignore-shape] drop the filler reason "as above"; say why or leave the directive bare
+		p.go:5: [ignore-shape] shorten the //alel:ignore reason to 10 words or less, or drop it
+	`)
+}
+
+func TestEscapeNeedsASpaceBeforeTheReason(t *testing.T) {
+	t.Parallel()
+	src := `package p
+
+// A; b.
+//commentlint:okay reason
+func A() {}
+`
+	got, err := Check("p.go", []byte(src))
+	if err != nil {
+		t.Fatal(err)
+	}
+	assert.EqualText(t, findings(got).String(), `
+		p.go:3: [chained-clause] avoid ';'; split into short sentences: "A; b."
 	`)
 }

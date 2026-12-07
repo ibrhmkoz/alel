@@ -168,7 +168,7 @@ var directivePrefixes = []string{"go:", "line ", "export ", "alel:", "nolint", "
 func (c *checker) lines(group *ast.CommentGroup) []line {
 	var out []line
 	for _, comment := range group.List {
-		start := c.fset.Position(comment.Pos()).Line
+		start := c.fset.PositionFor(comment.Pos(), false).Line
 		text := comment.Text
 		if rest, ok := strings.CutPrefix(text, "//"); ok {
 			if isDirective(rest) {
@@ -203,7 +203,7 @@ func (c *checker) group(group *ast.CommentGroup, limit int, isDoc bool) {
 	if isDoc {
 		count := 0
 		for _, l := range lines {
-			if strings.TrimSpace(l.text) != "" {
+			if strings.TrimSpace(l.text) != "" && !isCode(l.text) {
 				count++
 			}
 		}
@@ -222,7 +222,7 @@ func (c *checker) group(group *ast.CommentGroup, limit int, isDoc bool) {
 // reason. Without one the group is checked as usual.
 func escaped(group *ast.CommentGroup) bool {
 	for _, comment := range group.List {
-		if rest, ok := strings.CutPrefix(comment.Text, "//commentlint:ok"); ok && strings.TrimSpace(rest) != "" {
+		if rest, ok := strings.CutPrefix(comment.Text, "//commentlint:ok"); ok && strings.HasPrefix(rest, " ") && strings.TrimSpace(rest) != "" {
 			return true
 		}
 	}
@@ -243,15 +243,17 @@ func untilOutput(lines []line) []line {
 
 func (c *checker) ignoreShape(group *ast.CommentGroup) {
 	for _, comment := range group.List {
-		reason, ok := strings.CutPrefix(comment.Text, "//alel:ignore")
+		text := strings.Replace(comment.Text, "// alel:ignore", "//alel:ignore", 1)
+		reason, ok := strings.CutPrefix(text, "//alel:ignore")
 		if !ok {
 			continue
 		}
 		reason = strings.TrimSpace(reason)
-		words := len(strings.Fields(reason))
-		filler := slices.Contains([]string{"as above", "same", "see above"}, strings.ToLower(strings.TrimRight(reason, ".")))
-		if words > maxIgnoreWords || filler {
-			c.add(c.fset.Position(comment.Pos()).Line, "ignore-shape", "shorten the //alel:ignore reason to 10 words or less, or drop it")
+		line := c.fset.PositionFor(comment.Pos(), false).Line
+		if slices.Contains([]string{"as above", "same", "see above"}, strings.ToLower(strings.TrimRight(reason, "."))) {
+			c.add(line, "ignore-shape", fmt.Sprintf("drop the filler reason %q; say why or leave the directive bare", reason))
+		} else if len(strings.Fields(reason)) > maxIgnoreWords {
+			c.add(line, "ignore-shape", "shorten the //alel:ignore reason to 10 words or less, or drop it")
 		}
 	}
 }
@@ -263,16 +265,24 @@ type paragraph struct {
 
 var listMarker = regexp.MustCompile(`^\s+([-*]|\d+[.)])\s+`)
 
+// isCode reports whether a comment line is indented code or a table row.
+// A list item is not code.
+func isCode(text string) bool {
+	return strings.ContainsRune(" \t|", rune(text[0])) && !listMarker.MatchString(text)
+}
+
 // paragraphs splits comment lines into prose. A blank line ends a
-// paragraph. An indented line is code, except a list item, which is a
-// paragraph of its own. A table row is skipped.
+// paragraph. An indented line is code, except a list item and its wrapped
+// lines. A table row is skipped.
 func paragraphs(lines []line) []paragraph {
 	var out []paragraph
 	var current []string
 	start := 0
+	inItem := false
 	flush := func() {
 		out = append(out, paragraph{strings.Join(current, " "), start})
 		current = nil
+		inItem = false
 	}
 	for _, l := range lines {
 		switch {
@@ -280,10 +290,19 @@ func paragraphs(lines []line) []paragraph {
 			flush()
 			start = l.number
 			current = append(current, listMarker.ReplaceAllString(l.text, ""))
+			inItem = true
+		case strings.TrimSpace(l.text) == "":
 			flush()
-		case strings.TrimSpace(l.text) == "" || strings.ContainsRune(" \t|", rune(l.text[0])):
-			flush()
+		case isCode(l.text):
+			if inItem {
+				current = append(current, strings.TrimSpace(l.text))
+			} else {
+				flush()
+			}
 		default:
+			if inItem {
+				flush()
+			}
 			if len(current) == 0 {
 				start = l.number
 			}
@@ -295,14 +314,15 @@ func paragraphs(lines []line) []paragraph {
 }
 
 var (
-	codeSpan = regexp.MustCompile("`[^`]*`")
-	abbrevs  = []string{"e.g.", "i.e.", "etc.", "vs.", "cf."}
+	quoted  = regexp.MustCompile("`[^`]*`|\"[^\"]*\"")
+	url     = regexp.MustCompile(`https?://\S+`)
+	abbrevs = []string{"e.g.", "i.e.", "etc.", "vs.", "cf."}
 )
 
-// sentences splits a paragraph at ". ", "? " and "! ". A code span counts
-// as one word.
+// sentences splits a paragraph at ". ", "? " and "! ". A quoted string, a code
+// span and a URL each count as one word.
 func sentences(p paragraph) []paragraph {
-	text := codeSpan.ReplaceAllString(p.text, "X")
+	text := url.ReplaceAllString(quoted.ReplaceAllString(p.text, "X"), "X")
 	var out []paragraph
 	start := 0
 	for i := 0; i < len(text); i++ {
@@ -340,8 +360,9 @@ func (c *checker) sentence(s paragraph) {
 
 func excerpt(text string) string {
 	const max = 40
-	if len(text) <= max {
+	runes := []rune(text)
+	if len(runes) <= max {
 		return text
 	}
-	return text[:max] + "..."
+	return string(runes[:max]) + "..."
 }

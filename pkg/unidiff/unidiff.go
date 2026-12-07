@@ -1,5 +1,5 @@
-// Package unidiff parses unified diff output (git diff -U0, diff -u) into the
-// new-file line numbers added or changed, including lines bordering deletions.
+// Package unidiff parses unified diff output (git diff -U0, diff -u) into
+// the new-file line numbers that changed.
 package unidiff
 
 import (
@@ -20,8 +20,7 @@ type Diff struct {
 }
 
 // Parse reads unified diff output into the new-file lines each file touches.
-// Deleted files (+++ /dev/null) are skipped, and pure-deletion hunks mark the
-// two lines bordering the gap.
+// It skips deleted files. A pure-deletion hunk marks the two lines around it.
 func Parse(out []byte) Diff {
 	files := map[string]map[int]bool{}
 	var cur map[int]bool
@@ -44,9 +43,8 @@ func Parse(out []byte) Diff {
 	return Diff{files: files}
 }
 
-// Lines reads the new-file line numbers touched by hunk headers in out,
-// without requiring +++ file headers. Pure-deletion hunks mark the two lines
-// bordering the gap.
+// Lines reads the new-file line numbers in the hunk headers of out.
+// It needs no +++ file headers.
 func Lines(out []byte) map[int]bool {
 	lines := map[int]bool{}
 	sc := bufio.NewScanner(bytes.NewReader(out))
@@ -80,12 +78,10 @@ func (d Diff) Has(file string, line int) bool {
 	return d.files[file][line]
 }
 
-// Files returns the touched file paths in sorted order.
 func (d Diff) Files() []string {
 	return slices.Sorted(maps.Keys(d.files))
 }
 
-// Lines returns the touched line numbers of file in sorted order.
 func (d Diff) Lines(file string) []int {
 	return slices.Sorted(maps.Keys(d.files[file]))
 }

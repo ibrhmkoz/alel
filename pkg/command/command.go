@@ -1,5 +1,5 @@
-// Package command runs external programs and reports their failures
-// with what they wrote to stderr, which is where CLIs explain them.
+// Package command runs external programs. A failure carries the program's
+// stderr, where CLIs explain themselves.
 package command
 
 import (
@@ -13,7 +13,7 @@ import (
 )
 
 // Exec runs argv as a process. A nil stdin reads as empty, never the
-// terminal: some CLIs ask a question on a terminal and wait for it.
+// terminal. Some CLIs wait for an answer on a terminal.
 func Exec(ctx context.Context, stdin io.Reader, argv ...string) ([]byte, error) {
 	cmd := exec.CommandContext(ctx, argv[0], argv[1:]...)
 	cmd.Stdin = stdin
@@ -34,13 +34,12 @@ func Exec(ctx context.Context, stdin io.Reader, argv ...string) ([]byte, error) 
 	return out, nil
 }
 
-// Run runs argv as Exec does and drops its stdout.
 func Run(ctx context.Context, argv ...string) error {
 	_, err := Exec(ctx, nil, argv...)
 	return err
 }
 
-// Decode runs argv as Exec does and decodes its stdout, JSON, into v.
+// Decode runs argv as Exec does and decodes its JSON stdout into v.
 func Decode(ctx context.Context, v any, argv ...string) error {
 	out, err := Exec(ctx, nil, argv...)
 	if err != nil {
@@ -52,9 +51,9 @@ func Decode(ctx context.Context, v any, argv ...string) error {
 	return nil
 }
 
-// ShellJoin joins argv into one line that a POSIX shell reads back as
-// argv, for programs that take a command as shell text, such as ssh,
-// which joins its arguments and hands them to the remote shell.
+// ShellJoin joins argv into one line that a POSIX shell reads back as argv.
+// Use it for programs that take shell text, such as ssh. ssh joins its
+// arguments and hands them to the remote shell.
 func ShellJoin(argv ...string) string {
 	words := make([]string, len(argv))
 	for i, a := range argv {

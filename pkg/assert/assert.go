@@ -10,9 +10,9 @@ import (
 	udiff "github.com/aymanbagabas/go-udiff"
 )
 
-// EqualText reports a unified diff when got differs from want. want is
-// dedented; got is not, so a real indentation bug still fails. CRLF, trailing
-// whitespace and blank lines at the start and end are ignored on both sides.
+// EqualText reports a unified diff when got differs from want.
+// It dedents want but not got. An indentation bug still fails.
+// CRLF, trailing whitespace and blank edge lines are ignored on both sides.
 // Set ASSERT_COLOR=1 for a colored diff.
 func EqualText(t testing.TB, got, want string) {
 	t.Helper()
@@ -88,9 +88,8 @@ func normalize(s string) string {
 	return strings.Join(lines[start:end], "\n")
 }
 
-// Blank lines are skipped when computing the shared indentation: the closing
-// backtick line and empty lines between paragraphs carry no indentation and
-// would otherwise shrink it to "".
+// dedent skips blank lines when it finds the shared indentation.
+// The closing backtick line has none and would shrink it to "".
 func dedent(s string) string {
 	lines := splitLines(s)
 

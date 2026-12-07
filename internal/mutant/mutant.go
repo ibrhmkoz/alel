@@ -63,12 +63,12 @@ type Mutant struct {
 	// labeled survivors most of these were a missing test.
 	ErrorPath bool
 	// Arid names why a mutant is in code no one writes a test for, if it
-	// is: logging, metrics, tracing, a capacity hint, a alel:ignore comment
-	// or an if that does only such things (Google's arid nodes). Find keeps
-	// such mutants so the rule can be measured.
+	// is: logging, metrics, tracing, a capacity hint or an if that does only
+	// such things (Google's arid nodes), or the directive MarkIgnored found
+	// on its line. Find keeps such mutants so the rule can be measured.
 	Arid string
-	// IgnoreReason is the reason written after alel:ignore, when Arid is
-	// alel:ignore; empty when the comment gives none.
+	// IgnoreReason is the reason written after the directive, when MarkIgnored
+	// set Arid to it; empty when the comment gives none.
 	IgnoreReason string
 	// Repaired is set when the change removes the only use of a local
 	// variable or an import, which Go rejects, and the mutant keeps it used
@@ -201,14 +201,13 @@ func (f *finder) markErrorPaths(file *ast.File) {
 }
 
 // markArid tags each mutant with the reason of the smallest arid span
-// holding its change, or with alel:ignore when its line asks for it.
+// holding its change.
 func (f *finder) markArid(file *ast.File) {
 	spans := arid.Find(f.fset, file, f.info)
 	for i := range f.found {
 		m := &f.found[i]
 		m.Arid = spans.Why(m.start, m.end)
 	}
-	MarkIgnored(f.fset, file, f.src, f.found, "alel:ignore")
 }
 
 // MarkIgnored tags each of mutants, as Find returned them for file and src,

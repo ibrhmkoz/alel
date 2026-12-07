@@ -69,10 +69,14 @@ type Options struct {
 	Kill kill.Policy
 	// Choose, if set, picks by index which of a file's mutants to run;
 	// path is the file's absolute path. The rest are left out entirely.
-	// It also returns the indices of mutants left out by alel:ignore,
-	// which the matrix lists in Ignored. It must be safe for concurrent
+	// It also returns the indices of mutants left out because their line
+	// holds Ignore (they have it as Arid), which the matrix lists in Ignored. It must be safe for concurrent
 	// use: files of different packages are chosen at the same time.
 	Choose func(path string, ms []mutant.Mutant) (keep, ignored []int)
+	// Ignore, if set, is the comment directive that marks a line: its
+	// mutants reach Choose with Arid set to it and IgnoreReason set to the
+	// text after it (mutant.MarkIgnored).
+	Ignore string
 	// Pick, if set, keeps one mutant of each line among those Choose
 	// returned, once the baseline has run: it is given the line's
 	// candidates, in source order, and returns the index of the one to
@@ -251,6 +255,7 @@ func (r runner) runPackage(ctx context.Context, p *Pending, pkg *packages.Packag
 		}
 		s := source{name: name, src: src, file: f}
 		all := mutant.Find(pkg.Fset, f, src, pkg.TypesInfo)
+		mutant.MarkIgnored(pkg.Fset, f, src, all, r.Ignore)
 		s.find = make([]int, len(all))
 		chosen := make([]bool, len(all))
 		if r.Choose == nil {

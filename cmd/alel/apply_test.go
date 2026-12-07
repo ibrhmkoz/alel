@@ -56,6 +56,23 @@ func TestApplyWritesTheMutantAndPrintsUndo(t *testing.T) {
 	assert.EqualText(t, readFile(t, filepath.Join(repo, "p.go")), strings.Replace(applySrc, "a > b", "true", 1))
 }
 
+func TestApplyNamesTheIgnoreDirectiveOfALine(t *testing.T) {
+	repo := t.TempDir()
+	gitIn(t, repo, "init", "-q")
+	writeFile(t, filepath.Join(repo, "go.mod"), "module p\n\ngo 1.21\n")
+	writeFile(t, filepath.Join(repo, "p.go"), strings.Replace(applySrc, "if a > b {", "if a > b { //alel:ignore", 1))
+	gitIn(t, repo, "add", ".")
+	gitIn(t, repo, "commit", "-q", "-m", "init")
+
+	msg, err := apply(t.Context(), repo, "p.go:4", false)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	first, _, _ := strings.Cut(msg, "\n")
+	assert.EqualText(t, first, "applied p.go:4:5 COR a > b → true [arid: alel:ignore] (1 of 7 on the line)")
+}
+
 func TestApplyPicksTheNthMutantOnTheLine(t *testing.T) {
 	repo := applyRepo(t)
 

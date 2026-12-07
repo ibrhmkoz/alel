@@ -25,12 +25,12 @@ import (
 
 	"golang.org/x/tools/go/packages"
 
-	"github.com/ibrhmkoz/alel/internal/mutate/cache"
 	"github.com/ibrhmkoz/alel/internal/mutate/pipeline"
 	"github.com/ibrhmkoz/alel/pkg/fingerprint"
 	"github.com/ibrhmkoz/alel/pkg/kill"
 	"github.com/ibrhmkoz/alel/pkg/matrix"
 	"github.com/ibrhmkoz/alel/pkg/mutant"
+	"github.com/ibrhmkoz/alel/pkg/replay"
 	"github.com/ibrhmkoz/alel/pkg/schemata"
 )
 
@@ -158,7 +158,7 @@ func (r Runner) Run(ctx context.Context, dir string, patterns ...string) (*matri
 					Ignore:       r.Ignore,
 					Env:          r.Env,
 					Pick:         r.Pick,
-					Cache:        cache.Store{Dir: r.CacheDir},
+					Cache:        replay.Store{Dir: r.CacheDir},
 					Print:        prints[pkgs[i].PkgPath],
 					Workers:      r.Workers,
 					Gate:         gate,

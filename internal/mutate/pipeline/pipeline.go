@@ -26,7 +26,6 @@ import (
 
 	"golang.org/x/tools/go/packages"
 
-	"github.com/ibrhmkoz/alel/internal/mutate/cache"
 	"github.com/ibrhmkoz/alel/pkg/baseline"
 	"github.com/ibrhmkoz/alel/pkg/fingerprint"
 	"github.com/ibrhmkoz/alel/pkg/gotest"
@@ -34,6 +33,7 @@ import (
 	"github.com/ibrhmkoz/alel/pkg/matrix"
 	"github.com/ibrhmkoz/alel/pkg/mutant"
 	"github.com/ibrhmkoz/alel/pkg/overlay"
+	"github.com/ibrhmkoz/alel/pkg/replay"
 	"github.com/ibrhmkoz/alel/pkg/schemata"
 	"github.com/ibrhmkoz/alel/pkg/schemata/build"
 )
@@ -91,7 +91,7 @@ type Options struct {
 	// Exact hits skip building and running; test-only additions reuse kills
 	// from unchanged test functions and re-run only survivors. The zero
 	// Store caches nothing.
-	Cache cache.Store
+	Cache replay.Store
 	// Print is the package's fingerprint, the cache's key. Needed only with
 	// a Cache.
 	Print fingerprint.Print
@@ -309,33 +309,26 @@ func (r runner) runPackage(ctx context.Context, p *Pending, pkg *packages.Packag
 		return nil
 	}
 
-	useCache := r.Cache.Dir != "" && r.Kill.FailFast
-	store := cache.Store{}
-	var plan *cache.Plan
+	var plan *replay.Plan
 	reused := make([]bool, len(mutants))
-	reusedResults := make([][]matrix.Result, len(mutants))
-	if useCache { //alel:ignore
-		store = r.Cache
-		plan = store.Plan(pkg.PkgPath, cache.NewSnapshot(r.cacheSettings(), fp, mutants))
+	if r.Cache.Dir != "" && r.Kill.FailFast { //alel:ignore
+		plan = r.Cache.Plan(pkg.PkgPath, replay.NewSnapshot(r.cacheSettings(), fp, mutants))
 		if plan.Exact() {
 			m.Candidates += len(mutants)
 			// With Pick the cache holds only the mutants it kept; the
 			// other candidates never ran.
-			mutants = keep(m, firstMutant, plan.Holds)
+			mutants = keep(m, firstMutant, func(mu matrix.Mutant) bool { _, ok := plan.Replay(mu); return ok })
 			for i := range mutants {
-				m.Results = append(m.Results, plan.Replay(&mutants[i])...)
+				mutants[i], _ = plan.Replay(mutants[i])
 			}
 			return nil
 		}
 		for i := range mutants {
-			reusedResults[i], reused[i] = plan.Reuse(&mutants[i])
+			mutants[i], reused[i] = plan.Reuse(mutants[i])
 		}
 		if !slices.Contains(reused, false) {
 			m.Candidates += len(mutants)
-			for _, rs := range reusedResults {
-				m.Results = append(m.Results, rs...)
-			}
-			store.Save(pkg.PkgPath, plan, m)
+			plan.Save(m)
 			return nil
 		}
 	}
@@ -402,15 +395,13 @@ func (r runner) runPackage(ctx context.Context, p *Pending, pkg *packages.Packag
 		// Only tests that pass run against mutants, so only theirs count.
 		kept := picks(r.Pick, mutants, base.PassingReach(), reachedSite != nil)
 		var keptReused []bool
-		var keptResults [][]matrix.Result
 		for i := range mutants {
 			if kept[mutants[i].ID] {
 				keptReused = append(keptReused, reused[i])
-				keptResults = append(keptResults, reusedResults[i])
 			}
 		}
 		mutants = keep(m, firstMutant, func(mu matrix.Mutant) bool { return kept[mu.ID] })
-		reused, reusedResults = keptReused, keptResults
+		reused = keptReused
 	}
 	r.logf("%s: %d top-level tests, %d leaves, %d mutants\n", pkg.PkgPath, len(tops), len(tests), len(mutants))
 
@@ -436,7 +427,6 @@ func (r runner) runPackage(ctx context.Context, p *Pending, pkg *packages.Packag
 	// with fast schema runs instead of sitting at the tail.
 	for i := range mutants {
 		if reused[i] {
-			results[i] = reusedResults[i]
 			continue
 		}
 		if !mutants[i].Schema {
@@ -454,11 +444,7 @@ func (r runner) runPackage(ctx context.Context, p *Pending, pkg *packages.Packag
 		return err
 	}
 	p.outcomes, p.results = outcomes, results
-	p.save = func() {
-		if useCache {
-			store.Save(pkg.PkgPath, plan, m)
-		}
-	}
+	p.save = func() { plan.Save(m) }
 	return nil
 }
 

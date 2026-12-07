@@ -15,13 +15,13 @@ import (
 
 	"golang.org/x/tools/go/packages"
 
-	"github.com/ibrhmkoz/alel/internal/mutate/cache"
 	"github.com/ibrhmkoz/alel/internal/mutate/pipeline"
 	"github.com/ibrhmkoz/alel/pkg/assert"
 	"github.com/ibrhmkoz/alel/pkg/fingerprint"
 	"github.com/ibrhmkoz/alel/pkg/kill"
 	"github.com/ibrhmkoz/alel/pkg/matrix"
 	"github.com/ibrhmkoz/alel/pkg/mutant"
+	"github.com/ibrhmkoz/alel/pkg/replay"
 	"github.com/ibrhmkoz/alel/pkg/schemata"
 )
 
@@ -218,7 +218,7 @@ func TestTheCacheIsSavedBySettleAndReplayed(t *testing.T) {
 	}
 	cacheDir := t.TempDir()
 	opts := fast
-	opts.Cache = cache.Store{Dir: cacheDir}
+	opts.Cache = replay.Store{Dir: cacheDir}
 	opts.Print = prints["example.com/disc"]
 	pending, err := pipeline.Run(t.Context(), load(t, dir), opts)
 	if err != nil {
@@ -744,5 +744,268 @@ func TestRunFailsWhenItCannotMakeTheReachDirectory(t *testing.T) {
 	opts.Work = work
 	if _, err := pipeline.Run(t.Context(), load(t, dir), opts); err == nil {
 		t.Fatal("Run succeeded, want the error of the reach directory")
+	}
+}
+
+// With Pick the cache holds one mutant per line. An exact hit replays those
+// and no other, though the run offers every candidate again.
+func TestAnExactHitReplaysOnlyTheMutantsPickKept(t *testing.T) {
+	dir := module(t, map[string]string{"discount.go": discountGo, "discount_test.go": discountTestGo})
+	prints, err := fingerprint.Load(t.Context(), dir, ".")
+	if err != nil {
+		t.Fatal(err)
+	}
+	opts := fast
+	opts.Cache = replay.Store{Dir: t.TempDir()}
+	opts.Print = prints["example.com/disc"]
+	opts.Pick = func(cs []pipeline.Candidate) int { return len(cs) - 1 }
+
+	pending, err := pipeline.Run(t.Context(), load(t, dir), opts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	first, err := pending.Settle(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	pending, err = pipeline.Run(t.Context(), load(t, dir), opts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	second, err := pending.Settle(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(first.Mutants) != 2 {
+		t.Fatalf("setup: %d mutants kept, want one per line (2)", len(first.Mutants))
+	}
+	assert.EqualText(t, fmt.Sprint(second.Verdicts()), fmt.Sprint(first.Verdicts()))
+	if second.Candidates != first.Candidates {
+		t.Errorf("Candidates = %d on the replay, %d before", second.Candidates, first.Candidates)
+	}
+	for _, mu := range second.Mutants {
+		if mu.BuildMS != 0 || len(mu.Verdict) == 0 {
+			t.Errorf("M%d: BuildMS %v, Verdict %q; want a replay", mu.ID, mu.BuildMS, mu.Verdict)
+		}
+	}
+}
+
+// Only tests changed: the kills of tests that did not change are taken from
+// the cache, and the survivors run again. Pick leaves out some candidates,
+// and the ones taken from the cache must still line up with the ones kept.
+func TestPartialReuseLinesUpWithTheMutantsPickKept(t *testing.T) {
+	dir := module(t, map[string]string{"discount.go": discountGo, "discount_test.go": discountTestGo})
+	opts := fast
+	opts.Cache = replay.Store{Dir: t.TempDir()}
+	// The survivor of line 4, and the first mutant of line 5, a kill.
+	opts.Pick = func(cs []pipeline.Candidate) int {
+		for i, c := range cs {
+			if c.Mutated == "price >= 100" {
+				return i
+			}
+		}
+		return 0
+	}
+	prints, err := fingerprint.Load(t.Context(), dir, ".")
+	if err != nil {
+		t.Fatal(err)
+	}
+	opts.Print = prints["example.com/disc"]
+	pending, err := pipeline.Run(t.Context(), load(t, dir), opts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := pending.Settle(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	added := discountTestGo + `
+func TestVIPAt100(t *testing.T) {
+	if got := Discount(100, true); got != 100 {
+		t.Fatalf("got %d, want 100", got)
+	}
+}
+`
+	if err := os.WriteFile(filepath.Join(dir, "discount_test.go"), []byte(added), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	prints, err = fingerprint.Load(t.Context(), dir, ".")
+	if err != nil {
+		t.Fatal(err)
+	}
+	opts.Print = prints["example.com/disc"]
+	pending, err = pipeline.Run(t.Context(), load(t, dir), opts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	reused, err := pending.Settle(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	fresh := opts
+	fresh.Cache = replay.Store{}
+	pending, err = pipeline.Run(t.Context(), load(t, dir), fresh)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want, err := pending.Settle(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	assert.EqualText(t, fmt.Sprint(reused.Verdicts()), fmt.Sprint(want.Verdicts()))
+	for _, res := range reused.Results {
+		if mu := reused.Mutants[slices.IndexFunc(reused.Mutants, func(mu matrix.Mutant) bool { return mu.ID == res.MutantID })]; mu.Verdict != "" {
+			t.Errorf("M%d came from the cache and ran again", mu.ID)
+		}
+	}
+	var got []string
+	for _, mu := range reused.Mutants {
+		got = append(got, fmt.Sprintf("%s: from the cache %v, now %s", mu.Mutated, mu.Verdict != "", reused.Verdicts()[mu.ID]))
+	}
+	assert.EqualText(t, strings.Join(got, "\n")+"\n", `
+		price >= 100: from the cache false, now killed
+		price + 20: from the cache true, now killed
+	`)
+}
+
+const doubleGo = `package dbl
+
+func Double(n int) int { return n * 2 }
+`
+
+const doubleTestGo = `package dbl
+
+import "testing"
+
+func TestDouble(t *testing.T) {
+	if Double(3) != 6 {
+		t.Fatal("double")
+	}
+}
+
+func TestUnrelated(t *testing.T) {
+	_ = %d
+}
+`
+
+// When every verdict can be taken from the cache, the run builds nothing and
+// still saves the entry of the changed tests.
+func TestAPackageWhoseKillsAllHoldIsNotBuiltAndIsSaved(t *testing.T) {
+	dir := module(t, map[string]string{"double.go": doubleGo, "double_test.go": fmt.Sprintf(doubleTestGo, 1)})
+	cacheDir := t.TempDir()
+	opts := fast
+	opts.Cache = replay.Store{Dir: cacheDir}
+	prints, err := fingerprint.Load(t.Context(), dir, ".")
+	if err != nil {
+		t.Fatal(err)
+	}
+	opts.Print = prints["example.com/disc"]
+	pending, err := pipeline.Run(t.Context(), load(t, dir), opts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	first, err := pending.Settle(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	files, err := filepath.Glob(filepath.Join(cacheDir, "*.json"))
+	if err != nil || len(files) != 1 {
+		t.Fatalf("cache files = %v, %v; want one", files, err)
+	}
+	before, err := os.ReadFile(files[0])
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, v := range first.Verdicts() {
+		if v != matrix.VerdictKilled {
+			t.Fatalf("setup: verdicts %v, want all killed", first.Verdicts())
+		}
+	}
+
+	if err := os.WriteFile(filepath.Join(dir, "double_test.go"), []byte(fmt.Sprintf(doubleTestGo, 2)), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	prints, err = fingerprint.Load(t.Context(), dir, ".")
+	if err != nil {
+		t.Fatal(err)
+	}
+	opts.Print = prints["example.com/disc"]
+	pending, err = pipeline.Run(t.Context(), load(t, dir), opts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	second, err := pending.Settle(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	assert.EqualText(t, fmt.Sprint(second.Verdicts()), fmt.Sprint(first.Verdicts()))
+	for _, mu := range second.Mutants {
+		if mu.BuildMS != 0 || len(second.Tests) != 0 {
+			t.Errorf("M%d: BuildMS %v, %d tests; want nothing built or run", mu.ID, mu.BuildMS, len(second.Tests))
+		}
+	}
+	after, err := os.ReadFile(files[0])
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(after) == string(before) {
+		t.Error("the entry of the changed tests was not saved")
+	}
+}
+
+// A mutant that builds on its own is not built again when its kill is taken
+// from the cache.
+func TestPartialReuseDoesNotBuildAKillAgainThatBuildsOnItsOwn(t *testing.T) {
+	dir := module(t, map[string]string{"discount.go": discountGo, "discount_test.go": discountTestGo})
+	opts := fast
+	opts.Schemata, opts.Select = false, false
+	opts.Cache = replay.Store{Dir: t.TempDir()}
+	prints, err := fingerprint.Load(t.Context(), dir, ".")
+	if err != nil {
+		t.Fatal(err)
+	}
+	opts.Print = prints["example.com/disc"]
+	pending, err := pipeline.Run(t.Context(), load(t, dir), opts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	first, err := pending.Settle(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	added := discountTestGo + `
+func TestVIPAt100(t *testing.T) {
+	if got := Discount(100, true); got != 100 {
+		t.Fatalf("got %d, want 100", got)
+	}
+}
+`
+	if err := os.WriteFile(filepath.Join(dir, "discount_test.go"), []byte(added), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	prints, err = fingerprint.Load(t.Context(), dir, ".")
+	if err != nil {
+		t.Fatal(err)
+	}
+	opts.Print = prints["example.com/disc"]
+	pending, err = pipeline.Run(t.Context(), load(t, dir), opts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	second, err := pending.Settle(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got []string
+	for i, mu := range second.Mutants {
+		got = append(got, fmt.Sprintf("M%d: was %s, now %s, built again %v", mu.ID, first.Verdicts()[first.Mutants[i].ID], second.Verdicts()[mu.ID], mu.BuildMS != 0))
+	}
+	if first.Verdicts()[5] != matrix.VerdictSurvived || second.Verdicts()[5] != matrix.VerdictKilled || second.Mutants[4].BuildMS == 0 {
+		t.Errorf("M5, the survivor, should be built again and killed by the new test: %s", strings.Join(got, "\n"))
+	}
+	for _, mu := range second.Mutants {
+		if mu.ID != 5 && mu.BuildMS != 0 {
+			t.Errorf("M%d was killed before and built again", mu.ID)
+		}
 	}
 }

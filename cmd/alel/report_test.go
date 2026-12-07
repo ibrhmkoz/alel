@@ -99,15 +99,12 @@ func TestReportShowsRepairedMutantsPlainly(t *testing.T) {
 	`)
 }
 
-// A verdict from the cache comes back as one result with no test, and
-// keeps the count of the run that found it.
+// A verdict from the cache has no result, and keeps the count of the run
+// that found it.
 func TestReportCountsCachedSurvivor(t *testing.T) {
 	m := &matrix.Matrix{
 		Mutants: []matrix.Mutant{
-			{ID: 1, Path: "/src/a.go", Line: 1, Col: 4, Operator: "ROR", Original: "b > 0", Mutated: "b >= 0", Compiled: true, Passed: 17},
-		},
-		Results: []matrix.Result{
-			{MutantID: 1, TestID: 0, Status: matrix.Survived},
+			{ID: 1, Path: "/src/a.go", Line: 1, Col: 4, Operator: "ROR", Original: "b > 0", Mutated: "b >= 0", Compiled: true, Passed: 17, Verdict: matrix.VerdictSurvived},
 		},
 	}
 	read := func(path string) ([]byte, error) { return []byte("if b > 0 {\n}\n"), nil }

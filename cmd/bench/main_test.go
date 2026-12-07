@@ -61,7 +61,7 @@ func TestCLI(t *testing.T) {
 		return code, stdout.String() + stderr.String()
 	}
 	goodBin := fakeMutant(t, "good")
-	// hiding scores below good, so the two-build comparison exits 3.
+	// hiding scores below good. The two-build comparison exits 3.
 	if code, out := cli("-o", rows, "good="+goodBin, "hiding="+fakeMutant(t, "hiding")); code != 3 {
 		t.Fatalf("exit %d: %s", code, out)
 	}
@@ -115,8 +115,8 @@ func TestCLI(t *testing.T) {
 			t.Errorf("exit %d, no %q: %s", code, says, out)
 		}
 	}
-	// With real faults, R_5 is reported beside M: the build on the fault's tree reports six
-	// survivors, one coupled to the fault, so R_5 is 1 - C(5,5)/C(6,5).
+	// With real faults, R_5 is reported beside M. The build on the fault's tree reports six
+	// survivors, one coupled to the fault. R_5 is 1 - C(5,5)/C(6,5).
 	tree := filepath.Join(t.TempDir(), "m-aaaaaaaaaaaa")
 	coupled := verdict{File: "p.go", Line: 3, Col: 5, Operator: "ROR", Original: "a > b", Mutated: "a >= b", Verdict: "survived"}
 	other := verdict{File: "p.go", Line: 4, Col: 5, Operator: "ROR", Original: "a > b", Mutated: "a < b", Verdict: "not covered"}

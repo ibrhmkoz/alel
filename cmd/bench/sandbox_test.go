@@ -9,10 +9,6 @@ import (
 	"time"
 )
 
-// Every run of the build under test, the untimed one too, gets its own
-// HOME, XDG_CACHE_HOME, TMPDIR and GOCACHE. A build that keeps verdicts
-// on disk cannot carry them from rep 0 into the timed reps, and one
-// that leaves files in the Go cache cannot make the next run faster.
 func TestEachRunGetsFreshDirectories(t *testing.T) {
 	corpus, ref, rerun := t.TempDir(), t.TempDir(), t.TempDir()
 	writeFile(t, filepath.Join(corpus, "m", "go.mod"), "module example.com/m\n\ngo 1.21\n")
@@ -78,9 +74,8 @@ echo '{"file":"p.go","line":1,"verdict":"killed"}'
 	}
 }
 
-// The Go cache is warmed by building the corpus where it is, not wherever
-// bench runs. A toolexec wrapper logs which packages the warm-up compiles.
 func TestWarmUpBuildsEachRepository(t *testing.T) {
+	// A toolexec wrapper logs which packages the warm-up compiles.
 	corpus := t.TempDir()
 	writeFile(t, filepath.Join(corpus, "m", "go.mod"), "module example.com/m\n\ngo 1.21\n")
 	writeFile(t, filepath.Join(corpus, "m", "m.go"), "package m\n")
@@ -165,9 +160,6 @@ func TestSandboxNeedsAWarmCacheAndATempDir(t *testing.T) {
 	}
 }
 
-// The wall time of a run is the build's own. Making the sandbox (a copy of
-// the warm Go cache) and removing it must fall outside the two readings of
-// the clock: the sandbox exists at both.
 func TestTimingExcludesTheSandbox(t *testing.T) {
 	corpus, ref, rerun := t.TempDir(), t.TempDir(), t.TempDir()
 	writeFile(t, filepath.Join(corpus, "m", "go.mod"), "module example.com/m\n\ngo 1.21\n")
@@ -200,9 +192,6 @@ func TestTimingExcludesTheSandbox(t *testing.T) {
 	}
 }
 
-// Each run works in its own copy of the repository. A build that writes
-// next to the sources (a cache in .git, a file in the tree) neither
-// reaches the next run nor changes the corpus.
 func TestEachRunWorksInACopyOfTheRepository(t *testing.T) {
 	corpus, ref, rerun := t.TempDir(), t.TempDir(), t.TempDir()
 	writeFile(t, filepath.Join(corpus, "m", "go.mod"), "module example.com/m\n\ngo 1.21\n")

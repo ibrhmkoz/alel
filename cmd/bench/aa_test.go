@@ -12,9 +12,8 @@ import (
 	"github.com/ibrhmkoz/alel/pkg/assert"
 )
 
-// uvOrSkip finds uv, which runs the DuckDB scripts. make aa sets
-// AA_REQUIRE_UV=1 and fails here instead of skipping: make ci runs tests
-// with a fixed PATH and CI has no uv, so a skip would hide a broken script.
+// uvOrSkip finds uv, which runs the DuckDB scripts. make aa sets AA_REQUIRE_UV=1 to fail instead of skip.
+// make ci runs tests with a fixed PATH and no uv. A skip there would hide a broken script.
 func uvOrSkip(t *testing.T) string {
 	t.Helper()
 	path, err := exec.LookPath("uv")
@@ -27,17 +26,10 @@ func uvOrSkip(t *testing.T) string {
 	return path
 }
 
-// docs/aa_noise.py reads A/A rows (the files an A/A dispatch keeps) and
-// prints the paired noise: for each repository, for the geometric mean G
-// of the repositories' ratios (the metric's speed term) and for the summed
-// time T, the sd of ln(new/base) over the reps. Rep numbers repeat from
-// file to file, so a pair is made inside one file. A rep where a build
-// lacks a repository gives no G and no T, and the rows cmd/bench writes
-// for scores and for M are not timings.
 func TestAANoiseTable(t *testing.T) {
 	uv := uvOrSkip(t)
 	dir := t.TempDir()
-	// ln(new/base) per file, rep and repository (a takes 10 s, b 30 s):
+	// ln(new/base) per file, rep and repository (a takes 10 s, b 30 s). Rep numbers repeat across files. Pairs form inside one file:
 	//
 	//	file 1 rep 1: a +0.02  b +0.06
 	//	file 1 rep 2: a -0.02  b +0.02
@@ -72,9 +64,8 @@ func TestAANoiseTable(t *testing.T) {
 	}
 	// Repo a has four pairs at ±2%: sample sd 0.02·sqrt(4/3) = 2.309%,
 	// MAD sd 1.4826·0.02 = 2.965%, excess kurtosis -6 (sample-corrected).
-	// Repo b has three pairs (+6, +2, +4%): sd 2%. Kurtosis needs four
-	// points, so it prints "-". G and T lose file 2 rep 2, and differ:
-	// b weighs three times a in T and the same in G.
+	// Repo b has three pairs (+6, +2, +4%): sd 2%. Kurtosis needs four points. It prints "-".
+	// G and T lose file 2 rep 2 and differ. b weighs three times a in T and the same in G.
 	assert.EqualText(t, string(out), `
 repo          n     sd%   mean%    max%  mad_sd%    kurt
 a             4   2.309   0.000   2.000    2.965  -6.000
@@ -84,8 +75,6 @@ T             3   2.019   2.854   5.015    2.251       -
 `)
 }
 
-// the_metric.py takes the time noise of its margin from the A/A files, the
-// sd of G, in place of the 12 local files it used before.
 func TestMetricMarginUsesMeasuredTimeNoise(t *testing.T) {
 	uv := uvOrSkip(t)
 	cmd := exec.CommandContext(t.Context(), uv, "run", "python", "-I", "-c",

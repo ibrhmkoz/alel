@@ -8,10 +8,6 @@ import (
 	"testing"
 )
 
-// The judge is what scores a build: cmd/bench, the reference matrices, the
-// labels, the corpus pins and the scripts that run them. The gate takes
-// them from the base commit. A change to any of them cannot be judged by
-// itself, so the gate fails and a human merges it.
 func TestGuardFailsWhenTheJudgeChanges(t *testing.T) {
 	repo := t.TempDir()
 	git := func(args ...string) {
@@ -132,9 +128,8 @@ func TestJudgeChangesNamesTheFilesWhereverBenchRuns(t *testing.T) {
 	}
 }
 
-// git quotes a non-ASCII path ("cmd/bench/\303\251.go", quotes included) in
-// its default output, which would slip past a prefix match.
 func TestJudgeChangesSeesNonASCIIPaths(t *testing.T) {
+	// git quotes a non-ASCII path ("cmd/bench/\303\251.go") in its default output. A prefix match would miss it.
 	repo := t.TempDir()
 	for _, args := range [][]string{
 		{"init", "-q", "-b", "main"},
@@ -167,7 +162,6 @@ func TestJudgeChangesSeesNonASCIIPaths(t *testing.T) {
 	}
 }
 
-// -guard-head names the commit to diff, so the checkout can stay at base.
 func TestGuardHeadDiffsThatCommit(t *testing.T) {
 	repo := t.TempDir()
 	git := func(args ...string) string {

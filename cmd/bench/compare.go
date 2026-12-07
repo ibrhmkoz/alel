@@ -8,8 +8,6 @@ import (
 	"strings"
 )
 
-// comparison sets one build's M against a base build's, with the noise
-// band inside which two runs of the same build can differ.
 type comparison struct {
 	base, build metric
 	noise       float64 // relative: 0.015 is ±1.5% of the base's M
@@ -19,20 +17,18 @@ func compare(base, build metric, noise float64) comparison {
 	return comparison{base, build, noise}
 }
 
-// Worse reports a drop beyond the band. Only this fails a gate; a rise
-// is for a reviewer to weigh against what the change set out to do.
+// Worse reports a drop beyond the band. A rise never fails a gate.
 func (c comparison) Worse() bool {
 	return c.broken() || c.moreUnknown() || c.build.M < c.base.M*(1-c.noise)
 }
 
-// near reports a change within twice the band, where one lucky run could
-// pass or fail it. A rise in unknown mutants is no matter of luck.
+// near reports a change within twice the band. Luck could decide it.
+// A rise in unknown mutants is no luck.
 func (c comparison) near() bool {
 	return !c.broken() && !c.moreUnknown() && math.Abs(c.delta()) <= 2*c.noise
 }
 
-// broken reports a contract the build breaks (contract.go). The base's
-// own breaks do not excuse the build's.
+// broken reports a contract the build breaks (contract.go). The base's own breaks do not count.
 func (c comparison) broken() bool {
 	return len(c.build.Contract) > 0
 }
@@ -41,8 +37,8 @@ func (c comparison) moreUnknown() bool {
 	return c.build.Unknown > c.base.Unknown || len(c.moreUnknownIn()) > 0
 }
 
-// moreUnknownIn names the repositories where the build has more unknown
-// mutants than the base, as "repo 0 -> 2".
+// moreUnknownIn names the repositories where the build has more unknown mutants than the base,
+// as "repo 0 -> 2".
 func (c comparison) moreUnknownIn() []string {
 	var more []string
 	for _, repo := range slices.Sorted(maps.Keys(c.build.UnknownIn)) {
@@ -57,8 +53,7 @@ func (c comparison) better() bool {
 	return c.build.M > c.base.M*(1+c.noise)
 }
 
-// delta is relative to the base. A base that scores 0 has nothing to
-// fall below, so the delta is 0.
+// delta is relative to the base. It is 0 when the base scores 0.
 func (c comparison) delta() float64 {
 	if c.base.M <= 0 {
 		return 0

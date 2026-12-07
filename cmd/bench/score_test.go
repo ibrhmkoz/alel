@@ -13,11 +13,10 @@ import (
 	"github.com/ibrhmkoz/alel/pkg/matrix"
 )
 
-// refMatrix: module m, package p (at the root) and p/sub. T1 kills M1, T2
-// kills M2 and M3; M4 survives; M5 times out on T1, M6 does not build,
-// M7 and M8 share a key; M9 and M10 sit in two packages whose directories
-// end alike. In the rerun M3 survives, so it
-// is not stable.
+// refMatrix: module m, package p (at the root) and p/sub. T1 kills M1. T2 kills M2 and M3.
+// M4 survives. M5 times out on T1. M6 does not build. M7 and M8 share a key.
+// M9 and M10 sit in two packages whose directories end alike.
+// In the rerun M3 survives. It is not stable.
 func refMatrix(rerun bool) *matrix.Matrix {
 	mu := func(id int, pkg, file string, line int, compiled bool) matrix.Mutant {
 		return matrix.Mutant{ID: id, Pkg: pkg, File: file, Line: line, Col: 1, Operator: "ROR", Original: "a > b", Mutated: "a >= b", Compiled: compiled}
@@ -71,8 +70,8 @@ func TestGrade(t *testing.T) {
 		reported(6, "p.go", "build error"),    // did not build in the reference either
 		reported(7, "p.go", "killed"),         // two reference mutants share its key
 	), "reported 8 unknown 4 stable 4 hidden 1 false 1 timeout 1 build 1")
-	// Packages are told apart by their whole directory; a mutant reported
-	// twice counts once; a verdict mutant does not define hides a gap.
+	// Packages are told apart by their whole directory. A mutant reported twice counts once.
+	// A verdict the mutant tool does not define hides a gap.
 	assert.EqualText(t, grade(
 		reported(9, "a/util/u.go", "killed"),
 		reported(9, "b/util/u.go", "survived"),
@@ -162,9 +161,8 @@ func TestCombine(t *testing.T) {
 	}
 }
 
-// TestCounter prints which count each wrong verdict adds to: rows are what
-// the reference says, columns what the build says.
 func TestCounter(t *testing.T) {
+	// Rows are what the reference says. Columns are what the build says.
 	names := map[kind]string{unknown: "unknown", noBuild: "build", dead: "killed", hung: "timeout", gap: "gap"}
 	var s score
 	counts := map[*int]string{&s.Hidden: "hidden", &s.False: "false", &s.Timeout: "timeout", &s.Build: "build"}

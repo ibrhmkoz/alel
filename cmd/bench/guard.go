@@ -8,16 +8,10 @@ import (
 	"strings"
 )
 
-// judge lists what scores a build: this command and the repo packages it
-// imports, the reference matrices and held-out faults (docs/data*), the
-// labels, the corpus pins, the scripts that run them, everything under
-// .github (workflows run or enforce the gate), the Makefile and linter
-// config that ci runs, and the toolchain and module files. mise.toml can
-// set environment variables for the bench step. The gate reads them from the base commit. A pull request
-// that changes one cannot be judged by its own change.
-//
-// Packages that cmd/bench reaches only through pkg/matrix, such as
-// pkg/mutant, are what the gate measures, not part of the judge.
+// judge lists what scores a build. The gate reads these from the base commit.
+// A PR that changes one cannot be judged by its own change.
+// Packages that cmd/bench reaches only through pkg/matrix, such as pkg/mutant,
+// are what the gate measures. They are not judge entries.
 var judge = []string{
 	"cmd/bench/",
 	"pkg/adequacy/",
@@ -27,16 +21,15 @@ var judge = []string{
 	"docs/labels/",
 	"docs/corpus.sh",
 	"scripts/bench",
-	".github/",
+	".github/", // workflows run or enforce the gate
 	"Makefile",
 	".golangci.yml",
-	"mise.toml",
+	"mise.toml", // can set environment variables for the bench step
 	"mise.lock",
 	"go.mod",
 	"go.sum",
 }
 
-// judgeGlob is a judge entry as a path filter of a GitHub workflow.
 func judgeGlob(entry string) string {
 	switch {
 	case entry == "docs/data":
@@ -47,8 +40,6 @@ func judgeGlob(entry string) string {
 	return entry
 }
 
-// judgeChanges returns the files that head (HEAD when empty) changes
-// against base, in dir, which are part of the judge.
 func judgeChanges(ctx context.Context, dir, base, head string) ([]string, error) {
 	if head == "" {
 		head = "HEAD"

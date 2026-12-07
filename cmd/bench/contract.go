@@ -7,14 +7,11 @@ import (
 	"strings"
 )
 
-// The contracts below hold counts that a unit test cannot see in the
-// scoring formula. A build that breaks one can raise M without finding
-// more test gaps (docs/research/the-metric.md §7). A broken contract
-// fails the gate whatever M says.
+// A broken contract fails the gate whatever M says. A build can raise M that way
+// without finding more test gaps (docs/research/the-metric.md §7).
 
-// site is a line of a file, with the file spelled as the reference reads
-// it: "./p.go" and "x/../p.go" are p.go, as in toolKey. A contract that
-// read the raw name would let a build spell one file two ways.
+// site is a line of a file. The file is spelled as the reference reads it:
+// "./p.go" and "x/../p.go" are p.go, as in toolKey. A raw name would let a build spell one file two ways.
 type site struct {
 	file string
 	line int
@@ -24,9 +21,8 @@ func siteOf(v verdict) site {
 	return site{path.Join("/", path.Dir(v.File), path.Base(v.File))[1:], v.Line}
 }
 
-// crowded names the lines where a default-mode run reports more than one
-// mutant, as "file:line has n mutants". Default mode keeps one per line.
-// Extra killed mutants lift D and dilute the error rate per stable mutant.
+// crowded names the lines where a default-mode run reports more than one mutant,
+// as "file:line has n mutants". Extra killed mutants lift D and dilute the error rate.
 func crowded(vs []verdict) []string {
 	count := map[site]int{}
 	for _, v := range vs {
@@ -42,11 +38,10 @@ func crowded(vs []verdict) []string {
 	return out
 }
 
-// outsideAll names where a default-mode run and a -all run of the same
-// build part: a mutant default mode shows that -all lacks ("file:line is
-// not in -all"), and a line -all has that default mode drops ("file:line is
-// missing from default"). Default mode shows one mutant of each line -all
-// shows. The verdict does not matter: only whether the mutant exists.
+// outsideAll names where a default-mode run and a -all run of one build part.
+// "file:line is not in -all" is a mutant only default mode shows.
+// "file:line is missing from default" is a line only -all has.
+// Only whether the mutant exists counts, not its verdict.
 func outsideAll(def, all []verdict) []string {
 	inAll := map[string]bool{}
 	linesOfAll := map[site]bool{}
@@ -72,10 +67,8 @@ func outsideAll(def, all []verdict) []string {
 	return slices.Compact(out)
 }
 
-// contractChecked returns the repositories of a run that the flag value
-// asks to check against -all, in the run's order. "all" asks for each; a
-// name the run does not have is skipped, so a run of a few repositories
-// works.
+// contractChecked returns the repositories of a run that flag asks to check against -all.
+// "all" asks for each. A name the run does not have is skipped.
 func contractChecked(flag string, run []string) []string {
 	if flag == "all" {
 		return run
@@ -89,7 +82,6 @@ func contractChecked(flag string, run []string) []string {
 	return out
 }
 
-// merged is the sorted union of two lists of broken contracts.
 func merged(a, b []string) []string {
 	out := slices.Concat(a, b)
 	slices.Sort(out)

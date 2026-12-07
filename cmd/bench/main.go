@@ -1,21 +1,13 @@
-// Command bench scores builds of the mutant command on the corpus with one
-// number, M, that weighs what they find against how long they take:
+// Command bench scores builds of the mutant command on the corpus with one number, M:
 //
 //	bench base=/tmp/mutant-main new=/tmp/mutant-branch
 //
-// M = D·F·((T0+Floor)/(T+Floor))^Gamma. D is the dominator score of tests
-// written against the mutants a build reports, F one minus its weighted
-// verdict errors against the exhaustive matrices in docs/data, and T its
-// summed wall time on the ten corpus libraries, cold verdict cache, -j 8.
-// The naive exhaustive runner scores 1. Builds run in turns, rep by rep,
-// so that load drifts on all of them alike; T takes each repository's
-// median rep.
-//
-// With two builds, the first is the base: bench then prints the second's
-// change in M against the noise band and exits 3 if it is worse beyond it.
-// make bench does this for a branch against its merge-base.
-//
-// Clone the corpus first with docs/corpus.sh; it reads CORPUS_CACHE.
+// M = D·F·((T0+Floor)/(T+Floor))^Gamma. D is the dominator score of tests written against the mutants a build reports.
+// F is one minus its weighted verdict errors against docs/data. T is its summed wall time on the ten corpus libraries, cold verdict cache, -j 8.
+// The naive exhaustive runner scores 1. Builds take turns each rep. Load then drifts on all alike. T takes each repository's median rep.
+// With two builds, bench prints the second's change in M against the noise band.
+// It exits 3 if the second is worse beyond the band.
+// make bench does this for a branch against its merge-base. Clone the corpus first with docs/corpus.sh, which reads CORPUS_CACHE.
 package main
 
 import (
@@ -45,8 +37,7 @@ import (
 // repos is the corpus of M v2. M v1 (to 2026-11-24) ran the first six.
 var repos = []string{"glob", "go-humanize", "go-version", "semver", "shlex", "uuid", "bloom", "sjson", "decimal", "xstrings"}
 
-// defaultNoise is the band within which two runs of one build differ; see
-// ROADMAP, "The metric".
+// defaultNoise is the band where two runs of one build can differ (ROADMAP, "The metric").
 const defaultNoise = 0.005
 
 func main() {
@@ -56,10 +47,9 @@ func main() {
 	os.Exit(code)
 }
 
-// cli runs bench with args and returns its exit code: 2 for bad usage, 1
-// when a build fails or a table cannot be read or written, 3 when two
-// builds are given and the second is worse beyond the noise, 4 when -guard
-// finds the judge changed.
+// cli runs bench with args and returns the exit code.
+// 2 is bad usage. 1 is a failed build or a table that cannot be read or written.
+// 3 means the second build is worse beyond the noise. 4 means -guard found the judge changed.
 func cli(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 	fs := flag.NewFlagSet("bench", flag.ContinueOnError)
 	fs.SetOutput(stderr)
@@ -154,7 +144,7 @@ type bench struct {
 	reps, jobs, seeds  int
 	noise              float64
 	confirmReps        int
-	contractRepos      []string         // checked against -all; see contractChecked
+	contractRepos      []string         // checked against -all (contractChecked)
 	now                func() time.Time // nil reads the wall clock
 	tools              toolchain
 	repos              []string
@@ -227,11 +217,9 @@ func (b bench) measure(ctx context.Context, bins []bin, refs map[string]*referen
 	mostUnknown := map[[2]string]int{}
 	allRuns := map[[2]string][]verdict{}
 	warm := map[[2]string][]string{} // contracts the untimed rep broke
-	// Rep 0 is not timed. It warms the operating system's file cache and the
-	// module cache, not the Go build cache: each run gets its own copy of
-	// one bench warmed. Builds take turns, in
-	// reverse order every other rep, so none always runs on the caches the
-	// one before it warmed.
+	// Rep 0 is not timed. It warms the operating system's file cache and the module cache.
+	// It does not warm the Go build cache, because each run gets its own copy of the one bench warmed.
+	// Builds take turns, in reverse order every other rep. None then always runs on the caches the one before it warmed.
 	for rep := range b.reps + 1 {
 		for _, repo := range b.repos {
 			order := slices.Clone(bins)
@@ -256,7 +244,7 @@ func (b bench) measure(ctx context.Context, bins []bin, refs map[string]*referen
 					continue
 				}
 				walls[k] = append(walls[k], wall)
-				// A rep's verdicts can differ under load; the worst rep counts.
+				// Verdicts can differ under load. The worst rep counts.
 				s := refs[repo].grade(repo, vs, b.seeds)
 				if all, ok := allRuns[k]; ok {
 					s.Contract = append(s.Contract, outsideAll(vs, all)...)
@@ -301,8 +289,7 @@ func (b bench) measure(ctx context.Context, bins []bin, refs map[string]*referen
 	return metrics, nil
 }
 
-// errWorse is the one error that is a result, not a failure: the second
-// build scores below the first beyond the noise.
+// errWorse is a result, not a failure. The second build scores below the first beyond the noise.
 var errWorse = errors.New("the second build scores worse than the first beyond the noise")
 
 func (b bench) emit(row any) {
@@ -345,9 +332,8 @@ func (b bench) clock() time.Time {
 	return time.Now()
 }
 
-// mutantOn runs the build once and returns its verdicts and its wall
-// seconds. The wall time is the build's own: the sandbox is made before
-// the clock starts and removed after it stops.
+// mutantOn returns the verdicts and wall seconds of one run.
+// The sandbox is made before the clock starts and removed after it stops.
 func (b bench) mutantOn(ctx context.Context, bn bin, dir, pattern string, flags ...string) ([]verdict, float64, error) {
 	args := append([]string{"-no-cache", "-json", "-j", fmt.Sprint(b.jobs)}, flags...)
 	cmd := exec.CommandContext(ctx, bn.path, append(args, pattern)...)

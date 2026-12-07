@@ -155,7 +155,7 @@ func TestMeasureAllKeepsWhatEachTestReached(t *testing.T) {
 		}
 		mark := map[string]string{"TestA": "4\n-4\n", "TestB": "9\n"}[top]
 		if err := os.WriteFile(reach, []byte(mark), 0o600); err != nil {
-			t.Fatal(err)
+			t.Error(err) // not Fatal: run is called from a worker goroutine
 		}
 		return report(time.Millisecond, top)
 	}
@@ -202,7 +202,7 @@ func TestPassingReachSkipsTestsWithNoOKLeaf(t *testing.T) {
 	dir := t.TempDir()
 	run := func(_ context.Context, top, reach string) gotest.Report {
 		if err := os.WriteFile(reach, []byte(map[string]string{"TestA": "1\n", "TestB": "2\n", "TestC": "3\n"}[top]), 0o600); err != nil {
-			t.Fatal(err)
+			t.Error(err) // not Fatal: run is called from a worker goroutine
 		}
 		if top == "TestB" {
 			return report(time.Millisecond, "!TestB")

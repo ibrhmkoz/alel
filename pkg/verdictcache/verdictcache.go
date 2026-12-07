@@ -1,4 +1,4 @@
-// Package cache keeps the verdicts of a Go package's mutants between
+// Package verdictcache keeps the verdicts of a Go package's mutants between
 // runs, and says which of them still hold.
 //
 // A Store holds one json file per package. A Snapshot is what the package
@@ -7,9 +7,14 @@
 // which verdicts can be replayed: all of them when nothing changed, or the
 // kills whose test did not change when only tests did.
 //
+// A replayed mutant carries its verdict (matrix.Mutant.Verdict) and no
+// result: the tests that gave it are not in the new run.
+//
 // A missing, torn or foreign file is a miss, and the next Save replaces it.
-// A Store with no directory misses on every Plan and saves nothing.
-package cache
+// A Store with no directory misses on every Plan and saves nothing. So does
+// a Snapshot of an empty fingerprint: it keys nothing, and an entry saved
+// under it would hit whatever the code became.
+package verdictcache
 
 import (
 	"crypto/sha256"
@@ -91,7 +96,8 @@ func saveCache(cacheDir, pkgPath string, e cacheEntry) {
 	_ = os.Rename(name, cachePath(cacheDir, pkgPath))
 }
 
-// Snapshot is what a package looks like to the cache.
+// Snapshot is what a package looks like to the cache. The zero Snapshot
+// keys nothing.
 type Snapshot struct {
 	fullKey   string
 	prodKey   string
@@ -100,8 +106,12 @@ type Snapshot struct {
 
 // NewSnapshot hashes the print of a package, the settings of the run that
 // change which verdicts it gets, and the mutants on offer. Settings is any
-// string that differs when the run's settings do.
+// string that differs when the run's settings do. A print with no Shared
+// hash gives a Snapshot that keys nothing.
 func NewSnapshot(settings string, p fingerprint.Print, mutants []matrix.Mutant) Snapshot {
+	if p.Shared == "" {
+		return Snapshot{}
+	}
 	prod := sha256.New()
 	_, _ = fmt.Fprintf(prod, "%s\x00%s\x00%s\x00", formatVersion, p.Shared, settings)
 	prodKey := hex.EncodeToString(prod.Sum(nil))
@@ -113,7 +123,7 @@ func NewSnapshot(settings string, p fingerprint.Print, mutants []matrix.Mutant) 
 	for _, mu := range mutants {
 		_, _ = fmt.Fprintf(full, "M:%s\x00", mutantKey(mu))
 	}
-	return Snapshot{fullKey: hex.EncodeToString(full.Sum(nil)), prodKey: prodKey, testDecls: p.Tests}
+	return Snapshot{fullKey: hex.EncodeToString(full.Sum(nil)), prodKey: prodKey, testDecls: maps.Clone(p.Tests)}
 }
 
 // Store is a directory of entries, one per package.
@@ -121,22 +131,26 @@ type Store struct {
 	Dir string
 }
 
-// Plan is what a Store can replay for one package now.
+// Plan is what a Store can replay for one package now, and where its
+// verdicts go. It does not change once made, so calls on it may overlap
+// except Save. The nil Plan is a miss.
 type Plan struct {
-	entry   cacheEntry
-	byKey   map[string]cachedMutant
-	snap    Snapshot
-	exact   bool
-	partial bool
-	killers map[int]string
+	dir, pkg string
+	entry    cacheEntry
+	byKey    map[string]cachedMutant
+	snap     Snapshot
+	exact    bool
+	partial  bool
 }
 
-// Plan loads the entry of pkg and compares it with snap.
+// Plan loads the entry of pkg and compares it with snap. Without a
+// directory or a keyed snap it is a miss that saves nothing.
 func (s Store) Plan(pkg string, snap Snapshot) *Plan {
-	p := &Plan{snap: snap, killers: map[int]string{}}
-	if s.Dir == "" {
+	p := &Plan{snap: snap}
+	if s.Dir == "" || snap.fullKey == "" {
 		return p
 	}
+	p.dir, p.pkg = s.Dir, pkg
 	entry, ok := loadCache(s.Dir, pkg)
 	if !ok {
 		return p
@@ -152,74 +166,76 @@ func (s Store) Plan(pkg string, snap Snapshot) *Plan {
 }
 
 // Exact reports whether nothing changed: every verdict can be replayed.
-func (p *Plan) Exact() bool { return p.exact }
+func (p *Plan) Exact() bool { return p != nil && p.exact }
 
-// Holds reports whether the entry has a verdict for mu. With Pick, the
-// entry holds only the mutants it kept, so a candidate may be missing.
-func (p *Plan) Holds(mu matrix.Mutant) bool {
-	_, ok := p.byKey[mutantKey(mu)]
-	return ok
-}
-
-// Replay fills in mu from the entry (Compiled, Passed, PassedBy) and returns
-// the results that give its verdict.
-func (p *Plan) Replay(mu *matrix.Mutant) []matrix.Result {
-	cm := p.byKey[mutantKey(*mu)]
-	compiled, rs := cachedResult(mu.ID, cm.Verdict)
-	mu.Compiled = compiled
+// Replay returns mu with the verdict the entry holds for it: Verdict,
+// Compiled, Passed and PassedBy set, and no result. It reports false, and
+// returns mu as it was, unless the plan is exact and the entry has mu.
+// With Pick, the entry holds only the mutants it kept, so a candidate may
+// be missing.
+func (p *Plan) Replay(mu matrix.Mutant) (matrix.Mutant, bool) {
+	if !p.Exact() {
+		return mu, false
+	}
+	cm, ok := p.byKey[mutantKey(mu)]
+	if !ok {
+		return mu, false
+	}
+	mu.Verdict = cm.Verdict
+	mu.Compiled = cm.Verdict != matrix.VerdictNoBuild
 	mu.Passed = cm.Passed
-	mu.PassedBy = cm.PassedBy
-	return rs
+	mu.PassedBy = slices.Clone(cm.PassedBy)
+	return mu, true
 }
 
 // Reuse reports whether mu was killed by a test that has not changed since,
-// when only tests changed. If so, it sets Compiled and returns the kill.
-func (p *Plan) Reuse(mu *matrix.Mutant) ([]matrix.Result, bool) {
-	if !p.partial {
-		return nil, false
+// when only tests changed. If so, it returns mu as compiled and killed.
+func (p *Plan) Reuse(mu matrix.Mutant) (matrix.Mutant, bool) {
+	if p == nil || !p.partial {
+		return mu, false
 	}
-	cm := p.byKey[mutantKey(*mu)]
+	cm := p.byKey[mutantKey(mu)]
 	// Only killed mutants record KillerTop; empty KillerTop never matches testDecls.
 	h, exists := p.snap.testDecls[cm.KillerTop]
 	if !exists || h != p.entry.TestDecls[cm.KillerTop] {
-		return nil, false
+		return mu, false
 	}
-	p.killers[mu.ID] = cm.KillerTop
+	mu.Verdict = matrix.VerdictKilled
 	mu.Compiled = true
-	return []matrix.Result{{MutantID: mu.ID, Status: matrix.Killed}}, true
+	return mu, true
 }
 
-// Save writes the entry of pkg from m, which holds the run's mutants and
-// results. plan names the kills the run took from the cache, whose results
-// carry no test.
-func (s Store) Save(pkg string, plan *Plan, m *matrix.Matrix) {
-	saveCache(s.Dir, pkg, buildCacheEntry(plan.snap, m, plan.killers))
+// Save writes the entry of the package from m, which holds the run's
+// mutants and results. A mutant killed by a reused verdict has no result,
+// and keeps the killer the entry named for it.
+func (p *Plan) Save(m *matrix.Matrix) {
+	if p == nil || p.dir == "" || m == nil { //alel:ignore < is the same: with no directory, saveCache fails to make it and returns
+		return
+	}
+	saveCache(p.dir, p.pkg, p.entryOf(m))
 }
 
-func cachedResult(id int, v matrix.Verdict) (compiled bool, res []matrix.Result) {
-	switch v {
-	case matrix.VerdictNoBuild:
-		return false, nil
-	case matrix.VerdictNotCovered:
-		return true, nil
-	case matrix.VerdictKilled:
-		return true, []matrix.Result{{MutantID: id, Status: matrix.Killed}}
-	case matrix.VerdictTimeout:
-		return true, []matrix.Result{{MutantID: id, Status: matrix.Timeout}}
+// String says what the plan can replay: "miss", "exact, 3 verdicts" or
+// "partial, 3 verdicts".
+func (p *Plan) String() string {
+	switch {
+	case p == nil || !p.partial:
+		return "miss"
+	case p.exact:
+		return fmt.Sprintf("exact, %d verdicts", len(p.byKey))
 	default:
-		return true, []matrix.Result{{MutantID: id, Status: matrix.Survived}}
+		return fmt.Sprintf("partial, %d verdicts", len(p.byKey))
 	}
 }
 
-func buildCacheEntry(snap Snapshot, m *matrix.Matrix, reusedKillers map[int]string) cacheEntry {
+func (p *Plan) entryOf(m *matrix.Matrix) cacheEntry {
 	byTestID := map[int]string{}
 	for _, t := range m.Tests {
 		byTestID[t.ID] = gotest.Top(t.Name)
 	}
 	killerOf := map[int]string{}
-	maps.Copy(killerOf, reusedKillers)
 	for _, res := range m.Results {
-		if res.Status == matrix.Killed && res.TestID != 0 {
+		if res.Status == matrix.Killed {
 			killerOf[res.MutantID] = byTestID[res.TestID]
 		}
 	}
@@ -227,18 +243,22 @@ func buildCacheEntry(snap Snapshot, m *matrix.Matrix, reusedKillers map[int]stri
 	out := make([]cachedMutant, len(m.Mutants))
 	for i, mu := range m.Mutants {
 		v := verdicts[mu.ID]
+		killer, ran := killerOf[mu.ID]
+		if !ran && mu.Verdict == matrix.VerdictKilled {
+			killer = p.byKey[mutantKey(mu)].KillerTop
+		}
 		out[i] = cachedMutant{
 			Key:       mutantKey(mu),
 			Verdict:   v,
-			KillerTop: killerOf[mu.ID],
+			KillerTop: killer,
 			Passed:    passed[mu.ID],
 			PassedBy:  passedBy[mu.ID],
 		}
 	}
 	return cacheEntry{
-		FullKey:   snap.fullKey,
-		ProdKey:   snap.prodKey,
-		TestDecls: snap.testDecls,
+		FullKey:   p.snap.fullKey,
+		ProdKey:   p.snap.prodKey,
+		TestDecls: p.snap.testDecls,
 		Mutants:   out,
 	}
 }

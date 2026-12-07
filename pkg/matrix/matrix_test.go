@@ -82,8 +82,8 @@ func TestSurvivorAfterASkippedTestIsSurvived(t *testing.T) {
 	`)
 }
 
-// A verdict reused from the cache brings its count and names along, as one
-// result with test id 0. Names come in test order after them.
+// A verdict reused from the cache brings its count and names along. Names
+// come in test order after them.
 func TestPassedAddsToACachedCount(t *testing.T) {
 	t.Parallel()
 	m := &matrix.Matrix{
@@ -91,7 +91,6 @@ func TestPassedAddsToACachedCount(t *testing.T) {
 		Tests:   []matrix.Test{{ID: 1, Name: "TestA"}, {ID: 2, Name: "TestB"}, {ID: 3, Name: "TestC"}},
 		Results: []matrix.Result{
 			{MutantID: 1, TestID: 3, Status: matrix.Survived},
-			{MutantID: 1, TestID: 0, Status: matrix.Survived},
 			{MutantID: 1, TestID: 1, Status: matrix.Survived},
 			{MutantID: 1, TestID: 2, Status: matrix.Killed},
 			// Passed counts it; PassedBy names only tests in the matrix.

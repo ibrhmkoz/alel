@@ -63,7 +63,6 @@ jobs:
             mise.toml
             internal/alel/**
             internal/mutate/**
-            internal/mutate/cache/**
             internal/mutate/pipeline/**
             pkg/adequacy/**
             pkg/arid/**
@@ -79,6 +78,7 @@ jobs:
             pkg/schemata/**
             pkg/schemata/build/**
             pkg/unidiff/**
+            pkg/verdictcache/**
             scripts/bench
         run: |
           needed=true

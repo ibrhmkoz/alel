@@ -35,6 +35,9 @@ func matrixErrors(m *matrix.Matrix) []error {
 		if mu.BuildMS < 0 {
 			fail("M%d: build_ms %v", mu.ID, mu.BuildMS)
 		}
+		if mu.Verdict != "" && mu.Compiled != (mu.Verdict != matrix.VerdictNoBuild) {
+			fail("M%d: verdict %s but compiled %v", mu.ID, mu.Verdict, mu.Compiled)
+		}
 		mutants[mu.ID] = mu
 	}
 	tests := map[int]matrix.Test{}
@@ -46,12 +49,16 @@ func matrixErrors(m *matrix.Matrix) []error {
 	}
 	type pair struct{ mutant, test int }
 	seen := map[pair]bool{}
-	cached, ran := map[int]bool{}, map[int]bool{}
 	want := map[int]matrix.Verdict{}
 	for _, mu := range m.Mutants {
 		want[mu.ID] = matrix.VerdictNotCovered
 		if !mu.Compiled {
 			want[mu.ID] = matrix.VerdictNoBuild
+		}
+		if mu.Verdict != "" {
+			// A verdict from the cache stands alone: the run that found it
+			// is not in this matrix.
+			want[mu.ID] = mu.Verdict
 		}
 	}
 	rank := map[matrix.Verdict]int{matrix.VerdictNotCovered: 0, matrix.VerdictSurvived: 1, matrix.VerdictTimeout: 2, matrix.VerdictKilled: 3}
@@ -63,20 +70,9 @@ func matrixErrors(m *matrix.Matrix) []error {
 	for _, res := range m.Results {
 		mu, okM := mutants[res.MutantID]
 		tt, okT := tests[res.TestID]
-		// A verdict reused from the cache comes back as one result with no
-		// test: the run that found it is not in this matrix.
-		if okM && res.TestID == 0 {
-			if res.Skipped || cached[mu.ID] || ran[mu.ID] || !mu.Compiled || verdictOf(res.Status) == "" {
-				fail("M%d: cached result %+v: skipped, repeated, beside runs, of no build or of unknown status", mu.ID, res)
-			}
-			cached[mu.ID] = true
-			raise(mu.ID, verdictOf(res.Status))
-			continue
+		if okM && mu.Verdict != "" {
+			fail("M%d has a verdict from the cache and a result", mu.ID)
 		}
-		if okM && cached[mu.ID] {
-			fail("M%d: runs beside a cached result", mu.ID)
-		}
-		ran[mu.ID] = true
 		if !okM || !okT {
 			fail("result for M%d T%d, which do not exist", res.MutantID, res.TestID)
 			continue

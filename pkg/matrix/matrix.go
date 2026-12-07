@@ -172,8 +172,7 @@ func (m *Matrix) Passed() map[int]int {
 		n[mu.ID] = mu.Passed
 	}
 	for _, r := range m.Results {
-		// TestID 0 is the one result a cached verdict comes back as.
-		if r.Status == Survived && !r.Skipped && r.TestID != 0 { //alel:ignore > 0 is the same: test ids start at 1
+		if r.Status == Survived && !r.Skipped {
 			n[r.MutantID]++
 		}
 	}

@@ -304,3 +304,70 @@ func TestCacheKeepsPassCounts(t *testing.T) {
 	}
 	assert.EqualText(t, formatPassed(warm), formatPassed(cold))
 }
+
+// Package a runs its tests again and package b is replayed from the cache.
+// The survivor of b must still say how many of its own tests pass, and the
+// matrix must stay consistent (no result may name a test of package a).
+func TestACachedPackageAfterOneThatRanKeepsItsPassCounts(t *testing.T) {
+	t.Parallel()
+	discount := func(pkg string) string {
+		return "package " + pkg + `
+
+func Discount(price int, vip bool) int {
+	if price > 100 && vip {
+		return price - 20
+	}
+	return price
+}
+`
+	}
+	discountTest := func(pkg string) string {
+		return "package " + pkg + `
+
+import "testing"
+
+func TestVIPOver100(t *testing.T) {
+	if got := Discount(120, true); got != 100 {
+		t.Fatalf("got %d, want 100", got)
+	}
+}
+
+func TestRegularOver100(t *testing.T) {
+	if got := Discount(120, false); got != 120 {
+		t.Fatalf("got %d, want 120", got)
+	}
+}
+
+func TestVIPUnder100(t *testing.T) {
+	if got := Discount(80, true); got != 80 {
+		t.Fatalf("got %d, want 80", got)
+	}
+}
+`
+	}
+	dir := writeModule(t, map[string]string{
+		"go.mod":      "module example.com/two\n\ngo 1.21\n",
+		"a/a.go":      discount("a"),
+		"a/a_test.go": discountTest("a"),
+		"b/b.go":      discount("b"),
+		"b/b_test.go": discountTest("b"),
+	})
+	r := mutate.Runner{Workers: 2, BaselineRuns: 1, Schemata: true, Select: true, CacheDir: t.TempDir(), Kill: kill.Policy{TimeoutPad: 500 * time.Millisecond, FailFast: true}}
+	cold := run(t, r, dir, "./a", "./b")
+	assert.EqualText(t, formatPassed(cold), `
+		M5 survived, 3 pass [TestVIPOver100 TestRegularOver100 TestVIPUnder100]
+		M17 survived, 3 pass [TestVIPOver100 TestRegularOver100 TestVIPUnder100]
+	`)
+
+	// A change to a's code makes a run again. b is the same.
+	if err := os.WriteFile(filepath.Join(dir, "a", "a.go"), []byte(discount("a")+"\n// changed\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	warm := run(t, r, dir, "./a", "./b")
+	for _, mu := range warm.Mutants {
+		if mu.Pkg == "example.com/two/b" && mu.BuildMS != 0 {
+			t.Errorf("M%d of b built, want a replay", mu.ID)
+		}
+	}
+	assert.EqualText(t, formatPassed(warm), formatPassed(cold))
+}

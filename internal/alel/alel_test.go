@@ -201,6 +201,14 @@ func TestPassed(t *testing.T) {
 			}
 		})
 	}
+	// A mutant that did not build passes.
+	noBuild := &killmatrix.Matrix{
+		Tests:   []killmatrix.Test{{ID: 1, Name: "TestA", State: killmatrix.OK}},
+		Mutants: []killmatrix.Mutant{{ID: 1, Compiled: false}},
+	}
+	if !Passed(noBuild) {
+		t.Errorf("Passed fails on a mutant that did not build\n%s", noBuild)
+	}
 	// A mutant no test ran is not covered: strict fails on it.
 	m := &killmatrix.Matrix{
 		Tests:   []killmatrix.Test{{ID: 1, Name: "TestA", State: killmatrix.OK}},
@@ -377,5 +385,21 @@ func TestExplainTakesThePackagesItIsGiven(t *testing.T) {
 	}
 	if len(m.Mutants) != 0 {
 		t.Errorf("%d mutants of a file that ./loop does not hold", len(m.Mutants))
+	}
+}
+
+func TestExplainTakesARelativeOrUncleanedFile(t *testing.T) {
+	dir, err := filepath.Abs("../mutate/testdata")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, file := range []string{"discount/discount.go", dir + "//discount/./discount.go"} {
+		m, err := Explain(t.Context(), dir, file, 6, Options{NoCache: true, Workers: 2})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(m.Mutants) != 4 {
+			t.Errorf("file %q: %d mutants, want 4", file, len(m.Mutants))
+		}
 	}
 }

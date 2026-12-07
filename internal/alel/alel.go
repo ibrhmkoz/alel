@@ -58,9 +58,13 @@ func Run(ctx context.Context, dir string, opts Options, patterns ...string) (*ki
 }
 
 // Explain runs every mutant of file:line against every test, in the module at
-// dir, and returns the matrix of that line. file is an absolute path. Without
+// dir, and returns the matrix of that line. A relative file is taken from dir. Without
 // patterns it builds only the package of file. The working tree is not touched.
 func Explain(ctx context.Context, dir, file string, line int, opts Options, patterns ...string) (*killmatrix.Matrix, error) {
+	if !filepath.IsAbs(file) {
+		file = filepath.Join(dir, file)
+	}
+	file = filepath.Clean(file)
 	if _, err := os.Stat(file); err != nil {
 		return nil, err
 	}

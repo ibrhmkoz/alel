@@ -770,14 +770,15 @@ func main() {
 
 func TestEnvPrintsItsNames(t *testing.T) {
 	assert.EqualText(t, schemata.Env{}.String(), "active=SCHEMATA_ACTIVE reach=SCHEMATA_REACH")
-	assert.EqualText(t, schemata.Env{Active: "ALEL"}.String(), "active=ALEL reach=SCHEMATA_REACH")
-	assert.EqualText(t, schemata.Env{Active: "ALEL", Reach: "ALEL_REACH"}.String(), "active=ALEL reach=ALEL_REACH")
+	assert.EqualText(t, schemata.Env{Active: "TOOL_MUTANT"}.String(), "active=TOOL_MUTANT reach=SCHEMATA_REACH")
+	assert.EqualText(t, schemata.Env{Reach: "TOOL_REACH"}.String(), "active=SCHEMATA_ACTIVE reach=TOOL_REACH")
+	assert.EqualText(t, schemata.Env{Active: "TOOL_MUTANT", Reach: "TOOL_REACH"}.String(), "active=TOOL_MUTANT reach=TOOL_REACH")
 }
 
 func TestEnvVars(t *testing.T) {
-	env := schemata.Env{Active: "ALEL", Reach: "ALEL_REACH"}
-	assert.EqualText(t, fmt.Sprint(env.Vars(7, "")), "[ALEL=7]")
-	assert.EqualText(t, fmt.Sprint(env.Vars(0, "/tmp/reach")), "[ALEL=0 ALEL_REACH=/tmp/reach]")
+	env := schemata.Env{Active: "TOOL_MUTANT", Reach: "TOOL_REACH"}
+	assert.EqualText(t, fmt.Sprint(env.Vars(7, "")), "[TOOL_MUTANT=7]")
+	assert.EqualText(t, fmt.Sprint(env.Vars(0, "/tmp/reach")), "[TOOL_MUTANT=0 TOOL_REACH=/tmp/reach]")
 	assert.EqualText(t, fmt.Sprint(schemata.Env{}.Vars(3, "/tmp/reach")), "[SCHEMATA_ACTIVE=3 SCHEMATA_REACH=/tmp/reach]")
 }
 

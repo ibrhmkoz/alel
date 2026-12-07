@@ -17,8 +17,8 @@ import (
 	"regexp"
 	"strconv"
 
-	"github.com/ibrhmkoz/alel/internal/schemata"
 	"github.com/ibrhmkoz/alel/pkg/overlay"
+	"github.com/ibrhmkoz/alel/pkg/schemata"
 )
 
 // maxAttempts is how many builds Schema makes before it gives up.

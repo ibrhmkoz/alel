@@ -18,7 +18,7 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/ibrhmkoz/alel/internal/mutant"
+	"github.com/ibrhmkoz/alel/pkg/mutant"
 )
 
 // Env names the environment variables a program built from Embed reads.

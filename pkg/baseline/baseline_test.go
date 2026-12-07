@@ -10,8 +10,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/ibrhmkoz/alel/internal/mutate/baseline"
 	"github.com/ibrhmkoz/alel/pkg/assert"
+	"github.com/ibrhmkoz/alel/pkg/baseline"
 	"github.com/ibrhmkoz/alel/pkg/gotest"
 	"github.com/ibrhmkoz/alel/pkg/matrix"
 )

@@ -94,21 +94,21 @@ Defaults come from measurements on 10 libraries and 3 services (`make measuremen
 | `pkg/gotest` | Builds and runs Go test binaries with timeouts and clean teardown |
 | `pkg/adequacy` | Computes dominator mutants, scores, and bug links over kill matrices |
 | `pkg/arid` | Finds the spans of a Go file no one writes a test for: logging, metrics, tracing, capacity hints |
+| `pkg/baseline` | Finds which tests are stable, how long they take, and what they reach (`Measure`) |
 | `pkg/fingerprint` | Hashes a package's files, embeds, `testdata/`, and deps for caching |
+| `pkg/kill` | Finds which tests kill one mutant in one test binary (`Runner.Tests`, `Outcome.Settle`) |
 | `pkg/matrix` | The kill matrix as data: three tables, verdicts, merging, and ndjson I/O (`Read`) |
+| `pkg/mutant` | Finds mutants (`Find`) and tags equivalent and arid ones |
 | `pkg/orphan` | Finds the variables and imports that removing a piece of code would leave unused |
 | `pkg/overlay` | Writes the files `go build -overlay` reads, to build with some files replaced |
+| `pkg/schemata` | Builds many mutants into one source file (`Embed`), emits the runtime, and reads reach |
+| `pkg/schemata/build` | Compiles a schema test binary, dropping mutants the compiler rejects (`Schema`) |
 | `pkg/assert` | Text comparison helpers with readable diffs |
 | `internal/alel` | Runs mutation testing with `alel`'s choices (`Run`, `Explain`, `Passed`) |
-| `internal/mutant` | Finds mutants (`Find`) and tags equivalent and arid ones |
 | `internal/mutate` | Runs mutation testing across Go packages and merges their matrices (`Runner`) |
-| `internal/mutate/baseline` | Finds which tests are stable, how long they take, and what they reach (`Measure`) |
 | `internal/mutate/cache` | Keeps verdicts of a package between runs and plans what still holds (`Store`) |
-| `internal/mutate/kill` | Finds which tests kill one mutant in one test binary (`Runner.Tests`, `Outcome.Settle`) |
 | `internal/mutate/pipeline` | Runs the single-package mutation pipeline from a loaded package to a matrix (`Run`) |
 | `internal/release` | Prints the next semantic release tag from git history (`make next-version`) |
-| `internal/schemata` | Builds many mutants into one source file (`Embed`), emits the runtime, and reads reach |
-| `internal/schemata/build` | Compiles a schema test binary, dropping mutants the compiler rejects (`Schema`) |
 | `cmd/alel` | CLI |
 | `cmd/bench` | Scores `alel` builds (see [ROADMAP.md](ROADMAP.md)) |
 | `cmd/killmatrix`, `cmd/simulate`, `cmd/faults` | Measurement tools behind `docs/` |

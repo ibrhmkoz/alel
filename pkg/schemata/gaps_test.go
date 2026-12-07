@@ -9,9 +9,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/ibrhmkoz/alel/internal/mutant"
-	"github.com/ibrhmkoz/alel/internal/schemata"
 	"github.com/ibrhmkoz/alel/pkg/assert"
+	"github.com/ibrhmkoz/alel/pkg/mutant"
+	"github.com/ibrhmkoz/alel/pkg/schemata"
 )
 
 func embedCheck(t testing.TB, src string, makeIDs func(ms []mutant.Mutant) []int) ([]mutant.Mutant, []byte, []bool) {

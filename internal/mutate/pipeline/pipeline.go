@@ -26,16 +26,16 @@ import (
 
 	"golang.org/x/tools/go/packages"
 
-	"github.com/ibrhmkoz/alel/internal/mutant"
-	"github.com/ibrhmkoz/alel/internal/mutate/baseline"
 	"github.com/ibrhmkoz/alel/internal/mutate/cache"
-	"github.com/ibrhmkoz/alel/internal/mutate/kill"
-	"github.com/ibrhmkoz/alel/internal/schemata"
-	"github.com/ibrhmkoz/alel/internal/schemata/build"
+	"github.com/ibrhmkoz/alel/pkg/baseline"
 	"github.com/ibrhmkoz/alel/pkg/fingerprint"
 	"github.com/ibrhmkoz/alel/pkg/gotest"
+	"github.com/ibrhmkoz/alel/pkg/kill"
 	"github.com/ibrhmkoz/alel/pkg/matrix"
+	"github.com/ibrhmkoz/alel/pkg/mutant"
 	"github.com/ibrhmkoz/alel/pkg/overlay"
+	"github.com/ibrhmkoz/alel/pkg/schemata"
+	"github.com/ibrhmkoz/alel/pkg/schemata/build"
 )
 
 // Candidate is a mutant on offer to Options.Pick with what the baseline

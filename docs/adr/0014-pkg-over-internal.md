@@ -36,9 +36,9 @@ Moved packages keep their names unless leaving a parent directory makes the name
 | `internal/mutate/cache` | `internal/mutate/cache` | No alel concept or `internal/` deps, but its `Replay`/`Reuse` API is tied to `pipeline`'s `TestID: 0` synthetic-result protocol (open shift bug) and `Pick` subsetting, and `pkg/cache` is too generic alone. |
 | `internal/mutate/baseline` | `pkg/baseline` | Moved once `pkg/schemata` moved (ADR-0015): clean API, no alel name. |
 | `internal/mutate/kill` | `pkg/kill` | Moved once `pkg/schemata` moved (ADR-0015): clean API, no alel name. |
-| `internal/mutate/pipeline` | `internal/mutate/pipeline` | Imports `internal/mutant`, `internal/schemata`, `internal/schemata/build`, and `internal/mutate/*`; wide 13-field `Options` orchestration surface. |
-| `internal/mutate` | `internal/mutate` | Imports `internal/mutant` and `internal/mutate/*`; 10-knob multi-package runner. |
-| `internal/alel` | `internal/alel` | Alel's own product policy (R2b `pick`, fast-mode defaults, `<UserCacheDir>/alel`, `"alel:ignore"`). |
+| `internal/mutate/pipeline` | `internal/mutate/pipeline` | Imports `internal/mutate/cache`; wide 15-field `Options` orchestration surface. |
+| `internal/mutate` | `internal/mutate` | Imports `internal/mutate/cache` and `internal/mutate/pipeline`; 12-knob multi-package runner. |
+| `internal/alel` | `internal/alel` | Alel's own product policy (R2b `pick`, fast-mode defaults, `<UserCacheDir>/alel`, `"alel:ignore"`, `ALEL` / `ALEL_REACH`). |
 | `internal/release` | `internal/release` | `package main` script encoding this repo's `"Release:"` commit convention; not an importable library. |
 
 ### Naming of moved packages

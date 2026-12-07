@@ -22,8 +22,7 @@ import (
 	"github.com/ibrhmkoz/alel/pkg/mutant"
 )
 
-// stdImporter caches standard library packages across tests so each test
-// does not re-read export data from disk.
+// stdImporter caches stdlib packages so tests skip re-reading export data.
 var stdImporter = &cachedImporter{base: importer.Default(), cache: map[string]*types.Package{}}
 
 type cachedImporter struct {
@@ -420,8 +419,6 @@ func Discount(price int, vip bool) int {
 	`)
 }
 
-// loadStdlib loads all stdlib packages needed by TestApplyOnStdlib and
-// TestEmbedTypeChecks in one packages.Load call.
 var loadStdlib = sync.OnceValues(func() ([]*packages.Package, error) {
 	cfg := &packages.Config{Mode: packages.NeedName | packages.NeedFiles | packages.NeedSyntax | packages.NeedTypes | packages.NeedTypesInfo | packages.NeedImports | packages.NeedDeps}
 	return packages.Load(cfg, "cmp", "os", "strconv", "sort", "strings", "net/url", "encoding/csv", "text/tabwriter", "path", "bufio")
@@ -540,9 +537,9 @@ func check(xs []int, n int) bool {
 	if _, err := (&types.Config{Importer: stdImporter}).Check("p", fset, []*ast.File{f}, info); err != nil {
 		t.Fatal(err)
 	}
-	// bytes is used only for a type: a nil pointer to it keeps it used.
-	// slices.Contains is generic: no expression names it without type
-	// arguments, so an import used only for it is not repaired.
+	// bytes is used only for a type. A nil pointer to it keeps it used.
+	// slices.Contains is generic. No expression names it without type
+	// arguments. An import used only for it is not repaired.
 	assert.EqualText(t, listing(mutant.Find(fset, f, []byte(src), info)), `
 		p.go:11:2 SDL consume(new(bytes.Buffer)) → _ = (*bytes.Buffer)(nil)
 		p.go:12:5 COR slices.Contains(xs, n) → true
@@ -640,9 +637,8 @@ func work(l Logger, w io.Writer, n int, debug bool) []int {
 	for _, k := range order {
 		fmt.Fprintf(&b, "%d %s ×%d: %s\n", k.line, k.op, count[k], k.arid)
 	}
-	// Logging, as a statement or behind an if that does nothing else, a
-	// slice's capacity are arid. Writing to
-	// a writer the caller passed is output, not logging.
+	// Logging and a slice's capacity hint are arid. Writing to a writer
+	// the caller passed is output, not logging.
 	assert.EqualText(t, b.String(), `
 		15 SDL ×1: logging
 		15 AOR ×4: logging
@@ -800,9 +796,9 @@ func record(c Counter, n int) {
 	`)
 }
 
-// TestRepairPicksFirstUse checks that import repair is deterministic across
-// runs, because a mutant's text is part of its identity in caches and reports.
 func TestRepairPicksFirstUse(t *testing.T) {
+	// A mutant's text is part of its identity in caches and reports.
+	// Import repair must pick the same use on every run.
 	src := `package p
 
 import "math"
@@ -830,9 +826,9 @@ func consume(...float64) {}
 }
 
 func TestAridMain(t *testing.T) {
-	// A test cannot call func main of package main, so its mutants are
-	// arid. A method named main, helpers of package main and a func main
-	// of another package are not.
+	// A test cannot call func main of package main. Its mutants are arid.
+	// A method named main, helpers of package main and a func main of
+	// another package are not.
 	for _, tc := range []struct{ name, src, want string }{
 		{"package main", `package main
 

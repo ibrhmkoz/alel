@@ -61,8 +61,8 @@ func f(a, b, c int, p *int) bool {
 
 func TestFindAridGaps(t *testing.T) {
 	t.Parallel()
-	// Synthetic packages: example.com/catalog/foo has "log" only in a parent
-	// path segment (not its package name); example.com/metrics has "metrics"
+	// Synthetic packages. example.com/catalog/foo has "log" only in a parent
+	// path segment, not its package name. example.com/metrics has "metrics"
 	// without "prometheus".
 	fooPkg := types.NewPackage("example.com/catalog/foo", "foo")
 	emptySig := types.NewSignatureType(nil, nil, nil, nil, nil, false)

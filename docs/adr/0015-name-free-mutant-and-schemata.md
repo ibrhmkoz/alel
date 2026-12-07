@@ -9,13 +9,13 @@
 ADR-0014 left `internal/mutant` and `internal/schemata` in `internal/`
 because each hard-codes an alel name:
 
-- `mutant` skips lines marked `alel:ignore`, and sets `Mutant.Arid` to that
-  string.
+- `mutant` tags mutants on lines marked `alel:ignore` (`Mutant.Arid` is that
+  string), so the runner can skip them.
 - `schemata.Runtime` writes `ALEL` and `ALEL_REACH` into the mutated binary.
   Callers set the same names through `schemata.EnvVar` and `ReachEnvVar`.
 
 Another tool that used these packages would make its users write
-`//alel:ignore` and set `ALEL=`. Three more packages wait behind them:
+`//alel:ignore`, and its runner would set `ALEL=`. Three more packages wait behind them:
 `schemata/build`, `mutate/baseline`, `mutate/kill`.
 
 alel's own contract stays: the `//alel:ignore` comment and the `ALEL` and
@@ -49,6 +49,7 @@ func MarkIgnored(fset *token.FileSet, file *ast.File, src []byte, mutants []Muta
 type Env struct{ Active, Reach string }
 
 func (e Env) Vars(id int, reach string) []string
+func (e Env) String() string // the resolved names, for tests and logs
 func Runtime(pkg string, env Env) []byte
 ```
 
@@ -66,7 +67,7 @@ func Runtime(pkg string, env Env) []byte
 `build.Input`, `pipeline.Options` and `mutate.Runner` gain `Env
 schemata.Env`. `pipeline.Options` and `mutate.Runner` also gain `Ignore
 string`. `alel` sets `Ignore: "alel:ignore"` and `Env{Active: "ALEL",
-Reach: "ALEL_REACH"}`. `cmd/alel` `-apply` uses the same `alel` constants.
+Reach: "ALEL_REACH"}`. `cmd/alel` `-apply` reads the ignore constant that `alel` exports.
 `cmd/faults` and `cmd/killmatrix` leave both empty.
 
 ## Settled points
@@ -92,7 +93,7 @@ Reach: "ALEL_REACH"}`. `cmd/alel` `-apply` uses the same `alel` constants.
 3. `schemata.Env`, `Runtime(pkg, env)`, `build.Input.Env`. `pipeline` passes
    alel's names for now.
 4. Thread `Env` from `alel` down.
-5. Move to `pkg/` what now qualifies (ADR-0014's rule) and update its
+5. Move to `pkg/` what now qualifies (ADR-0014's rule) and update ADR-0014's
    tables. Moves are pure renames, to keep `make mutate` fast.
 
 ## Consequences
@@ -101,3 +102,8 @@ Reach: "ALEL_REACH"}`. `cmd/alel` `-apply` uses the same `alel` constants.
   (ADR-0014) are accepted as API.
 - The `Env` and `Ignore` knobs add fields to three structs. Zero values
   keep working.
+- `internal/mutate` and `internal/alel` import `schemata` again for the
+  `Env` type. ADR-0013 had dropped that import.
+- Step 5 renames `internal/mutant`, which `cmd/bench/workflow_test.go` and
+  `.github/workflows/bench.yml` name. Both are part of the judge, so
+  `bench` and `judge-guard` fail on that PR and the owner merges it.

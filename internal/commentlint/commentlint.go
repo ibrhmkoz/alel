@@ -47,7 +47,18 @@ func Check(name string, src []byte) ([]Finding, error) {
 	}
 	c := checker{fset: fset, name: name, isTest: strings.HasSuffix(name, "_test.go")}
 	docs := c.collectDocs(file)
+	escapedAt := map[int]bool{}
 	for _, group := range file.Comments {
+		if escaped(group) {
+			escapedAt[c.fset.PositionFor(group.End(), false).Line] = true
+		}
+	}
+	for _, group := range file.Comments {
+		// An escape on the line above also covers a trailing comment. Editing
+		// that line would put its code into the mutation diff.
+		if escapedAt[c.fset.PositionFor(group.Pos(), false).Line-1] {
+			continue
+		}
 		limit, isDoc := docs[group]
 		c.group(group, limit, isDoc)
 	}

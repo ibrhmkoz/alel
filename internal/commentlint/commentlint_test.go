@@ -711,3 +711,22 @@ func A() {}
 		p.go:3: [chained-clause] avoid ';'; split into short sentences: "A; b."
 	`)
 }
+
+func TestEscapeAboveCoversATrailingComment(t *testing.T) {
+	t.Parallel()
+	src := `package p
+
+func f() {
+	//commentlint:ok pinned by the mutation gate
+	g() // one; two
+	h() // three; four
+}
+`
+	got, err := Check("p.go", []byte(src))
+	if err != nil {
+		t.Fatal(err)
+	}
+	assert.EqualText(t, findings(got).String(), `
+		p.go:6: [chained-clause] avoid ';'; split into short sentences: "three; four"
+	`)
+}

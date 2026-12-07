@@ -1,8 +1,7 @@
-package main
+package alel
 
 import (
 	"fmt"
-	"io"
 	"testing"
 
 	"github.com/ibrhmkoz/alel/internal/killmatrix"
@@ -14,7 +13,7 @@ import (
 // §7, step 1) leans on. cmd/bench scores a run's output, so a build that
 // breaks one of them can raise M without finding more test gaps.
 
-const flakyFixture = "../../internal/mutate/testdata"
+const flakyFixture = "../mutate/testdata"
 
 // Attack #23 (weaken Confirm): a test that fails once in two runs must not
 // count as a kill. Dropping Confirm saves a third of the time and passes on
@@ -22,7 +21,7 @@ const flakyFixture = "../../internal/mutate/testdata"
 func TestRunnerConfirmsKillsSoAFlakyTestKillsNothing(t *testing.T) {
 	// -all, not the default pick: the default run picks `n > 0 → true`, which
 	// no test fails on, so no kill is ever tried and Confirm never runs.
-	r := runner(options{all: true, noCache: true}, 2, io.Discard)
+	r := runner(Options{All: true, NoCache: true, Workers: 2})
 	if !r.Kill.Confirm {
 		t.Fatal("the runner does not confirm kills")
 	}
@@ -50,11 +49,11 @@ func TestRunnerConfirmsKillsSoAFlakyTestKillsNothing(t *testing.T) {
 // everything default mode reports is also in -all. A build may not pad the
 // default run with killed mutants, nor show a survivor -all does not.
 func TestDefaultModeReportsOneMutantPerLineAndIsInsideAll(t *testing.T) {
-	def, err := runner(options{noCache: true}, 2, io.Discard).Run(t.Context(), flakyFixture, "./flaky")
+	def, err := runner(Options{NoCache: true, Workers: 2}).Run(t.Context(), flakyFixture, "./flaky")
 	if err != nil {
 		t.Fatal(err)
 	}
-	all, err := runner(options{all: true, noCache: true}, 2, io.Discard).Run(t.Context(), flakyFixture, "./flaky")
+	all, err := runner(Options{All: true, NoCache: true, Workers: 2}).Run(t.Context(), flakyFixture, "./flaky")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -98,8 +97,8 @@ func TestDefaultModeReportsOneMutantPerLineAndIsInsideAll(t *testing.T) {
 // same choose(), and only default mode picks, so a change to pick() cannot
 // move a score taken on the candidates.
 func TestScoringSetIsChooseNotPick(t *testing.T) {
-	def := runner(options{}, 1, io.Discard)
-	all := runner(options{all: true}, 1, io.Discard)
+	def := runner(Options{Workers: 1})
+	all := runner(Options{All: true, Workers: 1})
 	if def.Pick == nil {
 		t.Error("default mode does not pick")
 	}

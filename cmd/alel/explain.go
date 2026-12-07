@@ -3,15 +3,13 @@ package main
 import (
 	"context"
 	"fmt"
-	"io"
 	"os"
 	"path/filepath"
 	"strconv"
 	"strings"
 
+	"github.com/ibrhmkoz/alel/internal/alel"
 	"github.com/ibrhmkoz/alel/internal/killmatrix"
-	"github.com/ibrhmkoz/alel/internal/mutant"
-	"github.com/ibrhmkoz/alel/internal/mutate"
 )
 
 // parseExplainTarget splits "file:line" into the file's absolute path, relative
@@ -30,30 +28,6 @@ func parseExplainTarget(dir, s string) (file string, line int, err error) {
 		file = filepath.Join(dir, file)
 	}
 	return filepath.Clean(file), line, nil
-}
-
-// explainRunner narrows r to the mutants of one line that r would run,
-// every one of them and every test against each, so the matrix shows who
-// reaches the line and how each test fares. Without FailFast nothing is
-// cached, which suits: a cached verdict holds no per-test results.
-func explainRunner(r mutate.Runner, file string, line int) mutate.Runner {
-	r.Kill.FailFast = false
-	r.Pick = nil
-	chosen := r.Choose
-	r.Choose = func(path string, ms []mutant.Mutant) ([]int, []int) {
-		if path != file {
-			return nil, nil
-		}
-		var keep []int
-		chosenKeep, _ := chosen(path, ms)
-		for _, i := range chosenKeep {
-			if ms[i].Pos.Line == line {
-				keep = append(keep, i)
-			}
-		}
-		return keep, nil
-	}
-	return r
 }
 
 // explain lists the tests that reach file:line in the baseline and how
@@ -135,46 +109,30 @@ func plural(n int, one, many string) string {
 	return many
 }
 
-// packageOf is the pattern of the package holding file, from dir.
-func packageOf(dir, file string) string {
-	rel, err := filepath.Rel(dir, filepath.Dir(file))
-	if err != nil { //alel:ignore dir and file are both absolute
-		return "./..." //alel:ignore
-	}
-	return "./" + filepath.ToSlash(rel)
-}
-
 // explainAt runs the tests against the mutants of target's line only, in
 // the module at dir, and returns explain's answer. Without packages given
 // it builds only the target's own. The working tree is not touched.
-func explainAt(ctx context.Context, r mutate.Runner, dir, target string, patterns []string) (string, error) {
+func explainAt(ctx context.Context, o alel.Options, dir, target string, patterns []string) (string, error) {
 	file, line, err := parseExplainTarget(dir, target)
 	if err != nil {
 		return "", err
 	}
-	if _, err := os.Stat(file); err != nil {
-		return "", fmt.Errorf("-explain: %w", err)
-	}
-	if len(patterns) == 0 {
-		patterns = []string{packageOf(dir, file)}
-	}
-	m, err := explainRunner(r, file, line).Run(ctx, dir, patterns...)
+	m, err := alel.Explain(ctx, dir, file, line, o, patterns...)
 	if err != nil {
-		return "", err
+		return "", fmt.Errorf("-explain: %w", err)
 	}
 	return explain(m, dir, os.ReadFile, file, line), nil
 }
 
-func runExplain(ctx context.Context, o options, jobs int, verbose bool, target string, patterns []string) error { //alel:ignore CLI driver wiring; explainAt is tested
+func runExplain(ctx context.Context, o alel.Options, verbose bool, target string, patterns []string) error { //alel:ignore CLI driver wiring; explainAt is tested
 	cwd, err := os.Getwd()
 	if err != nil { //alel:ignore as above
 		return err //alel:ignore as above
 	}
-	var log io.Writer
 	if verbose { //alel:ignore as above
-		log = os.Stderr //alel:ignore as above
+		o.Log = os.Stderr //alel:ignore as above
 	}
-	out, err := explainAt(ctx, runner(o, jobs, log), cwd, target, patterns)
+	out, err := explainAt(ctx, o, cwd, target, patterns)
 	if err != nil { //alel:ignore as above
 		return err //alel:ignore as above
 	}

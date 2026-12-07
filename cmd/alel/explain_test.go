@@ -1,16 +1,13 @@
 package main
 
 import (
-	"fmt"
-	"io"
 	"os"
 	"path/filepath"
 	"strconv"
 	"testing"
 
+	"github.com/ibrhmkoz/alel/internal/alel"
 	"github.com/ibrhmkoz/alel/internal/killmatrix"
-	"github.com/ibrhmkoz/alel/internal/mutant"
-	"github.com/ibrhmkoz/alel/internal/mutate"
 	"github.com/ibrhmkoz/alel/pkg/assert"
 )
 
@@ -153,11 +150,6 @@ func fmtTarget(file string, line int, err error) string {
 	return file + " " + strconv.Itoa(line)
 }
 
-func TestPackageOf(t *testing.T) {
-	assert.EqualText(t, packageOf("/src", "/src/p/version.go"), "./p")
-	assert.EqualText(t, packageOf("/src", "/src/main.go"), "./.")
-}
-
 func discountModule(t *testing.T) string {
 	t.Helper()
 	dir := t.TempDir()
@@ -207,7 +199,7 @@ func TestExplainAtRunsEveryMutantOfTheLineAndLeavesTheTreeAlone(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	got, err := explainAt(t.Context(), runner(options{}, 2, io.Discard), dir, dir+"//sub/discount.go:4", nil)
+	got, err := explainAt(t.Context(), alel.Options{Workers: 2}, dir, dir+"//sub/discount.go:4", nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -266,7 +258,7 @@ func TestExplainAtRunsEveryMutantOfTheLineAndLeavesTheTreeAlone(t *testing.T) {
 
 func TestExplainAtRejectsAFileThatIsNotThere(t *testing.T) {
 	dir := discountModule(t)
-	_, err := explainAt(t.Context(), runner(options{}, 2, io.Discard), dir, "sub/doesnotexist.go:4", nil)
+	_, err := explainAt(t.Context(), alel.Options{Workers: 2}, dir, "sub/doesnotexist.go:4", nil)
 	if err == nil {
 		t.Fatal("a typo in the file name was accepted")
 	}
@@ -274,21 +266,11 @@ func TestExplainAtRejectsAFileThatIsNotThere(t *testing.T) {
 
 func TestExplainAtReportsWhatItCannotRun(t *testing.T) {
 	dir := discountModule(t)
-	_, err := explainAt(t.Context(), runner(options{}, 2, io.Discard), dir, "sub/discount.go", nil)
+	_, err := explainAt(t.Context(), alel.Options{Workers: 2}, dir, "sub/discount.go", nil)
 	assert.EqualText(t, err.Error(), `-explain wants file:line, got "sub/discount.go"`)
 
-	_, err = explainAt(t.Context(), runner(options{}, 2, io.Discard), dir, "sub/discount.go:4", []string{"./nope"})
+	_, err = explainAt(t.Context(), alel.Options{Workers: 2}, dir, "sub/discount.go:4", []string{"./nope"})
 	if err == nil {
 		t.Fatal("a package that is not there was accepted")
 	}
-}
-
-func TestExplainRunnerKeepsOnlyTheLinesMutantsInTheFile(t *testing.T) {
-	base := mutate.Runner{
-		Choose: func(path string, ms []mutant.Mutant) ([]int, []int) { return []int{0, 1, 2}, []int{3} },
-	}
-	ms := []mutant.Mutant{at(3, "a", ""), at(4, "b", ""), at(4, "c", "")}
-	r := explainRunner(base, "/src/p.go", 4)
-	assert.EqualText(t, fmt.Sprint(r.Choose("/src/p.go", ms)), "[1 2] []")
-	assert.EqualText(t, fmt.Sprint(r.Choose("/src/q.go", ms)), "[] []")
 }

@@ -4,7 +4,6 @@ import (
 	"cmp"
 	"errors"
 	"fmt"
-	"hash/fnv"
 	"maps"
 	"path/filepath"
 	"slices"
@@ -13,91 +12,8 @@ import (
 
 	"github.com/ibrhmkoz/alel/internal/killmatrix"
 	"github.com/ibrhmkoz/alel/internal/mutant"
-	"github.com/ibrhmkoz/alel/internal/mutate"
 	"github.com/ibrhmkoz/alel/pkg/ndjson"
-	"github.com/ibrhmkoz/alel/pkg/unidiff"
 )
-
-type options struct {
-	all  bool
-	arid bool
-	// diff, if set, limits mutation to lines touched under diffRoot.
-	diff     *unidiff.Diff
-	diffRoot string
-	noCache  bool
-	// timeoutBudget caps the wall time spent on timed-out runs; 0 is no cap.
-	timeoutBudget time.Duration
-}
-
-// choose returns the indices of the mutants to run and of the lines
-// alel:ignore left out. It writes nowhere, so concurrent calls are safe.
-func choose(o options, path string, ms []mutant.Mutant) (keep, ignored []int) {
-	if o.diff != nil {
-		r, err := filepath.Rel(o.diffRoot, path)
-		if err != nil { //alel:ignore diffRoot and path are both absolute paths in the repo
-			return nil, nil
-		}
-		path = filepath.ToSlash(r)
-	}
-	for i, m := range ms {
-		inDiff := o.diff == nil || o.diff.Has(path, m.Pos.Line)
-		if m.Arid == "alel:ignore" && !o.arid && inDiff {
-			ignored = append(ignored, i)
-		}
-		if m.Equivalent != "" || m.Arid != "" && !o.arid || o.diff != nil && !o.diff.Has(path, m.Pos.Line) {
-			continue
-		}
-		keep = append(keep, i)
-	}
-	return keep, ignored
-}
-
-// pick keeps one of a line's mutants, by what the baseline saw of them
-// (measurements §21, rule R2b). Real faults hide where no test looks:
-//  1. a mutant whose site no test reaches, while others on the line are
-//     (the right side of a short-circuit);
-//  2. an if's condition forced true or false that no test infects: a
-//     branch no test takes one way, unless it checks nil, which mostly
-//     guards defensive paths;
-//  3. the one the fewest tests infect, so a weak test's mutant shows.
-//
-// On 79 real faults it reports a mutant coupled to the fault on 80% of
-// the lines holding one, against a hash pick's 73%, with 2% fewer
-// survivors; simulated on the corpus it raises D from 0.887 to 0.920. Without the baseline's counts, and
-// to break ties, a hash of the file and line picks, so reruns pick the
-// same.
-func pick(cs []mutate.Candidate) int {
-	h := fnv.New32a()
-	_, _ = fmt.Fprintf(h, "%s:%d", filepath.Base(cs[0].Path), cs[0].Line) // a hash never fails to write
-	hashed := int(h.Sum32() % uint32(len(cs)))
-	if slices.ContainsFunc(cs, func(c mutate.Candidate) bool { return c.Reached < 0 }) {
-		return hashed
-	}
-	if i := slices.IndexFunc(cs, func(c mutate.Candidate) bool { return c.Reached == 0 }); i >= 0 {
-		return i
-	}
-	best := -1
-	for i, c := range cs {
-		if c.Infected == 0 && untakenBranch(c.Mutant) && (best < 0 || c.Reached < cs[best].Reached) {
-			best = i
-		}
-	}
-	if best >= 0 {
-		return best
-	}
-	best = hashed
-	for i, c := range cs {
-		if c.Infected > 0 && (cs[best].Infected == 0 || c.Infected < cs[best].Infected) {
-			best = i
-		}
-	}
-	return best
-}
-
-func untakenBranch(mu killmatrix.Mutant) bool {
-	forced := mu.Mutated == "true" || mu.Mutated == "false" || strings.HasSuffix(mu.Mutated, "return true }()") || strings.HasSuffix(mu.Mutated, "return false }()")
-	return mu.Operator == string(mutant.COR) && forced && !strings.Contains(mu.Original, "nil")
-}
 
 // listed returns the mutants a report lists, survived first, then not
 // covered, then timed out, each by path and line, and how many mutants
@@ -194,22 +110,6 @@ func alwaysNote(always, before, after string) string {
 		return ""
 	}
 	return before + "comparison always " + always + after
-}
-
-// diffSkipped keeps the skipped files a -diff run touches, so the count
-// agrees with what the run could mutate.
-func diffSkipped(o options, skipped []string) []string {
-	if o.diff == nil {
-		return skipped
-	}
-	var keep []string
-	for _, path := range skipped {
-		rel, err := filepath.Rel(o.diffRoot, path)
-		if err == nil && len(o.diff.Lines(filepath.ToSlash(rel))) > 0 {
-			keep = append(keep, path)
-		}
-	}
-	return keep
 }
 
 func skippedLine(m *killmatrix.Matrix) string {

@@ -6,7 +6,8 @@
 // next. Slow calls, such as making a VM, never pile up.
 //
 //	history := load.NewHistory(file)
-//	err := load.Workers{History: history, Count: 3, Calls: 10, Commands: commands}.Run(ctx)
+//	w := load.Workers{History: history, Count: 3, Calls: 10, Commands: cmds}
+//	err := w.Run(ctx)
 package load
 
 import (

@@ -20,10 +20,9 @@ type Uses struct {
 	uses map[types.Object][]use
 }
 
-// use is one use of a local or an import. expr is an expression that uses
-// it the same way. It is the variable's name, pkg.Name for a value, or
-// (*pkg.T)(nil) for a type. It is "" for a generic function or type, which
-// needs type arguments to be named.
+// use is one use of a local or import. expr keeps it used: the variable
+// name, pkg.Name for a value, or (*pkg.T)(nil) for a type. Generic
+// functions and types leave expr empty because they need type arguments.
 type use struct {
 	pos  token.Pos
 	expr string
@@ -33,7 +32,8 @@ type use struct {
 func Of(file *ast.File, info *types.Info) Uses {
 	assigned := map[*ast.Ident]bool{}
 	params := map[*types.Var]bool{}
-	selected := map[*ast.Ident]string{} // package ident of pkg.Name → "pkg.Name" when Name is a value
+	// selected maps a package ident in pkg.Name to an expression using it.
+	selected := map[*ast.Ident]string{}
 	ast.Inspect(file, func(n ast.Node) bool {
 		switch n := n.(type) {
 		case *ast.AssignStmt:
@@ -107,10 +107,10 @@ func Of(file *ast.File, info *types.Info) Uses {
 	return u
 }
 
-// Orphans returns expressions that keep the orphans of n used, in order of
-// first use. An orphan is a local or import declared outside n with every
-// use in n. ok is false when an import is used in n only through generic
-// functions or types. No simple expression can use it.
+// Orphans returns expressions keeping the orphans of n used, in first-use
+// order. An orphan is a local or import declared outside n whose every use
+// lies in n. ok is false when an import is used only through generic
+// functions or types.
 func (u Uses) Orphans(n ast.Node) (exprs []string, ok bool) {
 	type orphan struct {
 		expr  string
@@ -121,8 +121,8 @@ func (u Uses) Orphans(n ast.Node) (exprs []string, ok bool) {
 		if obj.Pos() >= n.Pos() && obj.Pos() < n.End() {
 			continue // declared in n, removed with it
 		}
-		// Uses come in map order. Take the first expression in the source.
-		// Then the answer is the same every run.
+		// Uses come in map order. Pick the earliest in source order for
+		// determinism.
 		first, expr, exprAt := token.NoPos, "", token.NoPos
 		for _, x := range uses {
 			if x.pos < n.Pos() || x.pos >= n.End() {

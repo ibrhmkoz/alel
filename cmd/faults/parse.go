@@ -8,8 +8,9 @@ import (
 )
 
 type testRun struct {
-	built  bool
-	passed map[string]bool // every test reported, at any depth. Skipped counts as passed
+	built bool
+	// passed tracks every reported test at any depth. Skipped counts as passed.
+	passed map[string]bool
 }
 
 func parseTestJSON(out []byte) testRun {

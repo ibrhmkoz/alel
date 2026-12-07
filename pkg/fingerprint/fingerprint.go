@@ -164,8 +164,8 @@ func name(m *packages.Module, f string) string {
 	return m.Path + "@" + m.Version + "/" + filepath.ToSlash(rel)
 }
 
-// frame writes data with its label and length. Then no two different
-// sequences of inputs hash the same bytes.
+// frame writes data with its label and length so distinct input sequences
+// never hash the same bytes.
 func frame(h hash.Hash, label string, data []byte) {
 	_, _ = fmt.Fprintf(h, "%s:%d\x00", label, len(data))
 	_, _ = h.Write(data)

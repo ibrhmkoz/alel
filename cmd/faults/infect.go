@@ -25,10 +25,9 @@ import (
 // schemaEnv is the zero Env: faults needs no names of its own.
 var schemaEnv schemata.Env
 
-// infections returns two counts for each mutant of the package in dir. They
-// are how many top-level tests of the old suite reach its site and how many
-// infect it. Counts are keyed by mutantKey. A schema binary runs once per test with the
-// reach file set.
+// infections returns [reached, infected] counts per mutant (keyed by
+// mutantKey) from the old suite in dir. A schema binary runs once per
+// top-level test with the reach file set.
 func infections(ctx context.Context, dir string, revealing []string) (map[string][2]int, error) {
 	// go's -overlay matches absolute paths only.
 	dir, err := filepath.Abs(dir)
@@ -197,6 +196,6 @@ type detail struct {
 	Killable   bool   `json:"killable"`
 	Coupled    bool   `json:"coupled"`
 	OnFix      bool   `json:"on_fix"`
-	Reached    int    `json:"reached"`  // old tests reaching the site, -1 unknown
-	Infected   int    `json:"infected"` // old tests infecting the mutant, -1 unknown
+	Reached    int    `json:"reached"`  // old tests reaching (-1 unknown)
+	Infected   int    `json:"infected"` // old tests infecting (-1 unknown)
 }

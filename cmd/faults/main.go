@@ -3,9 +3,9 @@
 //
 //	faults -name uuid -o uuid.ndjson path/to/uuid
 //
-// Each fix commit that changes code and tests in one package becomes one
-// NDJSON row per package. The row says whether the fault is coupled, or why
-// the package was dropped.
+// Each fix commit touching code and tests in one package writes one NDJSON
+// row. Revealing tests pass on the fix and fail on the buggy code. A fault
+// is coupled when a mutant is killed only by them (adequacy.Matrix.Coupled).
 package main
 
 import (
@@ -34,7 +34,7 @@ import (
 )
 
 var (
-	only    []string // commit hash prefixes to measure. All when empty
+	only    []string // commit hash prefixes to measure (all when empty)
 	details *json.Encoder
 )
 

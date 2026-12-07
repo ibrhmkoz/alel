@@ -19,13 +19,9 @@ import (
 	"github.com/ibrhmkoz/alel/pkg/mutant"
 )
 
-// apply writes one mutant of target, "file:line" or "file:line:n" for the
-// nth (from 1) candidate on the line, into the file under dir, and returns
-// what it did and the command that undoes it. Candidates are the line's
-// mutants in position order, equivalent ones left out. A file with
-// uncommitted changes is refused unless force is set, since the undo
-// would lose them; a forced one is backed up first. A mutant that does
-// not compile is not left in the tree.
+// apply writes one mutant of target ("file:line[:n]") into dir and returns
+// what changed plus the undo command. Uncommitted files fail unless force
+// is set, which backs up the file first. Uncompilable mutants are reverted.
 func apply(ctx context.Context, dir, target string, force bool) (string, error) {
 	file, line, n, err := parseTarget(target)
 	if err != nil {
@@ -41,11 +37,13 @@ func apply(ctx context.Context, dir, target string, force bool) (string, error) 
 		return "", err
 	}
 	src, err := os.ReadFile(abs)
-	if err != nil { //alel:ignore load found the file a moment ago
-		return "", err //alel:ignore as above
+	if err != nil { //alel:ignore load found the file just now
+		return "", err //alel:ignore
 	}
 	found := mutant.Find(pkg.Fset, f, src, pkg.TypesInfo)
 	mutant.MarkIgnored(pkg.Fset, f, src, found, alel.IgnoreDirective)
+	// Candidates are the line's mutants in position order, without equivalent
+	// ones. n counts from 1.
 	var cands []mutant.Mutant
 	for _, m := range found {
 		if m.Pos.Line == line && m.Equivalent == "" {
@@ -152,8 +150,6 @@ func shellQuote(s string) string {
 	return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'"
 }
 
-// applyCommand is -apply: it prints apply's report to stdout, or its error
-// to stderr, and returns the exit status.
 func applyCommand(ctx context.Context, dir, target string, force bool, stdout, stderr io.Writer) int {
 	msg, err := apply(ctx, dir, target, force)
 	if err != nil {

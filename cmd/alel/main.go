@@ -6,11 +6,10 @@
 //	alel -json ./...         one JSON object per mutant, for tools
 //	alel -github ./...       GitHub Actions warnings on the mutants' lines
 //
-// It builds each package once with its mutants embedded (schemata), runs
-// only the tests that reach a mutant's function, and stops at a mutant's
-// first kill. Equivalent mutants it can recognize never run, nor, without
-// -arid, mutants in code no one writes a test for: logging, metrics,
-// capacity hints, the body of func main, and lines marked //alel:ignore.
+// It builds each package once with its mutants embedded (schemata). It runs
+// only the tests that reach a mutant's function and stops at the first kill.
+// Equivalent mutants never run. Without -arid, neither do mutants in code
+// no one tests: logging, metrics, capacity hints, func main and //alel:ignore.
 package main
 
 import (
@@ -41,7 +40,6 @@ func main() {
 	flag.IntVar(&o.Workers, "j", runtime.NumCPU(), "mutants to run at once")
 	strict := flag.Bool("strict", false, "exit 1 when a mutant survives or is not covered (timeouts pass)")
 	flag.DurationVar(&o.TimeoutBudget, "timeout-budget", 0, "wall time to spend on timed-out test runs; after it, a timeout is not run again (0: no cap)")
-	// CLI flag wiring in main() is not exercised by package unit tests.
 	flag.BoolVar(&o.NoCache, "no-cache", false, "ignore and do not update the verdict cache")
 	verbose := flag.Bool("v", false, "log progress to stderr and print each file's killed/total mutants")
 	asJSON := flag.Bool("json", false, "print one JSON object per mutant, every verdict included, instead of the report")
@@ -140,11 +138,11 @@ func run(ctx context.Context, o alel.Options, base string, verbose bool, out out
 		if err != nil {
 			return false, err
 		}
-		o.Diff = &d       //alel:ignore CLI driver wiring; choose and changed are tested
-		o.DiffRoot = root //alel:ignore CLI driver wiring; choose is tested
+		o.Diff = &d       //alel:ignore CLI wiring, tested through choose and changed
+		o.DiffRoot = root //alel:ignore CLI wiring, tested through choose
 	}
-	if verbose { //alel:ignore CLI driver wiring; only picks the stream
-		o.Log = os.Stderr //alel:ignore as above
+	if verbose { //alel:ignore CLI wiring
+		o.Log = os.Stderr //alel:ignore
 	}
 	start := time.Now()
 	m, err := alel.Run(ctx, cwd, o, patterns...)
@@ -155,12 +153,9 @@ func run(ctx context.Context, o alel.Options, base string, verbose bool, out out
 	return alel.Passed(m), nil
 }
 
-// changed returns the lines of .go files changed since base in the
-// repository holding dir, and the repository's root, which the diff's paths
-// are relative to. A file git does not track yet, and does not ignore,
-// counts as changed on every line, as git diff would show it after
-// git add -N: a new file is the code most in need of tests, and leaving it
-// out would let -strict pass on it untested.
+// changed returns .go lines changed since base in dir's repository and the
+// repo root (diff paths are relative to it). Untracked non-ignored files
+// count on every line so -strict cannot pass on untested new files.
 func changed(ctx context.Context, dir, base string) (unidiff.Diff, string, error) {
 	top, err := git(ctx, dir, "rev-parse", "--show-toplevel")
 	if err != nil {
@@ -173,12 +168,12 @@ func changed(ctx context.Context, dir, base string) (unidiff.Diff, string, error
 	}
 	// -z: names are NUL-separated and never quoted, whatever they hold.
 	others, err := git(ctx, root, "ls-files", "-z", "--others", "--exclude-standard", "--", "*.go")
-	if err != nil { //alel:ignore git fails here only if the repository vanished after diff succeeded
-		return unidiff.Diff{}, "", err //alel:ignore as above
+	if err != nil { //alel:ignore git fails only if the repository vanished
+		return unidiff.Diff{}, "", err //alel:ignore
 	}
-	for name := range strings.FieldsFuncSeq(string(others), func(r rune) bool { return r == 0 }) { //alel:ignore r <= 0 is the same: a rune decoded from a string is never negative
+	for name := range strings.FieldsFuncSeq(string(others), func(r rune) bool { return r == 0 }) { //alel:ignore r <= 0 is the same: runes are never negative
 		src, err := os.ReadFile(filepath.Join(root, filepath.FromSlash(name)))
-		if err != nil { //alel:ignore a file listed a moment ago and removed since is skipped like any deleted file
+		if err != nil { //alel:ignore a file removed since listing is skipped
 			continue
 		}
 		diff = append(diff, addedHunk(name, src)...)
@@ -186,9 +181,8 @@ func changed(ctx context.Context, dir, base string) (unidiff.Diff, string, error
 	return unidiff.Parse(diff), root, nil
 }
 
-// addedHunk is the diff git prints for name when it is added with content
-// src, file header and hunk header only; nothing for an empty file, which
-// has no line to mutate.
+// addedHunk returns the diff of adding name with content src, headers only.
+// An empty file has no line to mutate and gives nil.
 func addedHunk(name string, src []byte) []byte {
 	if len(src) == 0 {
 		return nil

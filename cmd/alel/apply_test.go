@@ -188,7 +188,7 @@ func TestApplyFindsTheFileAmongSeveralInASubdirectory(t *testing.T) {
 
 func TestApplyFailsWhenGitStatusFails(t *testing.T) {
 	repo := applyRepo(t)
-	// GIT_DIR makes git fail wherever the repository sits: a temp dir inside
+	// GIT_DIR makes git fail wherever the repository sits. A temp dir inside
 	// another repository (TMPDIR under a checkout) is not "outside a repo".
 	t.Setenv("GIT_DIR", filepath.Join(t.TempDir(), "no-such-git-dir"))
 

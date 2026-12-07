@@ -1,8 +1,7 @@
-// Package alel runs mutation testing with alel's choices. Where package
-// mutate offers every strategy, this one makes the choices that give alel its
-// report: one mutant per line, picked by what the baseline saw of them; no
-// equivalent or arid mutants; the fast strategies with confirmed kills; a
-// cache in the user's cache directory; and the lines of a diff.
+// Package alel runs mutation testing with alel's defaults. Where mutate
+// offers every strategy, alel picks one mutant per line from baseline
+// reach, skips equivalent and arid mutants, and confirms kills. It caches
+// verdicts in the user cache directory and can filter by diff.
 package alel
 
 import (
@@ -25,10 +24,9 @@ import (
 	"github.com/ibrhmkoz/alel/pkg/unidiff"
 )
 
-// IgnoreDirective is the comment that marks a line for alel to leave out.
+// IgnoreDirective marks a line for alel to leave out.
 const IgnoreDirective = "alel:ignore"
 
-// schemaEnv names the variables alel's schema binaries read.
 var schemaEnv = schemata.Env{Active: "ALEL", Reach: "ALEL_REACH"}
 
 // Options are what a caller may choose. The zero value is alel's default run.
@@ -42,16 +40,14 @@ type Options struct {
 	// relative to DiffRoot.
 	Diff     *unidiff.Diff
 	DiffRoot string
-	// NoCache ignores and does not update the verdict cache.
-	NoCache bool
+	NoCache  bool
 	// CacheDir is where verdicts are kept. Empty is <UserCacheDir>/alel.
 	CacheDir string
 	// Workers is how many mutants run at once. 0 or less is one per CPU.
 	Workers int
-	// TimeoutBudget caps the wall time spent on timed-out runs; 0 is no cap.
+	// TimeoutBudget caps the wall time spent on timed-out runs. 0 is no cap.
 	TimeoutBudget time.Duration
-	// Log, if set, receives progress lines.
-	Log io.Writer
+	Log           io.Writer
 }
 
 // Run runs mutation testing on patterns, in the module at dir.
@@ -65,8 +61,9 @@ func Run(ctx context.Context, dir string, opts Options, patterns ...string) (*ma
 }
 
 // Explain runs every mutant of file:line against every test, in the module at
-// dir, and returns the matrix of that line. A relative file is taken from dir. Without
-// patterns it builds only the package of file. The working tree is not touched.
+// dir, and returns the matrix of that line. A relative file is taken from
+// dir. Without patterns it builds only the package of file.
+// The working tree is not touched.
 func Explain(ctx context.Context, dir, file string, line int, opts Options, patterns ...string) (*matrix.Matrix, error) {
 	if !filepath.IsAbs(file) {
 		file = filepath.Join(dir, file)
@@ -96,7 +93,7 @@ func runner(o Options) mutate.Runner {
 	cacheDir := ""
 	if !o.NoCache {
 		cacheDir = o.CacheDir
-		if dir, err := os.UserCacheDir(); cacheDir == "" && err == nil { //alel:ignore os.UserCacheDir fails only when the environment lacks a cache dir
+		if dir, err := os.UserCacheDir(); cacheDir == "" && err == nil { //alel:ignore UserCacheDir fails only without a cache dir
 			cacheDir = filepath.Join(dir, "alel")
 		}
 	}
@@ -106,9 +103,9 @@ func runner(o Options) mutate.Runner {
 		Log:          o.Log,
 		Schema:       &mutate.Schema{Select: true, Env: schemaEnv},
 		Kill: kill.Policy{
-			// A test's baseline time already holds its process start; a 100 ms
-			// pad over 3× that times out no run that would finish, on a loaded
-			// machine or on flaky services, and halves the corpus' time (§18).
+			// A test's baseline time already holds its process start. A 100 ms
+			// pad over 3x that times out no run that would finish, even on a
+			// loaded machine or flaky services. It halves the corpus' time (§18).
 			TimeoutPad: 100 * time.Millisecond,
 			FailFast:   true,
 			Infect:     true, // §19
@@ -132,7 +129,7 @@ func runner(o Options) mutate.Runner {
 }
 
 // choose returns the indices of the mutants to run and of the lines
-// IgnoreDirective left out. It writes nowhere, so concurrent calls are safe.
+// IgnoreDirective left out. It writes nowhere. Concurrent calls are safe.
 func choose(o Options, path string, ms []mutant.Mutant) (keep, ignored []int) {
 	if o.Diff != nil {
 		r, err := filepath.Rel(o.DiffRoot, path)
@@ -154,30 +151,24 @@ func choose(o Options, path string, ms []mutant.Mutant) (keep, ignored []int) {
 	return keep, ignored
 }
 
-// pick keeps one of a line's mutants, by what the baseline saw of them
-// (measurements §21, rule R2b). Real faults hide where no test looks:
-//  1. a mutant whose site no test reaches, while others on the line are
-//     (the right side of a short-circuit);
-//  2. an if's condition forced true or false that no test infects: a
-//     branch no test takes one way, unless it checks nil, which mostly
-//     guards defensive paths;
-//  3. the one the fewest tests infect, so a weak test's mutant shows.
-//
-// On 79 real faults it reports a mutant coupled to the fault on 80% of
-// the lines holding one, against a hash pick's 73%, with 2% fewer
-// survivors; simulated on the corpus it raises D from 0.887 to 0.920. Without the baseline's counts, and
-// to break ties, a hash of the file and line picks, so reruns pick the
-// same.
+// pick keeps one of a line's mutants by what the baseline saw.
+// Real faults hide where no test looks (measurements §21, R2b).
 func pick(cs []mutate.Candidate) int {
+	// A hash of file and line breaks ties. Reruns pick the same.
 	h := fnv.New32a()
-	_, _ = fmt.Fprintf(h, "%s:%d", filepath.Base(cs[0].Path), cs[0].Line) // a hash never fails to write
+	// hash.Hash writes never fail.
+	_, _ = fmt.Fprintf(h, "%s:%d", filepath.Base(cs[0].Path), cs[0].Line)
 	hashed := int(h.Sum32() % uint32(len(cs)))
 	if slices.ContainsFunc(cs, func(c mutate.Candidate) bool { return c.Reached < 0 }) {
 		return hashed
 	}
+	// An unreached site while others on the line are reached, such as the
+	// right side of a short-circuit.
 	if i := slices.IndexFunc(cs, func(c mutate.Candidate) bool { return c.Reached == 0 }); i >= 0 {
 		return i
 	}
+	// An untaken branch that is not a nil check. Nil checks mostly guard
+	// defensive paths.
 	best := -1
 	for i, c := range cs {
 		if c.Infected == 0 && untakenBranch(c.Mutant) && (best < 0 || c.Reached < cs[best].Reached) {
@@ -187,6 +178,7 @@ func pick(cs []mutate.Candidate) int {
 	if best >= 0 {
 		return best
 	}
+	// The mutant the fewest tests infect. A weak test's mutant shows.
 	best = hashed
 	for i, c := range cs {
 		if c.Infected > 0 && (cs[best].Infected == 0 || c.Infected < cs[best].Infected) {
@@ -201,7 +193,7 @@ func untakenBranch(mu matrix.Mutant) bool {
 	return mu.Operator == string(mutant.COR) && forced && !strings.Contains(mu.Original, "nil")
 }
 
-// diffSkipped keeps the skipped files a -diff run touches, so the count
+// diffSkipped keeps the skipped files a -diff run touches. The count then
 // agrees with what the run could mutate.
 func diffSkipped(o Options, skipped []string) []string {
 	if o.Diff == nil {
@@ -217,10 +209,9 @@ func diffSkipped(o Options, skipped []string) []string {
 	return keep
 }
 
-// explainRunner narrows r to the mutants of one line that r would run,
-// every one of them and every test against each, so the matrix shows who
-// reaches the line and how each test fares. Without FailFast nothing is
-// cached, which suits: a cached verdict holds no per-test results.
+// explainRunner narrows r to the mutants of one line that r would run.
+// It runs every test against each, to show who reaches the line.
+// Without FailFast nothing is cached. A cached verdict holds no per-test results.
 func explainRunner(r mutate.Runner, file string, line int) mutate.Runner {
 	r.Kill.FailFast = false
 	r.Filter.Pick = nil
@@ -241,7 +232,6 @@ func explainRunner(r mutate.Runner, file string, line int) mutate.Runner {
 	return r
 }
 
-// packageOf is the pattern of the package holding file, from dir.
 func packageOf(dir, file string) string {
 	rel, err := filepath.Rel(dir, filepath.Dir(file))
 	if err != nil { //alel:ignore dir and file are both absolute

@@ -15,9 +15,8 @@ import (
 	"github.com/ibrhmkoz/alel/pkg/ndjson"
 )
 
-// listed returns the mutants a report lists, survived first, then not
-// covered, then timed out, each by path and line, and how many mutants
-// got each verdict.
+// listed returns the mutants a report lists and the count of each verdict.
+// Survived come first, then not covered, then timed out, each by path and line.
 func listed(m *matrix.Matrix, verdicts map[int]matrix.Verdict) ([]matrix.Mutant, map[matrix.Verdict]int) {
 	rank := map[matrix.Verdict]int{matrix.VerdictSurvived: 0, matrix.VerdictNotCovered: 1, matrix.VerdictTimeout: 2}
 	var out []matrix.Mutant
@@ -91,7 +90,6 @@ func report(m *matrix.Matrix, root string, read func(path string) ([]byte, error
 	return b.String()
 }
 
-// survivorNote joins the notes a survivor gets, each in before and after.
 func survivorNote(survivor matrix.Mutant, before, after string) string {
 	note := alwaysNote(survivor.Always, before, after)
 	if survivor.ErrorPath {
@@ -100,11 +98,9 @@ func survivorNote(survivor matrix.Mutant, before, after string) string {
 	return note
 }
 
-// alwaysNote says a survivor made a comparison constant, or nothing. It
-// speaks of the comparison, which may be one part of a larger condition.
-// The constant takes one case away, and the survivor shows no test
-// needed it. That is no sign of redundant code: on the corpus most such
-// survivors are missing tests (ROADMAP).
+// alwaysNote explains that a survivor made a comparison constant, which
+// may be part of a larger condition. Dropping that case went unnoticed,
+// usually a missing test rather than redundant code (ROADMAP).
 func alwaysNote(always, before, after string) string {
 	if always == "" {
 		return ""
@@ -122,8 +118,6 @@ func skippedLine(m *matrix.Matrix) string {
 	return fmt.Sprintf("skipped: %d generated files", len(m.Skipped))
 }
 
-// ignoredLines prints each ignored line with its reason, by path and
-// line.
 func ignoredLines(m *matrix.Matrix, root string) string {
 	var b strings.Builder
 	for _, ig := range m.Ignored {
@@ -136,7 +130,6 @@ func ignoredLines(m *matrix.Matrix, root string) string {
 	return b.String()
 }
 
-// fileLines prints each mutated file's killed and total mutants, by path.
 func fileLines(m *matrix.Matrix, root string) string {
 	verdicts := m.Verdicts()
 	type tally struct{ killed, total int }
@@ -212,14 +205,12 @@ func outputOf(asJSON, asGitHub bool) (output, error) {
 	return outputReport, nil
 }
 
-// render prints the run's result as out asks.
 func render(out output, m *matrix.Matrix, root string, read func(path string) ([]byte, error), took time.Duration, verbose bool) string {
 	if out == outputJSON {
 		return reportJSON(m, root)
 	}
 	var b strings.Builder
-	// Actions hides workflow commands from the log, so the report still
-	// shows there.
+	// Actions hides workflow commands from the log. The plain report follows.
 	if out == outputGitHub {
 		b.WriteString(reportGitHub(m, root))
 	}
@@ -242,9 +233,8 @@ func render(out output, m *matrix.Matrix, root string, read func(path string) ([
 	return b.String()
 }
 
-// reportGitHub prints a GitHub Actions warning for each mutant report
-// lists, in its order, so a workflow shows them on the pull request's
-// lines.
+// reportGitHub prints a GitHub Actions warning for each mutant that report
+// lists, in the same order.
 func reportGitHub(m *matrix.Matrix, root string) string {
 	verdicts := m.Verdicts()
 	shown, _ := listed(m, verdicts)
@@ -275,17 +265,16 @@ func reportGitHub(m *matrix.Matrix, root string) string {
 	return b.String()
 }
 
-// Workflow commands end at a newline and split properties at ':' and ','
-// so those must be percent-encoded, as GitHub's toolkit does.
+// Workflow commands end at a newline and split properties at ':' and ','.
+// Percent-encode those, as GitHub's toolkit does.
 var (
 	ghData     = strings.NewReplacer("%", "%25", "\r", "%0D", "\n", "%0A")
 	ghProperty = strings.NewReplacer("%", "%25", "\r", "%0D", "\n", "%0A", ":", "%3A", ",", "%2C")
 )
 
-// lineChange returns the mutant's line before and after it, without the
-// closures that only keep variables used (mutant.Readable). When the
-// change spans lines or cannot be placed, it falls back to the expression
-// before and after.
+// lineChange returns the mutant's line before and after the change.
+// When the change spans lines or cannot be placed, it falls back to the
+// expression before and after.
 func lineChange(lines []string, mu matrix.Mutant) (before, after string) {
 	mutated := mutant.Readable(mu.Mutated)
 	if mutated == "" {
@@ -308,10 +297,9 @@ func lineChange(lines []string, mu matrix.Mutant) (before, after string) {
 	}
 }
 
-// reachingNames is ": TestA (3 cases), TestB, +1 more" for the tests that
-// passed against a survivor, or nothing when none is known by name.
-// Subtests count under their top-level test, so one table does not fill
-// every slot. A test without subtests shows no count.
+// reachingNames formats the tests that passed against a survivor, as
+// ": TestA (3 cases), TestB, +1 more". It returns "" when none is known by name.
+// Subtests count under their top-level test. One table then fills one slot.
 func reachingNames(names []string) string {
 	var order []string
 	cases := map[string]int{}

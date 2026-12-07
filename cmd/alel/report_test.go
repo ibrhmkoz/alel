@@ -99,8 +99,6 @@ func TestReportShowsRepairedMutantsPlainly(t *testing.T) {
 	`)
 }
 
-// A verdict from the cache has no result, and keeps the count of the run
-// that found it.
 func TestReportCountsCachedSurvivor(t *testing.T) {
 	m := &matrix.Matrix{
 		Mutants: []matrix.Mutant{
@@ -117,8 +115,6 @@ func TestReportCountsCachedSurvivor(t *testing.T) {
 	`)
 }
 
-// A test that failed against the mutant only once (flaky) is no pass: the
-// mutant survives with no test passing.
 func TestReportCountsOnlyPassingTests(t *testing.T) {
 	m := &matrix.Matrix{
 		Mutants: []matrix.Mutant{
@@ -262,7 +258,8 @@ func TestReportOrderingAndFallbacks(t *testing.T) {
 	if reads["/src/a.go"] != 1 {
 		t.Errorf("a.go read %d times, want 1", reads["/src/a.go"])
 	}
-	// Relative root with absolute path makes filepath.Rel fail and fall back to mu.Path.
+	// A relative root with an absolute path makes filepath.Rel fail and fall
+	// back to mu.Path.
 	if relFallback := report(m, "relative", read); !strings.Contains(relFallback, "survived  /src/a.go:1") {
 		t.Errorf("report did not fall back to full path on Rel error:\n%s", relFallback)
 	}
@@ -628,11 +625,6 @@ func TestIgnoredLinesPathOutsideRoot(t *testing.T) {
 	assert.EqualText(t, ignoredLines(m, "relative"), "ignored  /src/a.go:1  r\n")
 }
 
-// A comparison with the smallest value turns the condition into a constant.
-// The line shows >= "" or < 0, which takes a moment to read as always true
-// or always false. The note sits before the test names, which can run
-// long, and speaks of the comparison: it may be one part of a larger
-// condition.
 func TestReportSaysWhenASurvivorMakesAComparisonConstant(t *testing.T) {
 	src := "package p\n\nfunc label(name string, n uint) string {\n\tif name != \"\" {\n\t\treturn name\n\t}\n\tif n > 0 {\n\t\treturn \"many\"\n\t}\n\treturn \"\"\n}\n"
 	m := &matrix.Matrix{
@@ -671,9 +663,6 @@ func TestReportSaysWhenASurvivorMakesAComparisonConstant(t *testing.T) {
 	`)
 }
 
-// A survivor in the body of `if err != nil { return }` is not a sign of
-// redundant code. The note tells the reader which test it needs: one that
-// makes the call fail.
 func TestReportSaysWhenASurvivorIsOnAnErrorPath(t *testing.T) {
 	src := "package p\n\nimport \"os\"\n\nfunc load(name string) ([]byte, error) {\n\tdata, err := os.ReadFile(name)\n\tif err != nil {\n\t\treturn nil, err\n\t}\n\treturn data, nil\n}\n"
 	m := &matrix.Matrix{
@@ -705,8 +694,6 @@ func TestReportSaysWhenASurvivorIsOnAnErrorPath(t *testing.T) {
 	`)
 }
 
-// Only a survivor gets the note: a mutant no test runs or none failed in
-// time says something else.
 func TestReportKeepsTheConstantNoteToSurvivors(t *testing.T) {
 	src := "package p\n\nfunc f(s string) bool {\n\treturn s != \"\"\n}\n"
 	m := &matrix.Matrix{

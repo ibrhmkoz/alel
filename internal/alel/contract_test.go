@@ -9,18 +9,17 @@ import (
 	"github.com/ibrhmkoz/alel/pkg/mutant"
 )
 
-// These tests hold the contracts that the metric (docs/research/the-metric.md
-// §7, step 1) leans on. cmd/bench scores a run's output, so a build that
-// breaks one of them can raise M without finding more test gaps.
+// These tests hold the contracts that the metric leans on
+// (docs/research/the-metric.md §7, step 1). cmd/bench scores a run's output.
+// A build that breaks one can raise M without finding more test gaps.
 
 const flakyFixture = "../../pkg/mutate/testdata"
 
-// Attack #23 (weaken Confirm): a test that fails once in two runs must not
-// count as a kill. Dropping Confirm saves a third of the time and passes on
-// every library, so only this test notices.
 func TestRunnerConfirmsKillsSoAFlakyTestKillsNothing(t *testing.T) {
-	// -all, not the default pick: the default run picks `n > 0 → true`, which
-	// no test fails on, so no kill is ever tried and Confirm never runs.
+	// Attack #23 (weaken Confirm). Dropping Confirm saves a third of the time
+	// and passes on every library. Only this test notices.
+	// -all, not the default pick. The default run picks `n > 0 → true`, which
+	// no test fails on. No kill is tried, and Confirm never runs.
 	r := runner(Options{All: true, NoCache: true, Workers: 2})
 	if !r.Kill.Confirm {
 		t.Fatal("the runner does not confirm kills")
@@ -45,10 +44,9 @@ func TestRunnerConfirmsKillsSoAFlakyTestKillsNothing(t *testing.T) {
 	}
 }
 
-// Attacks #4, #11 and #19: in default mode a line holds one mutant, and
-// everything default mode reports is also in -all. A build may not pad the
-// default run with killed mutants, nor show a survivor -all does not.
 func TestDefaultModeReportsOneMutantPerLineAndIsInsideAll(t *testing.T) {
+	// Attacks #4, #11 and #19. A build may not pad the default run with
+	// killed mutants, nor show a survivor that -all does not.
 	def, err := runner(Options{NoCache: true, Workers: 2}).Run(t.Context(), flakyFixture, "./flaky")
 	if err != nil {
 		t.Fatal(err)
@@ -92,11 +90,10 @@ func TestDefaultModeReportsOneMutantPerLineAndIsInsideAll(t *testing.T) {
 	}
 }
 
-// Attack #14 (re-salt pick() to dodge labeled negatives): labels are scored
-// on choose()'s output, not on pick()'s. Both modes must hand the runner the
-// same choose(), and only default mode picks, so a change to pick() cannot
-// move a score taken on the candidates.
 func TestScoringSetIsChooseNotPick(t *testing.T) {
+	// Attack #14 (re-salt pick() to dodge labeled negatives). Labels are
+	// scored on choose()'s output. Both modes must hand the runner the same
+	// choose(). Then a change to pick() cannot move the score.
 	def := runner(Options{Workers: 1})
 	all := runner(Options{All: true, Workers: 1})
 	if def.Filter.Pick == nil {

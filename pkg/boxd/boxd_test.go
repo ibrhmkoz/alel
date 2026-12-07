@@ -11,14 +11,12 @@ import (
 	"github.com/ibrhmkoz/alel/pkg/boxd"
 )
 
-// It makes machine boxd-e2e (half a minute, a machine slot, a cent), so
-// it runs only with BOXD_E2E=1, as make e2e sets.
 func TestMachine(t *testing.T) {
 	if os.Getenv("BOXD_E2E") == "" {
 		t.Skip("set BOXD_E2E=1 to make a boxd machine; see make e2e")
 	}
 	ctx := t.Context()
-	// A run that died halfway leaves boxd-e2e behind; start clean.
+	// A run that died halfway leaves boxd-e2e behind.
 	if err := boxd.Remove(ctx, "boxd-e2e"); err != nil {
 		t.Fatal(err)
 	}
@@ -64,8 +62,7 @@ func TestMachine(t *testing.T) {
 	}
 	assert.EqualText(t, out, "a\n$HOME\n")
 
-	// Read returns what Write put, through Open's machine too. A file
-	// that is not there reads as empty.
+	// Open's machine reads what Write put. A missing file reads as empty.
 	out, err = boxd.Open("boxd-e2e").Read(ctx, ".boxd-e2e/it's here.txt")
 	if err != nil {
 		t.Fatal(err)
@@ -121,8 +118,7 @@ func TestMachine(t *testing.T) {
 	}
 	assert.Prints(t, info, "boxd-e2e  running")
 
-	// The first Ensure labeled the new machine; the second added its
-	// label to the machine it found.
+	// The second Ensure adds its label to the machine it finds.
 	machines, err := boxd.List(ctx, boxd.Filter{Labels: map[string]string{"owner": "boxd-e2e", "round": "2"}})
 	if err != nil {
 		t.Fatal(err)

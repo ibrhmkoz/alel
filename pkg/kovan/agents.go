@@ -1,13 +1,11 @@
-// Package kovan runs coding agents on throwaway boxd VMs. It sits on
-// package petek, which makes the VMs and runs programs in their tabs,
-// and keeps only what is about agents: the command lines of Claude and
-// agy, and finding a VM's only agent when no tab is named.
+// Package kovan runs coding agents on throwaway boxd VMs. Package petek
+// makes the VMs and runs programs in their tabs. kovan adds the agents'
+// command lines and finds a VM's only agent.
 package kovan
 
-// Claude is the command line that starts Claude Code on task. The VM is
-// throwaway, so it skips permission prompts: nobody may be watching to
-// answer them. The task goes after --, so one starting with a dash is
-// not an option.
+// Claude is the command line that starts Claude Code on task. It skips
+// permission prompts, because nobody may be watching to answer them. The
+// task goes after --. A dash at its start is not an option.
 func Claude(task string) []string {
 	argv := []string{"claude", "--permission-mode", "bypassPermissions"}
 	if task != "" {
@@ -16,8 +14,6 @@ func Claude(task string) []string {
 	return argv
 }
 
-// Agy is the command line that starts agy (Gemini) on task, skipping
-// permission prompts as Claude does.
 func Agy(task string) []string {
 	argv := []string{"agy", "--dangerously-skip-permissions"}
 	if task != "" {

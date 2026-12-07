@@ -2,16 +2,12 @@
 // on PATH. It talks to the programs in Rex's blocks as a person at the
 // keyboard does.
 //
-// A [Server] is a running Rex daemon. [Local] is the one on this
-// machine. [Remote] is the one on a remote machine. A server holds
-// sessions, and a session holds blocks: [Server] → [Session] → [Block].
-// A block is a terminal with a program in it.
+// A [Server] is a Rex daemon, local or remote. A server holds sessions.
+// A session holds blocks. A block is a terminal with a program in it.
 //
-// A host is not a Server. It is a record: a label and how to reach a
-// remote machine, such as ssh://devbox. Rex keeps hosts in your home,
-// so every device that follows it sees them. [EnsureHost] makes one.
-// Then rex -S label, the Rex app's Switch Host and [Remote] all reach
-// the daemon on that machine.
+// A host is not a Server. It is a record of a label and an endpoint, such
+// as ssh://devbox. Rex keeps hosts in your home. Every device sees them.
+// After [EnsureHost], [Remote] reaches the daemon on that machine.
 //
 //	s, err := rex.Local().NewSession(ctx, "build", "/src/app")
 //	b, err := s.Start(ctx, "claude", "/src/app", "claude", "--", "fix the build")
@@ -19,10 +15,7 @@
 //	screen, err := b.Screen(ctx)
 //	err = b.Send(ctx, "now run the tests")
 //
-// rex only reads and types. Start waits until the program is up. Send
-// and Press never wait. The caller decides when to type. Wait helps a
-// caller that wants to block.
-//
+// Start waits until the program is up. Send and Press never wait.
 // Status needs a program that reports through OSC 7501, as Claude Code
 // and agy do.
 package rex
@@ -39,7 +32,6 @@ import (
 	"github.com/ibrhmkoz/alel/pkg/command"
 )
 
-// Hosts returns the labels of your hosts.
 func Hosts(ctx context.Context) ([]string, error) {
 	var out struct {
 		Hosts []struct {
@@ -58,19 +50,17 @@ func Hosts(ctx context.Context) ([]string, error) {
 	return labels, nil
 }
 
-// EnsureHost adds host label pointing to endpoint (such as ssh://devbox).
-// If label already exists, it does nothing and keeps the existing endpoint.
+// EnsureHost adds host label pointing to endpoint. If label exists, it
+// keeps the existing endpoint.
 func EnsureHost(ctx context.Context, label, endpoint string) error {
 	return setHost(ctx, label, true, "hosts", "add", label, endpoint)
 }
 
-// RemoveHost deletes the record of host label. A host already gone is
-// no error.
+// RemoveHost deletes host label. A host already gone is no error.
 func RemoveHost(ctx context.Context, label string) error {
 	return setHost(ctx, label, false, "hosts", "remove", label)
 }
 
-// setHost runs rex args unless host label already exists as want says.
 func setHost(ctx context.Context, label string, want bool, args ...string) error {
 	ok, err := hasHost(ctx, label)
 	if err != nil || ok == want {
@@ -88,8 +78,7 @@ func setHost(ctx context.Context, label string, want bool, args ...string) error
 	return err
 }
 
-// hasHost reports whether a host of label exists. It ignores case, as
-// Rex does.
+// hasHost ignores case, as Rex does.
 func hasHost(ctx context.Context, label string) (bool, error) {
 	hosts, err := Hosts(ctx)
 	if err != nil {
@@ -98,17 +87,15 @@ func hasHost(ctx context.Context, label string) (bool, error) {
 	return slices.ContainsFunc(hosts, func(h string) bool { return strings.EqualFold(h, label) }), nil
 }
 
-// Server is a running Rex daemon. It holds sessions. It runs on this
-// machine ([Local]) or on a remote host ([Remote]).
+// Server is a Rex daemon, local or remote.
 type Server struct {
 	host string // a host's label. Empty for this machine.
 }
 
-// Local is the Rex daemon on this machine.
 func Local() *Server { return &Server{} }
 
-// Remote is the Rex daemon on the remote host with label, as rex -S label
-// reaches it. Record the host first with [EnsureHost].
+// Remote is the daemon on host label, as rex -S label reaches it. Record
+// the host first with [EnsureHost].
 func Remote(label string) *Server { return &Server{host: label} }
 
 func (s *Server) argv(args ...string) []string {
@@ -118,10 +105,9 @@ func (s *Server) argv(args ...string) []string {
 	return append([]string{"rex", "-S", s.host}, args...)
 }
 
-// SessionFilter picks sessions by what they were made with. Zero fields
-// match any session.
+// SessionFilter picks sessions. Zero fields match any session.
 type SessionFilter struct {
-	Label string // exact match. Labels need not be unique, so several sessions may match.
+	Label string // exact match. Labels need not be unique.
 }
 
 // Sessions returns the sessions that match filter, oldest first.
@@ -142,15 +128,14 @@ func (s *Server) Sessions(ctx context.Context, filter SessionFilter) ([]*Session
 		}
 		sessions = append(sessions, &Session{server: s, id: o.ID, label: o.Label})
 	}
-	// A session ID starts with the time it was made. So sorting by ID
-	// puts the oldest first.
+	// A session ID starts with its creation time.
 	slices.SortFunc(sessions, func(a, b *Session) int { return strings.Compare(a.id, b.id) })
 	return sessions, nil
 }
 
-// EnsureSession returns the oldest session labeled label. If there is
-// none, it makes one in dir. Calls at once may each make one. Then each
-// closes its own and all return the oldest.
+// EnsureSession returns the oldest session labeled label, or makes one in
+// dir. Concurrent calls may each make one. Each then closes its own and
+// returns the oldest.
 func (s *Server) EnsureSession(ctx context.Context, label, dir string) (*Session, error) {
 	sessions, err := s.Sessions(ctx, SessionFilter{Label: label})
 	if err != nil {
@@ -168,14 +153,13 @@ func (s *Server) EnsureSession(ctx context.Context, label, dir string) (*Session
 		return nil, err
 	}
 	if len(sessions) > 0 && sessions[0].id != made.id {
-		// If Kill fails, a spare empty session stays. It harms nothing.
+		// A failed Kill leaves a spare empty session. It harms nothing.
 		_ = made.Kill(ctx)
 		return sessions[0], nil
 	}
 	return made, nil
 }
 
-// NewSession makes session label. Its first block is a shell in dir.
 func (s *Server) NewSession(ctx context.Context, label, dir string) (*Session, error) {
 	var out struct {
 		ID string `json:"session_id"`
@@ -191,18 +175,16 @@ type Session struct {
 	id, label string
 }
 
-// Label is the name the session was made with.
 func (s *Session) Label() string { return s.label }
 
-// Kill ends the session and every program in it.
 func (s *Session) Kill(ctx context.Context) error {
 	return command.Run(ctx, s.server.argv("kill", s.id)...)
 }
 
-// Start runs argv in dir, in a new tab labeled label. The tab becomes
-// the active one. Start returns once the program first reports, so no
-// text sent to it is lost. If the program never reports, Start waits
-// until ctx ends. It still returns the block.
+// Start runs argv in dir, in a new active tab labeled label. It returns
+// once the program first reports. Then no text sent to it is lost. If the
+// program never reports, Start waits until ctx ends. It still returns
+// the block.
 func (s *Session) Start(ctx context.Context, label, dir string, argv ...string) (*Block, error) {
 	var out struct {
 		Blocks []string `json:"block_ids"`
@@ -219,8 +201,7 @@ func (s *Session) Start(ctx context.Context, label, dir string, argv ...string) 
 	return b, err
 }
 
-// Block returns the block labeled label. It fails if none or several
-// have that label.
+// Block returns the block labeled label. It fails if none or several match.
 func (s *Session) Block(ctx context.Context, label string) (*Block, error) {
 	blocks, err := s.blocks(ctx)
 	if err != nil {
@@ -269,9 +250,8 @@ func (s *Session) Info(ctx context.Context) (SessionInfo, error) {
 	infos := make([]BlockInfo, len(blocks))
 	var wg sync.WaitGroup
 	for i, b := range blocks {
-		// Each Info is a round trip to the server, over ssh for a host.
-		// So they run side by side. A block may close after the listing.
-		// Then it has no status. It shows as unknown, and the list still
+		// Each Info is a round trip, over ssh for a host. Run them side by
+		// side. A block may close after the listing. Then the list still
 		// succeeds.
 		wg.Go(func() {
 			info, err := b.Info(ctx)
@@ -285,7 +265,6 @@ func (s *Session) Info(ctx context.Context) (SessionInfo, error) {
 	return SessionInfo{Label: s.label, Blocks: infos}, nil
 }
 
-// SessionInfo is a session's label and its blocks.
 type SessionInfo struct {
 	Label  string      `json:"label"`
 	Blocks []BlockInfo `json:"blocks"`
@@ -301,18 +280,16 @@ func (i SessionInfo) String() string {
 	return b.String()
 }
 
-// BlockInfo is a block's label and what its program last reported.
 type BlockInfo struct {
 	Label  string `json:"label"`
 	Status Status `json:"status"`
 }
 
-// String prints the label and status, as in "claude [done]: fix item 4".
 func (i BlockInfo) String() string { return i.Label + " " + i.Status.String() }
 
-// Block is a terminal in a session and the program in it. Every rex
-// call on a block names its session too. Without it, rex looks in the
-// session of the terminal it runs in ($REX_BLOCK), not the block's.
+// Block is a terminal in a session and the program in it. Every rex call
+// names the session too. Without it, rex looks in the session of the
+// terminal it runs in ($REX_BLOCK).
 //
 // Status may run while a Send does. Two Sends to one block may not.
 type Block struct {
@@ -328,9 +305,7 @@ type Status struct {
 	UpdatedAt time.Time `json:"updated_at"`
 }
 
-// String prints the state and the message, if there is one. A program
-// that sent no report prints as "-". Examples: "[-]", "[done]",
-// "[done]: fix item 4".
+// String prints "[-]" for no report, else "[done]" or "[done]: fix item 4".
 func (s Status) String() string {
 	state := s.State
 	if state == "" {
@@ -342,11 +317,8 @@ func (s Status) String() string {
 	return "[" + state + "]: " + s.Msg
 }
 
-// Label is the label the block was started with. Reading it needs no
-// call to Rex.
 func (b *Block) Label() string { return b.label }
 
-// Info returns the block's label and its program's last report, read now.
 func (b *Block) Info(ctx context.Context) (BlockInfo, error) {
 	status, err := b.Status(ctx)
 	if err != nil {
@@ -355,7 +327,7 @@ func (b *Block) Info(ctx context.Context) (BlockInfo, error) {
 	return BlockInfo{Label: b.label, Status: status}, nil
 }
 
-// Status returns the program's last report, read now.
+// Status reads the program's last report now.
 func (b *Block) Status(ctx context.Context) (Status, error) {
 	var out struct {
 		Records []Status `json:"records"`
@@ -370,7 +342,7 @@ func (b *Block) Status(ctx context.Context) (Status, error) {
 }
 
 // Wait waits for a report that is not working and is newer than after.
-// Pass the last status you read, or Status{} for the first report.
+// Pass Status{} to accept the first report.
 func (b *Block) Wait(ctx context.Context, after Status) (Status, error) {
 	return b.poll(ctx, func(status Status) bool {
 		return status.State != "" && status.State != "working" && status.UpdatedAt.After(after.UpdatedAt)
@@ -378,7 +350,7 @@ func (b *Block) Wait(ctx context.Context, after Status) (Status, error) {
 }
 
 func (b *Block) poll(ctx context.Context, ok func(Status) bool) (Status, error) {
-	// Rex has no status stream yet. So poll asks once a second.
+	// Rex has no status stream yet.
 	tick := time.NewTicker(time.Second)
 	defer tick.Stop()
 	for {
@@ -427,9 +399,8 @@ func (b *Block) Press(ctx context.Context, keys ...string) error {
 	return nil
 }
 
-// Exists reports whether this block is still open, by its id: another
-// block with the same label does not count. A block whose session is
-// gone is closed too. It fails if Rex can't be asked.
+// Exists reports whether this block is still open, by id. Another block
+// with the same label does not count.
 func (b *Block) Exists(ctx context.Context) (bool, error) {
 	sessions, err := b.session.server.Sessions(ctx, SessionFilter{Label: b.session.label})
 	if err != nil {
@@ -445,7 +416,7 @@ func (b *Block) Exists(ctx context.Context) (bool, error) {
 	return slices.ContainsFunc(blocks, func(o *Block) bool { return o.id == b.id }), nil
 }
 
-// Close ends the block and its program. Closing it twice is fine.
+// Close ends the block and its program. Closing twice is fine.
 func (b *Block) Close(ctx context.Context) error {
 	blocks, err := b.session.blocks(ctx)
 	if err != nil {
@@ -457,7 +428,6 @@ func (b *Block) Close(ctx context.Context) error {
 	return command.Run(ctx, b.session.server.argv("block", "close", "-s", b.session.id, b.id)...)
 }
 
-// Screen returns what the block shows, with its scrollback.
 func (b *Block) Screen(ctx context.Context) (string, error) {
 	out, err := command.Exec(ctx, nil, b.session.server.argv("capture", "-s", b.session.id, "-b", b.id, "--trim", "--unwrap")...)
 	if err != nil {

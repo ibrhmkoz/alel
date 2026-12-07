@@ -11,8 +11,7 @@ import (
 )
 
 // FindTab returns the tab labeled label on VM name. An empty label means
-// the VM's only agent: its one tab that is not the shell. A stopped VM's
-// error says how to start it.
+// the VM's only agent, its one tab that is not the shell.
 func FindTab(ctx context.Context, name, label string) (*petek.Tab, error) {
 	if label != "" {
 		tab, err := petek.FindTab(ctx, name, label)
@@ -31,7 +30,6 @@ func hint(name string, err error) error {
 	return err
 }
 
-// shellTab is the tab every VM's session starts with.
 const shellTab = "shell"
 
 func onlyAgent(name string, tabs []rex.BlockInfo) (string, error) {

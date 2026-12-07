@@ -10,9 +10,8 @@ import (
 	"github.com/ibrhmkoz/alel/pkg/petek"
 )
 
-// These cases all stop before kovan runs boxd, rex or ssh; the commands
-// themselves run against a real VM in pkg/petek's e2e test (up, ls, rm,
-// run, send, wait) and pkg/kovan's (real Claude).
+// These cases stop before kovan runs boxd, rex or ssh. The commands run in
+// the e2e tests of pkg/petek and pkg/kovan.
 
 func kovanCmd(t *testing.T, args ...string) (code int, stdout, stderr string) {
 	t.Helper()
@@ -71,8 +70,6 @@ func TestBadNameFailsBeforeAnyCommandRuns(t *testing.T) {
 	assert.EqualText(t, errOut, `kovan: bad VM name "-rf": start with a lowercase letter, then lowercase letters, digits and dashes; do not end with a dash; 2 to 63 characters`+"\n")
 }
 
-// A message of only newlines would press Enter on nothing, and the
-// agent would never answer. So send refuses it before it looks for the VM.
 func TestSendNeedsAMessage(t *testing.T) {
 	for _, args := range [][]string{{"send", "feat-a", ""}, {"send", "feat-a", "claude", "\n"}, {"send", "feat-a", "-"}} {
 		code, out, errOut := kovanCmdIn(t, "\n\n", args...)
@@ -90,8 +87,6 @@ func TestTextFromStdin(t *testing.T) {
 		t.Fatal(err)
 	}
 	assert.EqualText(t, got, "fix item 4\nthen open a PR")
-	// Any other argument is the text itself, even one that reads like a
-	// file or a flag.
 	got, err = text("-x\n", strings.NewReader("unread"))
 	if err != nil {
 		t.Fatal(err)

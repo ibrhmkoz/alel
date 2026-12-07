@@ -15,12 +15,8 @@ import (
 	"github.com/ibrhmkoz/alel/pkg/rex"
 )
 
-// These tests open sessions in this machine's Rex, which its app shows
-// for a few seconds, so they run only with REX_E2E=1, as make e2e sets.
-
-// echo speaks Rex's Program Status Protocol as Claude Code and agy do:
-// for its first argument, then for each line it reads, it reports
-// working, then done with the text as its message.
+// echo reports working, then done with the text as its message. It does so
+// for its first argument, then for each line it reads.
 var echo = []string{"sh", "-c", `
 	report() { printf '\033]7501;state=%s:app=echo:msg=%s\033\\' "$1" "$(printf %s "$2" | base64 | tr -d '\n')"; }
 	answer() { report working "$1"; sleep 1; report done "$1"; }
@@ -58,7 +54,7 @@ func TestTalkToAProgram(t *testing.T) {
 	}
 	assert.Prints(t, info, "echo [done]: fix item 4")
 
-	// The message holds what a shell would expand; it arrives as typed.
+	// The message holds what a shell would expand. It arrives as typed.
 	if err := b.Send(ctx, `it's "$HOME", `+"`id`"); err != nil {
 		t.Fatal(err)
 	}
@@ -68,8 +64,7 @@ func TestTalkToAProgram(t *testing.T) {
 	}
 	assert.Prints(t, status, `[done]: it's "$HOME", `+"`id`")
 
-	// Text sent before a program starts is lost. So wait for its first
-	// report.
+	// Text sent before a program starts is lost. Wait for its first report.
 	busy, err := s.Start(ctx, "busy", dir, append(echo, "long task")...)
 	if err != nil {
 		t.Fatal(err)
@@ -80,8 +75,7 @@ func TestTalkToAProgram(t *testing.T) {
 	}
 	assert.Prints(t, status, "[done]: long task")
 
-	// Send does not wait. next goes while the program works on first,
-	// and waits in the terminal until the program reads it.
+	// next goes while the program works on first. It waits in the terminal.
 	if err := busy.Send(ctx, "first"); err != nil {
 		t.Fatal(err)
 	}
@@ -97,7 +91,6 @@ func TestTalkToAProgram(t *testing.T) {
 	}
 	assert.Prints(t, status, "[done]: next")
 
-	// Press sends keys, as a person types them.
 	if err := busy.Press(ctx, "o", "k", "enter"); err != nil {
 		t.Fatal(err)
 	}
@@ -126,7 +119,6 @@ func TestTalkToAProgram(t *testing.T) {
 		  busy [done]: ok
 	`)
 
-	// Block finds a tab by its label.
 	found, err := s.Block(ctx, "busy")
 	if err != nil {
 		t.Fatal(err)
@@ -146,7 +138,7 @@ func TestTalkToAProgram(t *testing.T) {
 		t.Errorf("Block of a label two tabs share found one")
 	}
 
-	// Close ends one tab. Closing it again succeeds.
+	// Closing twice succeeds.
 	if err := b.Close(ctx); err != nil {
 		t.Fatal(err)
 	}
@@ -165,8 +157,7 @@ func TestTalkToAProgram(t *testing.T) {
 		t.Errorf("rex-test not among %v", sessions)
 	}
 
-	// A filter keeps only the sessions of its label: this one, and any a
-	// run that died halfway left behind.
+	// A run that died halfway may have left sessions of this label.
 	sessions, err = rex.Local().Sessions(ctx, rex.SessionFilter{Label: "rex-test"})
 	if err != nil {
 		t.Fatal(err)
@@ -184,8 +175,6 @@ func TestTalkToAProgram(t *testing.T) {
 	}
 }
 
-// Exists tells a closed tab, and a killed session, from a tab that is
-// there. A new tab with the same label is a different tab.
 func TestExists(t *testing.T) {
 	if os.Getenv("REX_E2E") == "" {
 		t.Skip("set REX_E2E=1; see make e2e")
@@ -246,9 +235,8 @@ func TestSilentProgram(t *testing.T) {
 		}
 	})
 
-	// Start waits for a program's first report. For a program that
-	// never reports, it waits until ctx ends. It still returns the block,
-	// since the program runs on.
+	// A program that never reports makes Start wait until ctx ends. It
+	// still returns the block, since the program runs on.
 	short, cancel := context.WithTimeout(ctx, 2*time.Second)
 	defer cancel()
 	b, err := s.Start(short, "sleep", dir, "sleep", "600")
@@ -261,7 +249,6 @@ func TestSilentProgram(t *testing.T) {
 	}
 	assert.Prints(t, status, "[-]")
 
-	// Wait on it ends with ctx too.
 	short, cancel = context.WithTimeout(ctx, 2*time.Second)
 	defer cancel()
 	if _, err := b.Wait(short, rex.Status{}); !errors.Is(err, context.DeadlineExceeded) {
@@ -288,7 +275,6 @@ func TestEnsureSessionAtOnce(t *testing.T) {
 		}
 	})
 
-	// Four calls at once may each make a session. They all keep one.
 	var g errgroup.Group
 	for range 4 {
 		g.Go(func() error {
@@ -319,7 +305,6 @@ func TestHostsAtOnce(t *testing.T) {
 		}
 	})
 
-	// Adding or removing a host from several places at once never fails.
 	var g errgroup.Group
 	for range 4 {
 		g.Go(func() error { return rex.EnsureHost(ctx, "rex-test.example", "ssh://rex-test.example") })

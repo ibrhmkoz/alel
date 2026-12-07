@@ -579,8 +579,8 @@ func TestRunWithoutAnIgnoreDirectiveIgnoresNothing(t *testing.T) {
 		"discount_test.go": discountTestGo,
 	})
 	opts := fast
-	opts.Choose = func(_ string, ms []mutant.Mutant) (keep, ignored []int) {
-		for i, mu := range ms {
+	opts.Choose = func(_ string, mutants []mutant.Mutant) (keep, ignored []int) {
+		for i, mu := range mutants {
 			if mu.Arid == "tool:ignore" {
 				ignored = append(ignored, i)
 				continue

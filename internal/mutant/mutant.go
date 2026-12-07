@@ -344,7 +344,7 @@ var repaired = regexp.MustCompile(`func\(\) (?:bool|error) \{ _(?:, _)* = [^;]*;
 
 // Readable returns mutated with each closure that keeps a variable used
 // put back to the replacement it wraps: a report shows if false, the
-// change a person reads, where alel compiles
+// change a person reads, where the compiler gets
 // if func() bool { _ = derr; return false }().
 func Readable(mutated string) string { return repaired.ReplaceAllString(mutated, "$1") }
 

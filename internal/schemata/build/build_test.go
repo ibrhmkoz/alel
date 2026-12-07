@@ -14,6 +14,7 @@ import (
 	"testing"
 
 	"github.com/ibrhmkoz/alel/internal/mutant"
+	"github.com/ibrhmkoz/alel/internal/schemata"
 	"github.com/ibrhmkoz/alel/internal/schemata/build"
 	"github.com/ibrhmkoz/alel/pkg/gotest"
 )
@@ -289,11 +290,34 @@ func TestBuildSwitchesAMutantOnByItsId(t *testing.T) {
 	if err != nil || result.Bin == "" {
 		t.Fatalf("Build = %+v, %v", result, err)
 	}
-	for id, wantOK := range map[string]bool{"0": true, "41": false, "1": true} {
-		report := gotest.Run(t.Context(), result.Bin, gotest.Options{Dir: p.dir, Tests: []string{"TestA"}, Env: []string{"ALEL=" + id}})
+	for id, wantOK := range map[int]bool{0: true, 41: false, 1: true} {
+		report := gotest.Run(t.Context(), result.Bin, gotest.Options{Dir: p.dir, Tests: []string{"TestA"}, Env: schemata.Env{}.Vars(id, "")})
 		if report.OK != wantOK {
-			t.Errorf("ALEL=%s: OK = %v, want %v", id, report.OK, wantOK)
+			t.Errorf("SCHEMATA_ACTIVE=%d: OK = %v, want %v", id, report.OK, wantOK)
 		}
+	}
+}
+
+// The names the binary reads are the names of Input.Env.
+func TestBuildReadsTheMutantFromTheNamesOfEnv(t *testing.T) {
+	t.Parallel()
+	p := load(t, map[string]string{
+		"a.go":      "package p\n\nfunc A(x int) bool { return x > 0 }\n",
+		"a_test.go": "package p\n\nimport \"testing\"\n\nfunc TestA(t *testing.T) {\n\tif !A(1) {\n\t\tt.Fatal(\"A(1) is false\")\n\t}\n}\n",
+	}, []string{"a.go"}, func(m mutant.Mutant) bool { return m.Mutated == "x < 0" })
+	p.input.Env = schemata.Env{Active: "TOOL_MUTANT"}
+	result, err := build.Schema(t.Context(), p.input)
+	if err != nil || result.Bin == "" {
+		t.Fatalf("Build = %+v, %v", result, err)
+	}
+
+	named := gotest.Run(t.Context(), result.Bin, gotest.Options{Dir: p.dir, Tests: []string{"TestA"}, Env: []string{"TOOL_MUTANT=1"}})
+	if named.OK {
+		t.Error("TOOL_MUTANT=1: the mutant is not on")
+	}
+	defaulted := gotest.Run(t.Context(), result.Bin, gotest.Options{Dir: p.dir, Tests: []string{"TestA"}, Env: []string{"SCHEMATA_ACTIVE=1"}})
+	if !defaulted.OK {
+		t.Error("SCHEMATA_ACTIVE=1: the binary reads a name it was not built with")
 	}
 }
 

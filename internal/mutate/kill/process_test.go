@@ -114,7 +114,7 @@ func TestZ(t *testing.T) {
 	}
 
 	newRunner := func(dir string, ff bool, pad time.Duration) Runner {
-		env := func(id int) []string { return []string{fmt.Sprintf("ALEL=%d", id)} }
+		env := func(id int) []string { return []string{fmt.Sprintf("KILL_MUTANT=%d", id)} }
 		return Runner{
 			Run: func(ctx context.Context, top string, limit time.Duration, id int) gotest.Report {
 				return gotest.Run(ctx, bin, gotest.Options{Dir: dir, Tests: []string{top}, Limit: limit, Env: env(id)})

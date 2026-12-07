@@ -806,20 +806,15 @@ func TestPartialReuseLinesUpWithTheMutantsPickKept(t *testing.T) {
 		}
 		return 0
 	}
-	load1 := func() *pipeline.Pending {
-		prints, err := fingerprint.Load(t.Context(), dir, ".")
-		if err != nil {
-			t.Fatal(err)
-		}
-		opts := opts
-		opts.Print = prints["example.com/disc"]
-		pending, err := pipeline.Run(t.Context(), load(t, dir), opts)
-		if err != nil {
-			t.Fatal(err)
-		}
-		return pending
+	prints, err := fingerprint.Load(t.Context(), dir, ".")
+	if err != nil {
+		t.Fatal(err)
 	}
-	pending := load1()
+	opts.Print = prints["example.com/disc"]
+	pending, err := pipeline.Run(t.Context(), load(t, dir), opts)
+	if err != nil {
+		t.Fatal(err)
+	}
 	if _, err := pending.Settle(t.Context()); err != nil {
 		t.Fatal(err)
 	}
@@ -833,7 +828,15 @@ func TestVIPAt100(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(dir, "discount_test.go"), []byte(added), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	pending = load1()
+	prints, err = fingerprint.Load(t.Context(), dir, ".")
+	if err != nil {
+		t.Fatal(err)
+	}
+	opts.Print = prints["example.com/disc"]
+	pending, err = pipeline.Run(t.Context(), load(t, dir), opts)
+	if err != nil {
+		t.Fatal(err)
+	}
 	reused, err := pending.Settle(t.Context())
 	if err != nil {
 		t.Fatal(err)
@@ -890,25 +893,21 @@ func TestUnrelated(t *testing.T) {
 func TestAPackageWhoseKillsAllHoldIsNotBuiltAndIsSaved(t *testing.T) {
 	dir := module(t, map[string]string{"double.go": doubleGo, "double_test.go": fmt.Sprintf(doubleTestGo, 1)})
 	cacheDir := t.TempDir()
-	runOnce := func() *matrix.Matrix {
-		prints, err := fingerprint.Load(t.Context(), dir, ".")
-		if err != nil {
-			t.Fatal(err)
-		}
-		opts := fast
-		opts.Cache = replay.Store{Dir: cacheDir}
-		opts.Print = prints["example.com/disc"]
-		pending, err := pipeline.Run(t.Context(), load(t, dir), opts)
-		if err != nil {
-			t.Fatal(err)
-		}
-		m, err := pending.Settle(t.Context())
-		if err != nil {
-			t.Fatal(err)
-		}
-		return m
+	opts := fast
+	opts.Cache = replay.Store{Dir: cacheDir}
+	prints, err := fingerprint.Load(t.Context(), dir, ".")
+	if err != nil {
+		t.Fatal(err)
 	}
-	first := runOnce()
+	opts.Print = prints["example.com/disc"]
+	pending, err := pipeline.Run(t.Context(), load(t, dir), opts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	first, err := pending.Settle(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
 	files, err := filepath.Glob(filepath.Join(cacheDir, "*.json"))
 	if err != nil || len(files) != 1 {
 		t.Fatalf("cache files = %v, %v; want one", files, err)
@@ -926,7 +925,19 @@ func TestAPackageWhoseKillsAllHoldIsNotBuiltAndIsSaved(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(dir, "double_test.go"), []byte(fmt.Sprintf(doubleTestGo, 2)), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	second := runOnce()
+	prints, err = fingerprint.Load(t.Context(), dir, ".")
+	if err != nil {
+		t.Fatal(err)
+	}
+	opts.Print = prints["example.com/disc"]
+	pending, err = pipeline.Run(t.Context(), load(t, dir), opts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	second, err := pending.Settle(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
 	assert.EqualText(t, fmt.Sprint(second.Verdicts()), fmt.Sprint(first.Verdicts()))
 	for _, mu := range second.Mutants {
 		if mu.BuildMS != 0 || len(second.Tests) != 0 {
@@ -949,24 +960,19 @@ func TestPartialReuseDoesNotBuildAKillAgainThatBuildsOnItsOwn(t *testing.T) {
 	opts := fast
 	opts.Schemata, opts.Select = false, false
 	opts.Cache = replay.Store{Dir: t.TempDir()}
-	runOnce := func() *matrix.Matrix {
-		prints, err := fingerprint.Load(t.Context(), dir, ".")
-		if err != nil {
-			t.Fatal(err)
-		}
-		opts := opts
-		opts.Print = prints["example.com/disc"]
-		pending, err := pipeline.Run(t.Context(), load(t, dir), opts)
-		if err != nil {
-			t.Fatal(err)
-		}
-		m, err := pending.Settle(t.Context())
-		if err != nil {
-			t.Fatal(err)
-		}
-		return m
+	prints, err := fingerprint.Load(t.Context(), dir, ".")
+	if err != nil {
+		t.Fatal(err)
 	}
-	first := runOnce()
+	opts.Print = prints["example.com/disc"]
+	pending, err := pipeline.Run(t.Context(), load(t, dir), opts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	first, err := pending.Settle(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
 	added := discountTestGo + `
 func TestVIPAt100(t *testing.T) {
 	if got := Discount(100, true); got != 100 {
@@ -977,7 +983,19 @@ func TestVIPAt100(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(dir, "discount_test.go"), []byte(added), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	second := runOnce()
+	prints, err = fingerprint.Load(t.Context(), dir, ".")
+	if err != nil {
+		t.Fatal(err)
+	}
+	opts.Print = prints["example.com/disc"]
+	pending, err = pipeline.Run(t.Context(), load(t, dir), opts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	second, err := pending.Settle(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
 	var got []string
 	for i, mu := range second.Mutants {
 		got = append(got, fmt.Sprintf("M%d: was %s, now %s, built again %v", mu.ID, first.Verdicts()[first.Mutants[i].ID], second.Verdicts()[mu.ID], mu.BuildMS != 0))

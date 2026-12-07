@@ -452,3 +452,16 @@ func TestTheEntryKeepsItsV3Fields(t *testing.T) {
 	slices.Sort(names)
 	assert.EqualText(t, strings.Join(names, " "), "full_key mutants prod_key test_decls")
 }
+
+// A change of any test, in either direction of the hashes, is not an exact hit.
+func TestNoChangeOfATestIsAnExactHit(t *testing.T) {
+	t.Parallel()
+	store := replay.Store{Dir: t.TempDir()}
+	m := sampleMatrix()
+	store.Plan("p", replay.NewSnapshot("fast", prints("a0"), m.Mutants)).Save(m)
+	for _, hash := range []string{"a1", "a2", "a3", "a4", "a5", "a6", "a7", "a8", "a9", "b", "z", ""} {
+		if store.Plan("p", replay.NewSnapshot("fast", prints(hash), m.Mutants)).Exact() {
+			t.Errorf("a test changed from a0 to %q and the plan is exact", hash)
+		}
+	}
+}

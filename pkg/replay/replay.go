@@ -73,7 +73,7 @@ func NewSnapshot(settings string, p fingerprint.Print, mutants []matrix.Mutant) 
 	_, _ = fmt.Fprintf(prod, "%s\x00%s\x00%s\x00", formatVersion, p.Shared, settings)
 	prodKey := hex.EncodeToString(prod.Sum(nil))
 	full := sha256.New()
-	_, _ = full.Write([]byte(prodKey))
+	_, _ = full.Write([]byte(prodKey)) //alel:ignore Plan checks the production key first, but entries of the v3 format hold this full key
 	for _, name := range slices.Sorted(maps.Keys(p.Tests)) {
 		_, _ = fmt.Fprintf(full, "T:%s=%s\x00", name, p.Tests[name])
 	}
@@ -113,13 +113,17 @@ func (s Store) Plan(pkg string, snap Snapshot) *Plan {
 	if !ok {
 		return p
 	}
+	// An entry of other production code or settings holds nothing to reuse.
+	if saved.ProdKey != snap.prodKey {
+		return p
+	}
 	p.entry = saved
 	p.byKey = make(map[string]savedMutant, len(saved.Mutants))
 	for _, cm := range saved.Mutants {
 		p.byKey[cm.Key] = cm
 	}
 	p.exact = saved.FullKey == snap.fullKey
-	p.partial = saved.ProdKey == snap.prodKey
+	p.partial = true
 	return p
 }
 

@@ -99,7 +99,7 @@ func TestRunLeavesOutTheLinesMarkedAlelIgnore(t *testing.T) {
 }
 
 func TestRunnerNamesAlelsVariables(t *testing.T) {
-	assert.EqualText(t, runner(Options{}).Env.String(), "active=ALEL reach=ALEL_REACH")
+	assert.EqualText(t, runner(Options{}).Schema.Env.String(), "active=ALEL reach=ALEL_REACH")
 }
 
 func TestPick(t *testing.T) {
@@ -183,12 +183,12 @@ func TestPackageOf(t *testing.T) {
 
 func TestExplainRunnerKeepsOnlyTheLinesMutantsInTheFile(t *testing.T) {
 	base := mutate.Runner{
-		Choose: func(path string, ms []mutant.Mutant) ([]int, []int) { return []int{0, 1, 2}, []int{3} },
+		Filter: mutate.Filter{Choose: func(path string, ms []mutant.Mutant) ([]int, []int) { return []int{0, 1, 2}, []int{3} }},
 	}
 	ms := []mutant.Mutant{at(3, "a", ""), at(4, "b", ""), at(4, "c", "")}
 	r := explainRunner(base, "/src/p.go", 4)
-	assert.EqualText(t, fmt.Sprint(r.Choose("/src/p.go", ms)), "[1 2] []")
-	assert.EqualText(t, fmt.Sprint(r.Choose("/src/q.go", ms)), "[] []")
+	assert.EqualText(t, fmt.Sprint(r.Filter.Choose("/src/p.go", ms)), "[1 2] []")
+	assert.EqualText(t, fmt.Sprint(r.Filter.Choose("/src/q.go", ms)), "[] []")
 }
 
 func TestRunnerConfirmsKills(t *testing.T) {
@@ -196,10 +196,10 @@ func TestRunnerConfirmsKills(t *testing.T) {
 	if r.CacheDir != "" {
 		t.Fatalf("noCache set, got CacheDir=%q", r.CacheDir)
 	}
-	if withCache := runner(Options{Workers: 2}); withCache.CacheDir == "" || withCache.Pick == nil {
+	if withCache := runner(Options{Workers: 2}); withCache.CacheDir == "" || withCache.Filter.Pick == nil {
 		t.Fatal("default runner should set CacheDir and pick one mutant per line")
 	}
-	if r.Pick != nil {
+	if r.Filter.Pick != nil {
 		t.Fatal("-all picks no mutant per line")
 	}
 	m, err := r.Run(t.Context(), "../../internal/mutate/testdata", "./flaky")
@@ -257,7 +257,7 @@ func TestPassed(t *testing.T) {
 func TestRunnerSettings(t *testing.T) {
 	r := runner(Options{NoCache: true, Workers: 8})
 	assert.EqualText(t, fmt.Sprintf("workers %d, baseline runs %d, timeout 3× baseline + %v, schemata %v, select %v, infect %v, fail fast %v, confirm %v",
-		r.Workers, r.BaselineRuns, r.Kill.TimeoutPad, r.Schemata, r.Select, r.Kill.Infect, r.Kill.FailFast, r.Kill.Confirm),
+		r.Workers, r.BaselineRuns, r.Kill.TimeoutPad, r.Schema != nil, r.Schema.Select, r.Kill.Infect, r.Kill.FailFast, r.Kill.Confirm),
 		"workers 8, baseline runs 1, timeout 3× baseline + 100ms, schemata true, select true, infect true, fail fast true, confirm true")
 }
 

@@ -237,7 +237,7 @@ func measure(ctx context.Context, repo, tree, parent, commit, dir string, change
 		return "no test reveals the fault", nil
 	}
 
-	r := mutate.Runner{Workers: jobs, Schemata: true, Select: true}
+	r := mutate.Runner{Workers: jobs, Schema: &mutate.Schema{Select: true}}
 	m, err := r.Run(ctx, tree, "./"+dir)
 	if err != nil {
 		return "kill matrix: " + firstLine(err.Error()), nil

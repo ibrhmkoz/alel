@@ -83,8 +83,7 @@ func load(t *testing.T, dir string) *packages.Package {
 
 var fast = mutate.Runner{
 	BaselineRuns: 1,
-	Schemata:     true,
-	Select:       true,
+	Schema:       &mutate.Schema{Select: true},
 	Kill:         kill.Policy{FailFast: true, TimeoutPad: 500 * time.Millisecond},
 	Workers:      2,
 }
@@ -267,10 +266,9 @@ func TestAnOpenKillKeepsTheDirectoryUntilSettle(t *testing.T) {
 	}
 	dir := module(t, map[string]string{"load.go": string(loadGo), "load_test.go": string(loadTestGo)})
 	opts := fast
-	opts.Env = schemata.Env{Active: "ALEL"} // the fixture reads ALEL
+	opts.Schema = &mutate.Schema{Env: schemata.Env{Active: "ALEL"}} // the fixture reads ALEL
 	opts.Workers = 1
 	opts.Kill = kill.Policy{Confirm: true, TimeoutPad: 500 * time.Millisecond}
-	opts.Select = false
 	pending, err := opts.Package(t.Context(), load(t, dir))
 	if err != nil {
 		t.Fatal(err)
@@ -353,15 +351,15 @@ func TestTransient(t *testing.T) {
 `,
 	})
 	pending, err := mutate.Runner{
-		Schemata: true,
-		Choose: func(_ string, ms []mutant.Mutant) ([]int, []int) {
+		Schema: &mutate.Schema{},
+		Filter: mutate.Filter{Choose: func(_ string, ms []mutant.Mutant) ([]int, []int) {
 			for i, m := range ms {
 				if m.Mutated == "x >= 0" {
 					return []int{i}, nil
 				}
 			}
 			return nil, nil
-		},
+		}},
 	}.Package(t.Context(), load(t, dir))
 	if err != nil {
 		t.Fatal(err)
@@ -393,8 +391,8 @@ func TestF(t *testing.T) {
 `,
 	})
 	opts := fast
-	opts.Env = schemata.Env{Active: "TOOL_MUTANT", Reach: "TOOL_REACH"}
-	opts.Choose = func(_ string, mutants []mutant.Mutant) ([]int, []int) {
+	opts.Schema = &mutate.Schema{Select: true, Env: schemata.Env{Active: "TOOL_MUTANT", Reach: "TOOL_REACH"}}
+	opts.Filter.Choose = func(_ string, mutants []mutant.Mutant) ([]int, []int) {
 		for i, m := range mutants {
 			if m.Mutated == "x >= 0" {
 				return []int{i}, nil
@@ -503,8 +501,8 @@ func TestRunKeepsPickedMutantsAndIgnoredLines(t *testing.T) {
 		"discount_test.go": discountTestGo,
 	})
 	opts := fast
-	opts.Ignore = "tool:ignore"
-	opts.Choose = func(_ string, ms []mutant.Mutant) (keep, ignored []int) {
+	opts.Filter.Ignore = "tool:ignore"
+	opts.Filter.Choose = func(_ string, ms []mutant.Mutant) (keep, ignored []int) {
 		for i, mu := range ms {
 			if mu.Arid == "tool:ignore" {
 				ignored = append(ignored, i)
@@ -514,7 +512,7 @@ func TestRunKeepsPickedMutantsAndIgnoredLines(t *testing.T) {
 		}
 		return keep, ignored
 	}
-	opts.Pick = func(cs []mutate.Candidate) int { return 0 }
+	opts.Filter.Pick = func(cs []mutate.Candidate) int { return 0 }
 	pending, err := opts.Package(t.Context(), load(t, dir))
 	if err != nil {
 		t.Fatal(err)
@@ -537,7 +535,7 @@ func TestRunWithoutAnIgnoreDirectiveIgnoresNothing(t *testing.T) {
 		"discount_test.go": discountTestGo,
 	})
 	opts := fast
-	opts.Choose = func(_ string, mutants []mutant.Mutant) (keep, ignored []int) {
+	opts.Filter.Choose = func(_ string, mutants []mutant.Mutant) (keep, ignored []int) {
 		for i, mu := range mutants {
 			if mu.Arid == "tool:ignore" {
 				ignored = append(ignored, i)
@@ -624,10 +622,10 @@ func TestPickSeesTheReachOfEachCandidate(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			dir := module(t, map[string]string{"two.go": twoFunctionsGo, "two_test.go": twoFunctionsTestGo})
 			opts := fast
-			opts.Select = tt.withSelect
+			opts.Schema = &mutate.Schema{Select: tt.withSelect}
 			var seen []string
 			var mu sync.Mutex
-			opts.Pick = func(cs []mutate.Candidate) int {
+			opts.Filter.Pick = func(cs []mutate.Candidate) int {
 				mu.Lock()
 				defer mu.Unlock()
 				for _, c := range cs {
@@ -656,7 +654,7 @@ func TestAnExactHitReplaysOnlyTheMutantsPickKept(t *testing.T) {
 	dir := module(t, map[string]string{"discount.go": discountGo, "discount_test.go": discountTestGo})
 	opts := fast
 	opts.CacheDir = t.TempDir()
-	opts.Pick = func(cs []mutate.Candidate) int { return len(cs) - 1 }
+	opts.Filter.Pick = func(cs []mutate.Candidate) int { return len(cs) - 1 }
 
 	pending, err := opts.Package(t.Context(), load(t, dir))
 	if err != nil {
@@ -696,7 +694,7 @@ func TestPartialReuseLinesUpWithTheMutantsPickKept(t *testing.T) {
 	opts := fast
 	opts.CacheDir = t.TempDir()
 	// The survivor of line 4, and the first mutant of line 5, a kill.
-	opts.Pick = func(cs []mutate.Candidate) int {
+	opts.Filter.Pick = func(cs []mutate.Candidate) int {
 		for i, c := range cs {
 			if c.Mutated == "price >= 100" {
 				return i
@@ -836,7 +834,7 @@ func TestAPackageWhoseKillsAllHoldIsNotBuiltAndIsSaved(t *testing.T) {
 func TestPartialReuseDoesNotBuildAKillAgainThatBuildsOnItsOwn(t *testing.T) {
 	dir := module(t, map[string]string{"discount.go": discountGo, "discount_test.go": discountTestGo})
 	opts := fast
-	opts.Schemata, opts.Select = false, false
+	opts.Schema = nil
 	opts.CacheDir = t.TempDir()
 	pending, err := opts.Package(t.Context(), load(t, dir))
 	if err != nil {
@@ -1018,7 +1016,7 @@ func TestSettleOfAPackageReportsItsTimeoutBudget(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	opts := mutate.Runner{Workers: 2, BaselineRuns: 1, Schemata: true, Select: true, TimeoutBudget: time.Nanosecond, Kill: kill.Policy{TimeoutPad: 50 * time.Millisecond, FailFast: true, Confirm: true}}
+	opts := mutate.Runner{Workers: 2, BaselineRuns: 1, Schema: &mutate.Schema{Select: true}, TimeoutBudget: time.Nanosecond, Kill: kill.Policy{TimeoutPad: 50 * time.Millisecond, FailFast: true, Confirm: true}}
 	pending, err := opts.Package(t.Context(), pkgs[0])
 	if err != nil {
 		t.Fatal(err)
@@ -1052,5 +1050,28 @@ func TestPackageFailsWhenItCannotFingerprintItsPackage(t *testing.T) {
 	}
 	if len(left) != 0 {
 		t.Errorf("directories left after a failed Package: %v", left)
+	}
+}
+
+// Without a Schema every mutant builds on its own.
+func TestWithoutASchemaEveryMutantBuildsOnItsOwn(t *testing.T) {
+	dir := module(t, map[string]string{"discount.go": discountGo, "discount_test.go": discountTestGo})
+	opts := fast
+	opts.Schema = nil
+	pending, err := opts.Package(t.Context(), load(t, dir))
+	if err != nil {
+		t.Fatal(err)
+	}
+	m, err := pending.Settle(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(m.Mutants) == 0 {
+		t.Fatal("no mutants")
+	}
+	for _, mu := range m.Mutants {
+		if mu.Schema {
+			t.Errorf("M%d ran in a schema binary though there is no Schema", mu.ID)
+		}
 	}
 }

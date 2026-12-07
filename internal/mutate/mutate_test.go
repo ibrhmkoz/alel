@@ -28,7 +28,10 @@ func TestRun(t *testing.T) {
 			t.Parallel()
 			// 500 ms pad is 100× the 5 ms fixture tests; BaselineRuns=1 skips
 			// redundant baseline repeats on these deterministic fixtures.
-			r := mutate.Runner{Workers: min(4, runtime.NumCPU()), BaselineRuns: 1, Schemata: schemata, Select: mode.sel, Kill: kill.Policy{TimeoutPad: 500 * time.Millisecond}}
+			r := mutate.Runner{Workers: min(4, runtime.NumCPU()), BaselineRuns: 1, Kill: kill.Policy{TimeoutPad: 500 * time.Millisecond}}
+			if schemata {
+				r.Schema = &mutate.Schema{Select: mode.sel}
+			}
 			m := run(t, r, "testdata", "./discount", "./loop", "./table")
 			assert.Prints(t, m, fixtureMatrix)
 			if !schemata {
@@ -177,7 +180,7 @@ func TestFailFast(t *testing.T) {
 		}
 		return keep, nil
 	}
-	r := mutate.Runner{Workers: min(4, runtime.NumCPU()), BaselineRuns: 1, Schemata: true, Select: true, Choose: firstPerLine, Kill: kill.Policy{TimeoutPad: 500 * time.Millisecond, FailFast: true}}
+	r := mutate.Runner{Workers: min(4, runtime.NumCPU()), BaselineRuns: 1, Schema: &mutate.Schema{Select: true}, Filter: mutate.Filter{Choose: firstPerLine}, Kill: kill.Policy{TimeoutPad: 500 * time.Millisecond, FailFast: true}}
 	m := run(t, r, "testdata", "./discount", "./loop", "./table")
 	verdicts := m.Verdicts()
 	var b strings.Builder
@@ -215,7 +218,7 @@ func TestChooseNone(t *testing.T) {
 		}
 		return []int{0}, nil
 	}
-	r := mutate.Runner{Workers: runtime.NumCPU(), Schemata: true, Select: true, Choose: onlyLoop, Kill: kill.Policy{TimeoutPad: time.Second, FailFast: true}}
+	r := mutate.Runner{Workers: runtime.NumCPU(), Schema: &mutate.Schema{Select: true}, Filter: mutate.Filter{Choose: onlyLoop}, Kill: kill.Policy{TimeoutPad: time.Second, FailFast: true}}
 	m := run(t, r, "testdata", "./discount", "./loop", "./table")
 	var b strings.Builder
 	for _, mu := range m.Mutants {
@@ -237,8 +240,7 @@ func TestFailFastVerdicts(t *testing.T) {
 	fast, err := (mutate.Runner{
 		Workers:      min(4, runtime.NumCPU()),
 		BaselineRuns: 1,
-		Schemata:     true,
-		Select:       true,
+		Schema:       &mutate.Schema{Select: true},
 		Kill:         kill.Policy{TimeoutPad: 500 * time.Millisecond, FailFast: true},
 	}).Run(t.Context(), "testdata", "./discount", "./loop", "./table")
 	if err != nil {
@@ -305,7 +307,7 @@ func TestConfirm(t *testing.T) {
 	// Sequential subtests: testdata/flaky keys its marker files by ppid.
 	for _, failFast := range []bool{false, true} {
 		t.Run(fmt.Sprintf("failfast=%v", failFast), func(t *testing.T) {
-			r := mutate.Runner{Workers: runtime.NumCPU(), BaselineRuns: 1, Schemata: true, Select: failFast, Env: schemata.Env{Active: "ALEL"}, Kill: kill.Policy{TimeoutPad: 500 * time.Millisecond, FailFast: failFast, Confirm: true}}
+			r := mutate.Runner{Workers: runtime.NumCPU(), BaselineRuns: 1, Schema: &mutate.Schema{Select: failFast, Env: schemata.Env{Active: "ALEL"}}, Kill: kill.Policy{TimeoutPad: 500 * time.Millisecond, FailFast: failFast, Confirm: true}}
 			m := run(t, r, "testdata", "./flaky")
 			assert.Prints(t, m, `
 				fixture/flaky
@@ -346,7 +348,7 @@ func TestConfirmUnderLoad(t *testing.T) {
 	for _, failFast := range []bool{false, true} {
 		t.Run(fmt.Sprintf("failfast=%v", failFast), func(t *testing.T) {
 			clean()
-			r := mutate.Runner{Workers: 1, BaselineRuns: 1, Schemata: true, Select: failFast, Env: schemata.Env{Active: "ALEL"}, Kill: kill.Policy{TimeoutPad: 500 * time.Millisecond, FailFast: failFast, Confirm: true}}
+			r := mutate.Runner{Workers: 1, BaselineRuns: 1, Schema: &mutate.Schema{Select: failFast, Env: schemata.Env{Active: "ALEL"}}, Kill: kill.Policy{TimeoutPad: 500 * time.Millisecond, FailFast: failFast, Confirm: true}}
 			m := run(t, r, "testdata", "./load")
 			assert.Prints(t, m, `
 				fixture/load
@@ -370,7 +372,7 @@ func TestConfirmUnderLoad(t *testing.T) {
 // and another hangs on may read as a timeout under FailFast.
 func TestFailFastBatches(t *testing.T) {
 	t.Parallel()
-	full := mutate.Runner{Workers: min(4, runtime.NumCPU()), BaselineRuns: 1, Schemata: true, Kill: kill.Policy{TimeoutPad: 500 * time.Millisecond}}
+	full := mutate.Runner{Workers: min(4, runtime.NumCPU()), BaselineRuns: 1, Schema: &mutate.Schema{}, Kill: kill.Policy{TimeoutPad: 500 * time.Millisecond}}
 	ref := run(t, full, "testdata", "./batch")
 	assert.Prints(t, ref, batchMatrix)
 	want := ref.Verdicts()
@@ -382,7 +384,7 @@ func TestFailFastBatches(t *testing.T) {
 	}
 	for _, confirm := range []bool{false, true} {
 		fast := full
-		fast.Select, fast.Kill.FailFast, fast.Kill.Confirm = true, true, confirm
+		fast.Schema, fast.Kill.FailFast, fast.Kill.Confirm = &mutate.Schema{Select: true}, true, confirm
 		got := run(t, fast, "testdata", "./batch").Verdicts()
 		for id, v := range want {
 			drift := v == matrix.VerdictKilled && got[id] == matrix.VerdictTimeout && hangs[id]
@@ -434,7 +436,7 @@ const batchMatrix = `
 // time out even with a 1 ms pad, because their baselines sum to cover the batch.
 func TestBatchLimit(t *testing.T) {
 	t.Parallel()
-	r := mutate.Runner{Workers: 2, BaselineRuns: 1, Schemata: true, Select: true, Kill: kill.Policy{TimeoutPad: time.Millisecond, FailFast: true}}
+	r := mutate.Runner{Workers: 2, BaselineRuns: 1, Schema: &mutate.Schema{Select: true}, Kill: kill.Policy{TimeoutPad: time.Millisecond, FailFast: true}}
 	m := run(t, r, "testdata", "./slowbatch")
 	assert.EqualText(t, formatVerdicts(m), `
 		M1 survived
@@ -446,7 +448,7 @@ func TestBatchLimit(t *testing.T) {
 
 func TestConfirmStall(t *testing.T) {
 	t.Parallel()
-	r := mutate.Runner{Workers: 2, BaselineRuns: 1, Schemata: true, Select: true, Env: schemata.Env{Active: "ALEL"}, Kill: kill.Policy{TimeoutPad: 50 * time.Millisecond, FailFast: true, Confirm: true}}
+	r := mutate.Runner{Workers: 2, BaselineRuns: 1, Schema: &mutate.Schema{Select: true, Env: schemata.Env{Active: "ALEL"}}, Kill: kill.Policy{TimeoutPad: 50 * time.Millisecond, FailFast: true, Confirm: true}}
 	m := run(t, r, "testdata", "./stall")
 	assert.EqualText(t, formatVerdicts(m), `
 		M1 survived
@@ -458,7 +460,7 @@ func TestConfirmStall(t *testing.T) {
 
 func TestInfect(t *testing.T) {
 	t.Parallel()
-	base := mutate.Runner{Workers: min(4, runtime.NumCPU()), BaselineRuns: 1, Schemata: true, Select: true, Kill: kill.Policy{TimeoutPad: 500 * time.Millisecond, FailFast: true}}
+	base := mutate.Runner{Workers: min(4, runtime.NumCPU()), BaselineRuns: 1, Schema: &mutate.Schema{Select: true}, Kill: kill.Policy{TimeoutPad: 500 * time.Millisecond, FailFast: true}}
 	infect := base
 	infect.Kill.Infect = true
 	patterns := []string{"./discount", "./loop", "./table", "./batch"}
@@ -503,7 +505,7 @@ func TestSchemataSideEffects(t *testing.T) {
 	t.Parallel()
 	own := mutate.Runner{Workers: 2, BaselineRuns: 1, Kill: kill.Policy{TimeoutPad: 500 * time.Millisecond}}
 	schema := own
-	schema.Schemata, schema.Select, schema.Kill.Infect, schema.Kill.FailFast = true, true, true, true
+	schema.Schema, schema.Kill.Infect, schema.Kill.FailFast = &mutate.Schema{Select: true}, true, true
 	want := formatVerdicts(run(t, own, "testdata", "./sideeffect"))
 	assert.EqualText(t, formatVerdicts(run(t, schema, "testdata", "./sideeffect")), want)
 	if !strings.Contains(want, "killed") {
@@ -516,7 +518,7 @@ func TestSchemataSideEffects(t *testing.T) {
 // is not.
 func TestTimeoutBudget(t *testing.T) {
 	t.Parallel()
-	base := mutate.Runner{Workers: 2, BaselineRuns: 1, Schemata: true, Select: true, Kill: kill.Policy{TimeoutPad: 50 * time.Millisecond, FailFast: true, Confirm: true}}
+	base := mutate.Runner{Workers: 2, BaselineRuns: 1, Schema: &mutate.Schema{Select: true}, Kill: kill.Policy{TimeoutPad: 50 * time.Millisecond, FailFast: true, Confirm: true}}
 
 	m := run(t, base, "testdata", "./loop")
 	assert.EqualText(t, fmt.Sprint(m.Unrechecked), "0")
@@ -575,7 +577,7 @@ func TestIgnoredIsDedupedAndSorted(t *testing.T) {
 		}
 		return nil, ignored
 	}
-	r := mutate.Runner{Workers: runtime.NumCPU(), Schemata: true, Select: true, Ignore: "tool:ignore", Choose: ignoreMarked, Kill: kill.Policy{TimeoutPad: time.Second, FailFast: true}}
+	r := mutate.Runner{Workers: runtime.NumCPU(), Schema: &mutate.Schema{Select: true}, Filter: mutate.Filter{Ignore: "tool:ignore", Choose: ignoreMarked}, Kill: kill.Policy{TimeoutPad: time.Second, FailFast: true}}
 	m := run(t, r, dir, ".")
 	var b strings.Builder
 	for _, ig := range m.Ignored {
@@ -608,7 +610,7 @@ func TestIgnoredSurvivesCacheHit(t *testing.T) {
 		}
 		return keep, ignored
 	}
-	r := mutate.Runner{Workers: 2, BaselineRuns: 1, Schemata: true, Select: true, CacheDir: t.TempDir(), Choose: choose, Kill: kill.Policy{TimeoutPad: 500 * time.Millisecond, FailFast: true}}
+	r := mutate.Runner{Workers: 2, BaselineRuns: 1, Schema: &mutate.Schema{Select: true}, CacheDir: t.TempDir(), Filter: mutate.Filter{Choose: choose}, Kill: kill.Policy{TimeoutPad: 500 * time.Millisecond, FailFast: true}}
 	cold := run(t, r, dir, ".")
 	warm := run(t, r, dir, ".")
 	if len(cold.Ignored) == 0 {

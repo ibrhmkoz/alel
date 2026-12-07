@@ -76,8 +76,7 @@ func TestCacheReusesAndInvalidates(t *testing.T) {
 	r := mutate.Runner{
 		Workers:      min(4, runtime.NumCPU()),
 		BaselineRuns: 1,
-		Schemata:     true,
-		Select:       true,
+		Schema:       &mutate.Schema{Select: true},
 		CacheDir:     cacheDir,
 		Kill:         kill.Policy{TimeoutPad: 500 * time.Millisecond, FailFast: true},
 	}
@@ -212,8 +211,7 @@ func TestCacheInvalidatesOnRunner(t *testing.T) {
 	r := mutate.Runner{
 		Workers:      2,
 		BaselineRuns: 1,
-		Schemata:     true,
-		Select:       true,
+		Schema:       &mutate.Schema{Select: true},
 		CacheDir:     t.TempDir(),
 		Kill:         kill.Policy{TimeoutPad: 500 * time.Millisecond, FailFast: true},
 	}
@@ -249,14 +247,13 @@ func TestCacheChoosesMore(t *testing.T) {
 	r := mutate.Runner{
 		Workers:      2,
 		BaselineRuns: 1,
-		Schemata:     true,
-		Select:       true,
+		Schema:       &mutate.Schema{Select: true},
 		Kill:         kill.Policy{TimeoutPad: 500 * time.Millisecond, FailFast: true},
 	}
 	fresh := run(t, r, dir, ".")
 	r.CacheDir = t.TempDir()
 	few := r
-	few.Choose = func(_ string, _ []mutant.Mutant) ([]int, []int) { return []int{0}, nil }
+	few.Filter.Choose = func(_ string, _ []mutant.Mutant) ([]int, []int) { return []int{0}, nil }
 	run(t, few, dir, ".")
 	all := run(t, r, dir, ".")
 	assert.EqualText(t, formatVerdicts(all), formatVerdicts(fresh))
@@ -264,7 +261,7 @@ func TestCacheChoosesMore(t *testing.T) {
 
 func TestCacheKeepsVerdicts(t *testing.T) {
 	t.Parallel()
-	r := mutate.Runner{Workers: min(4, runtime.NumCPU()), BaselineRuns: 1, Schemata: true, Select: true, CacheDir: t.TempDir(), Kill: kill.Policy{TimeoutPad: 500 * time.Millisecond, FailFast: true}}
+	r := mutate.Runner{Workers: min(4, runtime.NumCPU()), BaselineRuns: 1, Schema: &mutate.Schema{Select: true}, CacheDir: t.TempDir(), Kill: kill.Policy{TimeoutPad: 500 * time.Millisecond, FailFast: true}}
 	cold := run(t, r, "testdata", "./discount", "./loop", "./table")
 	warm := run(t, r, "testdata", "./discount", "./loop", "./table")
 	assert.EqualText(t, formatVerdicts(warm), formatVerdicts(cold))
@@ -291,7 +288,7 @@ func formatPassed(m *matrix.Matrix) string {
 func TestCacheKeepsPassCounts(t *testing.T) {
 	t.Parallel()
 	dir := copyDiscount(t)
-	r := mutate.Runner{Workers: 2, BaselineRuns: 1, Schemata: true, Select: true, CacheDir: t.TempDir(), Kill: kill.Policy{TimeoutPad: 500 * time.Millisecond, FailFast: true}}
+	r := mutate.Runner{Workers: 2, BaselineRuns: 1, Schema: &mutate.Schema{Select: true}, CacheDir: t.TempDir(), Kill: kill.Policy{TimeoutPad: 500 * time.Millisecond, FailFast: true}}
 	cold := run(t, r, dir, ".")
 	assert.EqualText(t, formatPassed(cold), `
 		M5 survived, 3 pass [TestVIPOver100 TestRegularOver100 TestVIPUnder100]
@@ -352,7 +349,7 @@ func TestVIPUnder100(t *testing.T) {
 		"b/b.go":      discount("b"),
 		"b/b_test.go": discountTest("b"),
 	})
-	r := mutate.Runner{Workers: 2, BaselineRuns: 1, Schemata: true, Select: true, CacheDir: t.TempDir(), Kill: kill.Policy{TimeoutPad: 500 * time.Millisecond, FailFast: true}}
+	r := mutate.Runner{Workers: 2, BaselineRuns: 1, Schema: &mutate.Schema{Select: true}, CacheDir: t.TempDir(), Kill: kill.Policy{TimeoutPad: 500 * time.Millisecond, FailFast: true}}
 	cold := run(t, r, dir, "./a", "./b")
 	assert.EqualText(t, formatPassed(cold), `
 		M5 survived, 3 pass [TestVIPOver100 TestRegularOver100 TestVIPUnder100]

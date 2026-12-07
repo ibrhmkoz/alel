@@ -21,8 +21,8 @@ func TestPick(t *testing.T) {
 	t.Parallel()
 	var mu sync.Mutex
 	var seen []string
-	r := mutate.Runner{Workers: min(4, runtime.NumCPU()), BaselineRuns: 1, Schemata: true, Select: true, CacheDir: t.TempDir(), Kill: kill.Policy{TimeoutPad: 500 * time.Millisecond, FailFast: true, Infect: true}}
-	r.Pick = func(cs []mutate.Candidate) int {
+	r := mutate.Runner{Workers: min(4, runtime.NumCPU()), BaselineRuns: 1, Schema: &mutate.Schema{Select: true}, CacheDir: t.TempDir(), Kill: kill.Policy{TimeoutPad: 500 * time.Millisecond, FailFast: true, Infect: true}}
+	r.Filter.Pick = func(cs []mutate.Candidate) int {
 		var b strings.Builder
 		for _, c := range cs {
 			fmt.Fprintf(&b, "  %d %s %q→%q reached %d infected %d\n", c.Line, c.Operator, c.Original, c.Mutated, c.Reached, c.Infected)
@@ -94,7 +94,7 @@ func TestPick(t *testing.T) {
 	// -all shares the cache directory and gets every mutant, not the
 	// ones Pick kept.
 	all := r
-	all.Pick = nil
+	all.Filter.Pick = nil
 	allM := run(t, all, dir, ".")
 	if len(allM.Mutants) != 12 || allM.Candidates != 12 {
 		t.Errorf("-all after Pick: %d mutants of %d candidates, want 12 of 12", len(allM.Mutants), allM.Candidates)
@@ -102,7 +102,7 @@ func TestPick(t *testing.T) {
 
 	seen = nil
 	own := r
-	own.Schemata, own.CacheDir = false, ""
+	own.Schema, own.CacheDir = nil, ""
 	run(t, own, copyDiscount(t), ".")
 	for line := range strings.Lines(strings.Join(seen, "")) {
 		if !strings.HasSuffix(line, "reached -1 infected -1\n") {
@@ -127,10 +127,10 @@ func listMutants(m *matrix.Matrix) string {
 // Pick leaves candidates out.
 func TestPickPackages(t *testing.T) {
 	t.Parallel()
-	r := mutate.Runner{Workers: min(4, runtime.NumCPU()), BaselineRuns: 1, Schemata: true, Select: true, Kill: kill.Policy{TimeoutPad: 500 * time.Millisecond, FailFast: true, Infect: true}}
-	r.Pick = func(cs []mutate.Candidate) int { return 0 }
+	r := mutate.Runner{Workers: min(4, runtime.NumCPU()), BaselineRuns: 1, Schema: &mutate.Schema{Select: true}, Kill: kill.Policy{TimeoutPad: 500 * time.Millisecond, FailFast: true, Infect: true}}
+	r.Filter.Pick = func(cs []mutate.Candidate) int { return 0 }
 	all := r
-	all.Pick = nil
+	all.Filter.Pick = nil
 	patterns := []string{"./discount", "./loop", "./table"}
 	got, every := run(t, r, "testdata", patterns...), run(t, all, "testdata", patterns...)
 	if got.Candidates != len(every.Mutants) {
@@ -165,8 +165,8 @@ func TestPickCountsPassingTests(t *testing.T) {
 	}
 	var mu sync.Mutex
 	var seen []string
-	r := mutate.Runner{Workers: 2, BaselineRuns: 1, Schemata: true, Select: true, Kill: kill.Policy{TimeoutPad: 500 * time.Millisecond, FailFast: true, Infect: true}}
-	r.Pick = func(cs []mutate.Candidate) int {
+	r := mutate.Runner{Workers: 2, BaselineRuns: 1, Schema: &mutate.Schema{Select: true}, Kill: kill.Policy{TimeoutPad: 500 * time.Millisecond, FailFast: true, Infect: true}}
+	r.Filter.Pick = func(cs []mutate.Candidate) int {
 		mu.Lock()
 		defer mu.Unlock()
 		for _, c := range cs {

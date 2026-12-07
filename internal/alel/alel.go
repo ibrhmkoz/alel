@@ -104,8 +104,7 @@ func runner(o Options) mutate.Runner {
 		Workers:      o.Workers,
 		BaselineRuns: 1,
 		Log:          o.Log,
-		Schemata:     true,
-		Select:       true,
+		Schema:       &mutate.Schema{Select: true, Env: schemaEnv},
 		Kill: kill.Policy{
 			// A test's baseline time already holds its process start; a 100 ms
 			// pad over 3× that times out no run that would finish, on a loaded
@@ -118,15 +117,16 @@ func runner(o Options) mutate.Runner {
 		// Off unless asked: a cap can turn a survivor into a timeout.
 		TimeoutBudget: o.TimeoutBudget,
 		CacheDir:      cacheDir,
-		Ignore:        IgnoreDirective,
-		Env:           schemaEnv,
-		Choose:        func(path string, ms []mutant.Mutant) ([]int, []int) { return choose(o, path, ms) },
+		Filter: mutate.Filter{
+			Ignore: IgnoreDirective,
+			Choose: func(path string, ms []mutant.Mutant) ([]int, []int) { return choose(o, path, ms) },
+		},
 	}
 	if r.Workers <= 0 {
 		r.Workers = runtime.NumCPU()
 	}
 	if !o.All {
-		r.Pick = pick
+		r.Filter.Pick = pick
 	}
 	return r
 }
@@ -223,9 +223,9 @@ func diffSkipped(o Options, skipped []string) []string {
 // cached, which suits: a cached verdict holds no per-test results.
 func explainRunner(r mutate.Runner, file string, line int) mutate.Runner {
 	r.Kill.FailFast = false
-	r.Pick = nil
-	chosen := r.Choose
-	r.Choose = func(path string, ms []mutant.Mutant) ([]int, []int) {
+	r.Filter.Pick = nil
+	chosen := r.Filter.Choose
+	r.Filter.Choose = func(path string, ms []mutant.Mutant) ([]int, []int) {
 		if path != file {
 			return nil, nil
 		}

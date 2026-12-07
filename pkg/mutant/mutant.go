@@ -1,9 +1,8 @@
-// Package mutant finds the mutants of a Go source file: small, deliberate
-// changes such as > to >= that a good test suite should notice.
+// Package mutant finds the mutants of a Go source file. A mutant is a small
+// change, such as > to >=, that a good test suite should notice.
 //
-// Find is exhaustive on purpose. It is the reference that cheaper strategies,
-// such as one mutant per line or a subset of operators, are measured against,
-// so it does not filter for usefulness.
+// Find is exhaustive on purpose. Cheaper strategies are measured against it.
+// It does not filter for usefulness.
 package mutant
 
 import (
@@ -40,61 +39,51 @@ const (
 type Mutant struct {
 	Pos      token.Position
 	Operator Operator
-	// Node is the kind of syntax node changed, such as BinaryExpr or IfStmt.
-	Node string
+	Node     string
 	// Original and Mutated are the smallest enclosing expression or
-	// statement before and after the change; Mutated is empty for SDL.
+	// statement before and after the change. Mutated is empty for SDL.
 	Original string
 	Mutated  string
-	// Equivalent names the rule by which the mutant cannot change what the
-	// program does, if one applies. Find keeps such mutants so a kill
-	// matrix can check the rule: a killed one would prove it wrong.
+	// Equivalent names the rule that shows the mutant cannot change behavior,
+	// if one applies. Find keeps such mutants. A killed one proves the rule wrong.
 	Equivalent string
 	// Always is "true" or "false" when the mutant turns a comparison into
-	// that constant for every value of its type, as x >= 0 does for an
-	// unsigned x. Such a mutant tells only whether a test runs the branch
-	// both ways.
+	// that constant for every value of its type. x >= 0 does so for an
+	// unsigned x. Such a mutant shows only whether a test runs both ways.
 	Always string
-	// ErrorPath is set when the mutant sits in the body of
-	// `if err != nil { ...; return }`, or turns its condition to false.
-	// Only a test that makes the call fail can kill it. The other
-	// changes to the condition, true and err == nil, any test that
-	// passes the check kills. It is not a sign of equivalence: on the
-	// labeled survivors most of these were a missing test.
+	// ErrorPath is set for a mutant in the body of an if err != nil that
+	// ends in return. It is also set for one that turns its condition to false.
+	// Only a test that makes the call fail can kill it. Any test that passes
+	// the check kills the other changes to the condition.
+	// It is not a sign of equivalence. Most labeled survivors were a missing test.
 	ErrorPath bool
-	// Arid names why a mutant is in code no one writes a test for, if it
-	// is: logging, metrics, tracing, a capacity hint or an if that does only
-	// such things (Google's arid nodes), or the directive MarkIgnored found
-	// on its line. Find keeps such mutants so the rule can be measured.
+	// Arid names why a mutant sits in code no one tests, if it does. The
+	// reasons are logging, metrics, tracing, a capacity hint, or an if that
+	// does only such things (Google's arid nodes). It can also hold the
+	// directive MarkIgnored found on the line. Find keeps such mutants so the
+	// rule can be measured.
 	Arid string
-	// IgnoreReason is the reason written after the directive, when MarkIgnored
-	// set Arid to it; empty when the comment gives none.
+	// IgnoreReason is the text after the directive when MarkIgnored set Arid.
+	// It is empty when the comment gives none.
 	IgnoreReason string
 	// Repaired is set when the change removes the only use of a local
-	// variable or an import, which Go rejects, and the mutant keeps it used
-	// with _ = x.
+	// variable or an import, which Go rejects. The mutant keeps it used with _ = x.
 	Repaired bool
 
 	start, end int
 	text       string
-	// node is the node the mutant changes and alt what it changes it to:
-	// an operator, true or false for a condition, nil for a returned
-	// error, "" for a deleted statement. Embed builds on them.
-	node ast.Node
-	alt  string
+	node       ast.Node
+	alt        string
 }
 
-// Change is the syntax node the mutant changes and what it changes it to: an
-// operator, true or false for a condition, nil for a returned error, "" for
-// a deleted statement. A program that builds many mutants in (package
-// schemata) rewrites the node from them.
+// Change returns the syntax node the mutant changes and what it changes it to.
+// That is an operator, true or false for a condition, nil for a returned
+// error, or "" for a deleted statement. Package schemata rewrites the node from it.
 func (m Mutant) Change() (node ast.Node, to string) { return m.node, m.alt }
 
-// Relational returns the relational operators ROR swaps, in the order the
-// mutants list them.
+// Relational returns the relational operators ROR swaps, in mutant order.
 func Relational() []token.Token { return slices.Clone(relational) }
 
-// Arithmetic returns the arithmetic operators AOR swaps.
 func Arithmetic() []token.Token { return slices.Clone(arithmetic) }
 
 // Apply returns a copy of src with the mutant applied. src must be the
@@ -107,11 +96,10 @@ func (m Mutant) Apply(src []byte) []byte {
 	return append(out, src[m.end:]...)
 }
 
-// Fit is text to put in place of the source from src[from], with a space in front
-// where it would otherwise run into the word before: unformatted source can
-// write if(x>0){, and putting true in place of (x>0) must not make iftrue.
-// Only a keyword can touch a span's start that way; nothing in Go's syntax
-// follows an expression without a separator, so its end needs no check.
+// Fit returns text with a space in front if it would run into the word before
+// src[from]. Unformatted source can write if(x>0){, and true in place of
+// (x>0) must not make iftrue. Only a span's start needs the check. Nothing in
+// Go's syntax follows an expression without a separator.
 func Fit(src []byte, from int, text string) string {
 	if text != "" && from > 0 && word(src[from-1]) && word(text[0]) {
 		return " " + text
@@ -164,9 +152,8 @@ func Find(fset *token.FileSet, file *ast.File, src []byte, info *types.Info) []M
 	return f.found
 }
 
-// markErrorPaths sets ErrorPath on each mutant inside the body of an error
-// path, and on the one that turns its condition to false. An if with an
-// else is not an error path: both branches are normal flow there.
+// markErrorPaths sets ErrorPath on each mutant inside an error path's body.
+// An if with an else is not an error path. Both branches are normal flow.
 func (f *finder) markErrorPaths(file *ast.File) {
 	ast.Inspect(file, func(n ast.Node) bool {
 		stmt, ok := n.(*ast.IfStmt)
@@ -191,7 +178,7 @@ func (f *finder) markErrorPaths(file *ast.File) {
 		from, to := f.offset(stmt.Body.Pos()), f.offset(stmt.Body.End())
 		for i := range f.found {
 			m := &f.found[i]
-			inBody := from <= m.start && m.end <= to                    //alel:ignore no mutant ends at the closing brace of an if body
+			inBody := from <= m.start && m.end <= to                    //alel:ignore no mutant ends at the closing brace
 			if inBody || m.node == ast.Node(stmt) && m.alt == "false" { //alel:ignore alt is true or false here, so <= is ==
 				m.ErrorPath = true
 			}
@@ -200,8 +187,6 @@ func (f *finder) markErrorPaths(file *ast.File) {
 	})
 }
 
-// markArid tags each mutant with the reason of the smallest arid span
-// holding its change.
 func (f *finder) markArid(file *ast.File) {
 	spans := arid.Find(f.fset, file, f.info)
 	for i := range f.found {
@@ -210,11 +195,10 @@ func (f *finder) markArid(file *ast.File) {
 	}
 }
 
-// MarkIgnored tags each of mutants, as Find returned them for file and src,
-// whose line carries a comment holding directive: Arid becomes directive and
-// IgnoreReason the text after it. It replaces any Arid tag Find gave. A
-// comment alone on its lines marks the line after it. An empty directive
-// marks nothing.
+// MarkIgnored tags each mutant whose line carries a comment holding directive.
+// The mutants must be as Find returned them for file and src.
+// Arid becomes directive and IgnoreReason the text after it, replacing any
+// Arid tag Find gave. An empty directive marks nothing.
 func MarkIgnored(fset *token.FileSet, file *ast.File, src []byte, mutants []Mutant, directive string) {
 	if directive == "" {
 		return
@@ -235,8 +219,7 @@ func MarkIgnored(fset *token.FileSet, file *ast.File, src []byte, mutants []Muta
 			if strings.TrimSpace(before) == "" && strings.TrimSpace(after) == "" {
 				line = end.Line + 1
 			}
-			// The reason is printed on one line. So a block comment's line
-			// breaks become spaces.
+			// The reason prints on one line. Block comment line breaks become spaces.
 			ignored[line] = strings.Join(strings.Fields(strings.TrimSuffix(text, "*/")), " ")
 		}
 	}
@@ -254,29 +237,26 @@ type finder struct {
 	src   []byte
 	info  *types.Info
 	found []Mutant
-	// uses holds where each local variable and each import of the file is
-	// used, so that a mutant that removes the last use can keep it.
+	// uses holds where each local variable and import is used. A mutant
+	// that removes the last use can then keep it.
 	uses    orphan.Uses
 	parents map[ast.Expr]*ast.BinaryExpr
-	// indices holds the index variables of for i := range loops over a
-	// slice, array, string or integer that nothing writes to after the
-	// loop sets them: they are never negative.
+	// indices holds the index variables of range loops over a slice, array,
+	// string or integer. Nothing else writes to them, which keeps them
+	// non-negative.
 	indices map[types.Object]bool
 }
 
-// indexFacts finds, for the equivalence rules, the parent of each operand of
-// a binary expression and the index variables of range loops.
 func (f *finder) indexFacts(file *ast.File) {
 	f.parents = map[ast.Expr]*ast.BinaryExpr{}
 	f.indices = map[types.Object]bool{}
-	// keys are the keys of loops ranging over indices; only a key the loop
-	// declares is in Defs: for i = range sets a variable declared elsewhere.
+	// keys are the keys of loops ranging over indices. Only a key the loop
+	// declares is in Defs. for i = range sets a variable declared elsewhere.
 	keys := map[ast.Expr]bool{}
 	written := map[types.Object]bool{}
-	// write notes that e, if it names a variable declared elsewhere, may
-	// change. A name declared here is in Defs, not Uses, and e is not a
-	// name when it is *p or a[i]: the nil key either adds matches no
-	// variable.
+	// write notes that e may change, if it names a variable declared
+	// elsewhere. A name declared here is in Defs, not Uses. For *p or a[i]
+	// the nil key matches no variable.
 	write := func(e ast.Expr) {
 		id, _ := ast.Unparen(e).(*ast.Ident)
 		written[f.info.Uses[id]] = true
@@ -289,9 +269,9 @@ func (f *finder) indexFacts(file *ast.File) {
 			if f.indexes(n.X) {
 				keys[n.Key] = true
 			}
-			// for i = range and for _, i = range set i; for i := range
-			// declares it. A key set from indices stays >= 0, but the rule
-			// is kept simple: any range that sets i may make it negative.
+			// for i = range and for _, i = range set i. for i := range
+			// declares it. A key set from indices stays >= 0. The rule stays
+			// simple: any range that sets i may make it negative.
 			write(n.Key)
 			write(n.Value)
 		case *ast.Ident:
@@ -339,13 +319,11 @@ func blank(exprs []string) string {
 	return strings.Repeat("_, ", len(exprs)-1) + "_ = " + strings.Join(exprs, ", ")
 }
 
-// repaired matches the closure repair wraps around a replacement.
 var repaired = regexp.MustCompile(`func\(\) (?:bool|error) \{ _(?:, _)* = [^;]*; return (true|false|nil) \}\(\)`)
 
 // Readable returns mutated with each closure that keeps a variable used
-// put back to the replacement it wraps: a report shows if false, the
-// change a person reads, where the compiler gets
-// if func() bool { _ = derr; return false }().
+// replaced by the replacement it wraps. A report shows if false, the change
+// a person reads. The compiler gets a closure that returns false.
 func Readable(mutated string) string { return repaired.ReplaceAllString(mutated, "$1") }
 
 var (
@@ -411,17 +389,15 @@ func (f *finder) binary(n *ast.BinaryExpr) {
 	}
 }
 
-// swap records the mutant that puts alt in place of n's operator. An
-// operator of the same precedence replaces the token alone. Another
-// precedence would regroup the tree written as text: in a && b && c,
-// which is (a && b) && c, swapping the first && gives a || b && c, read
-// as a || (b && c). So the node is rewritten whole, with parentheses where
-// the new operator needs them, and the text between the operands kept so
-// no line moves.
+// swap records the mutant that puts alt in place of n's operator.
+// An operator of the same precedence replaces the token alone.
+// Another precedence rewrites the node whole, with parentheses where needed.
 func (f *finder) swap(o Operator, n *ast.BinaryExpr, alt token.Token) *Mutant {
 	if alt.Precedence() == n.Op.Precedence() {
 		return f.add(o, n, n, n.OpPos, n.OpPos+token.Pos(len(n.Op.String())), alt.String())
 	}
+	// Swapping the first && of a && b && c would give a || b && c.
+	// That reads as a || (b && c), a different tree.
 	x, y := f.source(n.X), f.source(n.Y)
 	if b, ok := n.X.(*ast.BinaryExpr); ok && b.Op.Precedence() < alt.Precedence() {
 		x = "(" + x + ")"
@@ -464,7 +440,7 @@ var assignOps = map[token.Token]token.Token{
 }
 
 // arithmeticFor returns the operators that keep an expression of e's type
-// compiling: none for strings, where + concatenates, and no % for floats.
+// compiling. Strings get none, and floats get no %.
 func (f *finder) arithmeticFor(e ast.Expr) []token.Token {
 	b, ok := f.basic(e)
 	switch {
@@ -502,7 +478,7 @@ func (f *finder) equivalent(n *ast.BinaryExpr, op, alt token.Token) string {
 	if !f.atLeast(x, min) {
 		return ""
 	}
-	// x >= min always, so x != min is x > min and x == min is x <= min.
+	// x >= min always. Then x != min is x > min and x == min is x <= min.
 	switch [2]token.Token{op, alt} {
 	case [2]token.Token{token.NEQ, token.GTR}, [2]token.Token{token.GTR, token.NEQ},
 		[2]token.Token{token.EQL, token.LEQ}, [2]token.Token{token.LEQ, token.EQL}:
@@ -512,7 +488,7 @@ func (f *finder) equivalent(n *ast.BinaryExpr, op, alt token.Token) string {
 }
 
 // always returns "true" or "false" when x alt min, or min alt x, holds for
-// every x because x is at least min: x >= min is true and x < min is false.
+// every x. That needs x to be at least min. x >= min is true and x < min is false.
 func (f *finder) always(n *ast.BinaryExpr, alt token.Token) string {
 	var x, min ast.Expr
 	switch {
@@ -548,8 +524,8 @@ func (f *finder) isSmallest(e ast.Expr) bool {
 	return false
 }
 
-// atLeast reports whether x can never be below min, a constant 0 or "":
-// every string is >= "", and unsigned values, len, cap, range indices and
+// atLeast reports whether x can never be below min, a constant 0 or "".
+// Every string is >= "". Unsigned values, len, cap, range indices and
 // x & mask with mask >= 0 are >= 0.
 func (f *finder) atLeast(x, min ast.Expr) bool {
 	if f.info.Types[min].Value.Kind() == constant.String {
@@ -569,8 +545,8 @@ func (f *finder) nonnegative(e ast.Expr) bool {
 	case *ast.Ident:
 		return f.indices[f.info.Uses[e]]
 	case *ast.BinaryExpr:
-		// The sign bit of x & y is set only when both operands have it set:
-		// flags&mask != 0 is flags&mask > 0 for any mask >= 0.
+		// The sign bit of x & y is set only when both operands have it.
+		// So flags&mask != 0 is flags&mask > 0 for any mask >= 0.
 		return e.Op == token.AND && (f.nonnegative(e.X) || f.nonnegative(e.Y))
 	case *ast.CallExpr:
 		id, _ := ast.Unparen(e.Fun).(*ast.Ident)
@@ -580,9 +556,9 @@ func (f *finder) nonnegative(e ast.Expr) bool {
 	return false
 }
 
-// indexes reports whether ranging over x yields indices, from 0 up: x is a
-// slice, an array or a pointer to one, a string, or an integer. A map's keys,
-// a channel's values and an iterator's can be anything.
+// indexes reports whether ranging over x yields indices from 0 up. That holds
+// for a slice, an array or a pointer to one, a string, or an integer.
+// A map's keys, a channel's values and an iterator's can be anything.
 func (f *finder) indexes(x ast.Expr) bool {
 	t := f.info.TypeOf(x)
 	if t == nil {
@@ -613,7 +589,7 @@ func mirror(op token.Token) token.Token {
 	return op
 }
 
-// := is left alone: deleting it leaves the names it declares undefined.
+// deleteEach skips :=. Deleting it leaves the names it declares undefined.
 func (f *finder) deleteEach(list []ast.Stmt) {
 	for _, s := range list {
 		switch s := s.(type) {
@@ -641,8 +617,7 @@ func (f *finder) delete(s ast.Stmt) {
 }
 
 // add records a mutant that replaces [from, to) with text and returns it
-// for the caller to annotate. ctx is the node shown as Original; node names
-// the kind of node changed.
+// for the caller to annotate. ctx is the node shown as Original.
 func (f *finder) add(o Operator, node ast.Node, ctx ast.Node, from, to token.Pos, text string) *Mutant {
 	start, end := f.offset(from), f.offset(to)
 	cs, ce := f.offset(ctx.Pos()), f.offset(ctx.End())
@@ -664,8 +639,8 @@ func (f *finder) add(o Operator, node ast.Node, ctx ast.Node, from, to token.Pos
 }
 
 // blankAndSafe reports whether s assigns only to _ from expressions that
-// neither call nor can panic: names, literals, and arrays indexed by a
-// constant, whose bound the compiler checks. Deleting it changes nothing.
+// neither call nor can panic. Those are names, literals, and arrays indexed
+// by a constant, whose bound the compiler checks. Deleting it changes nothing.
 func (f *finder) blankAndSafe(s ast.Stmt) bool {
 	a, ok := s.(*ast.AssignStmt)
 	if !ok || a.Tok != token.ASSIGN {
@@ -729,8 +704,7 @@ func (f *finder) isErr(e ast.Expr) bool {
 
 func implementsError(t types.Type) bool { return t != nil && types.Implements(t, errorType) }
 
-// Negate is the operator that a comparison turns into when its truth is
-// flipped for == and !=: != for ==, and == for anything else.
+// Negate returns != for == and == for anything else.
 func Negate(op token.Token) token.Token {
 	if op == token.EQL {
 		return token.NEQ

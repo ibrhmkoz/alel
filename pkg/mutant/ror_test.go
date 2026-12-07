@@ -13,8 +13,6 @@ import (
 	"github.com/ibrhmkoz/alel/pkg/mutant"
 )
 
-// rors lists only the ROR mutants, so each case shows the operators a
-// comparison gets without the COR and SDL mutants around it.
 func rors(ms []mutant.Mutant) string {
 	var b strings.Builder
 	for _, m := range ms {
@@ -88,8 +86,6 @@ func f(s string, a *[4]int, arr [4]int, n int) {
 	`)
 }
 
-// A range index can go negative only when the loop writes to it, and a map
-// key is no index at all: their mutants stay killable.
 func TestRangeVariableThatCanBeNegative(t *testing.T) {
 	src := `package p
 
@@ -169,8 +165,6 @@ func f(k reflect.Kind, s Stream) {
 	`)
 }
 
-// Only != 0 → > 0 and == 0 → <= 0 are equivalent; every other boundary
-// mutant still runs.
 func TestBoundaryMutantsStillGenerated(t *testing.T) {
 	src := `package p
 
@@ -211,11 +205,10 @@ func f(x int, u uint, n uint, dst, src []byte) {
 	`)
 }
 
-// Integer enums keep every ordering mutant: ranges such as
-// k >= reflect.Int && k <= reflect.Int64 make order part of their meaning,
-// and code == connect.CodeUnavailable → code <= CodeUnavailable survives
-// only when no test sends a smaller code down that path, which is a real gap.
 func TestIntegerEnumEqualityKeepsOrder(t *testing.T) {
+	// Ranges such as k >= reflect.Int && k <= reflect.Int64 make order part
+	// of the meaning. code <= CodeUnavailable survives only when no test
+	// sends a smaller code. That is a real gap.
 	src := `package p
 
 import "reflect"
@@ -233,8 +226,6 @@ func f(k reflect.Kind) {
 	`)
 }
 
-// x & mask is never negative when mask is not: the result keeps only bits
-// mask has, and mask's sign bit is clear.
 func TestMaskComparedWithZero(t *testing.T) {
 	src := `package p
 
@@ -263,7 +254,6 @@ func f(flags, y int, xs []int) {
 	`)
 }
 
-// for _ = range declares nothing, so it marks no expression as an index.
 func TestBlankRangeKeyMarksNothing(t *testing.T) {
 	src := `package p
 
@@ -284,8 +274,6 @@ func f(xs []int) {
 	`)
 }
 
-// for i = range and for _, i = range set i on every iteration, just as
-// i = v does: to a map's key or a slice's value, which can be negative.
 func TestRangeIndexReassignedByAnotherRange(t *testing.T) {
 	src := `package p
 
@@ -314,8 +302,6 @@ func f(xs, ys []int, m map[int]bool) {
 	`)
 }
 
-// i.dec() on a method with a pointer receiver is (&i).dec(): it can write i.
-// A value receiver gets a copy.
 func TestRangeIndexWithPointerMethod(t *testing.T) {
 	src := `package p
 
@@ -353,8 +339,6 @@ func f(n idx) {
 	`)
 }
 
-// Info whose Types misses an expression, as a caller that records only
-// some of them gives, marks no range over it as indices rather than panic.
 func TestRangeOverExpressionWithoutType(t *testing.T) {
 	src := `package p
 
@@ -389,9 +373,6 @@ func f(xs []int) {
 	`)
 }
 
-// A comparison with the smallest value of x's type can be true or false for
-// every x. The mutant then turns the condition into a constant, which tests
-// can only tell from the original by running the branch both ways.
 func TestComparisonThatIsAlwaysTrueOrFalse(t *testing.T) {
 	src := `package p
 
@@ -421,12 +402,6 @@ func f(s string, n uint, k int, xs []int) {
 	`)
 }
 
-// A mutant in the body of `if err != nil { ...; return }` changes how the
-// code fails. So does the condition turned to false.
-// A test must make the call fail to see it. The mutant is marked so the
-// report can say so. A mutant elsewhere is not marked. Nor is one in an if
-// with an else, in an if that does not end in return, or in a check
-// of err == nil.
 func TestMutantsOfAnErrorPathAreMarked(t *testing.T) {
 	src := `package p
 

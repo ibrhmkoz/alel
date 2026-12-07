@@ -936,3 +936,53 @@ func main() {
 		})
 	}
 }
+
+func TestMarkIgnored(t *testing.T) {
+	src := `package p //tool:ignore on line 1
+
+import "log"
+
+func f(n int) int {
+	a := n + 1 //tool:ignore same result either way
+	b := n + 2 //tool:ignore
+	// tool:ignore  alone above
+	c := n + 3
+	/* tool:ignore block */ d := n + 4
+	/* tool:ignore two
+	   lines */
+	e := n + 5
+	log.Println(n + 6) //tool:ignore even a logging line
+	// regular comment
+	g := n + 7
+	return a + b + c + d + e + g
+}
+`
+	fset := token.NewFileSet()
+	file, err := parser.ParseFile(fset, "p.go", src, parser.ParseComments)
+	if err != nil {
+		t.Fatal(err)
+	}
+	info := &types.Info{Types: map[ast.Expr]types.TypeAndValue{}, Defs: map[*ast.Ident]types.Object{}, Uses: map[*ast.Ident]types.Object{}, Selections: map[*ast.SelectorExpr]*types.Selection{}}
+	if _, err := (&types.Config{Importer: stdImporter}).Check("p", fset, []*ast.File{file}, info); err != nil {
+		t.Fatal(err)
+	}
+	tags := func(mutants []mutant.Mutant) string {
+		seen := map[int]string{}
+		for _, m := range mutants {
+			if m.Operator == mutant.AOR {
+				seen[m.Pos.Line] = m.Arid + "/" + m.IgnoreReason
+			}
+		}
+		return fmt.Sprint(seen)
+	}
+
+	mutants := mutant.Find(fset, file, []byte(src), info)
+	mutant.MarkIgnored(fset, file, []byte(src), mutants, "")
+	assert.EqualText(t, tags(mutants), `map[6:/ 7:/ 9:/ 10:/ 13:/ 14:logging/ 16:/ 17:/]`)
+
+	mutant.MarkIgnored(fset, file, []byte(src), mutants, "tool:ignore")
+	assert.EqualText(t, tags(mutants), `map[6:tool:ignore/same result either way 7:tool:ignore/ 9:tool:ignore/alone above 10:tool:ignore/block 13:tool:ignore/two lines 14:tool:ignore/even a logging line 16:/ 17:/]`)
+
+	mutant.MarkIgnored(fset, file, []byte(src), mutants, "tool:ignore")
+	assert.EqualText(t, tags(mutants), `map[6:tool:ignore/same result either way 7:tool:ignore/ 9:tool:ignore/alone above 10:tool:ignore/block 13:tool:ignore/two lines 14:tool:ignore/even a logging line 16:/ 17:/]`)
+}

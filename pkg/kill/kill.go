@@ -1,9 +1,8 @@
 // Package kill finds which tests kill one mutant in one test binary.
 //
-// A Runner runs the top-level tests of a binary against a mutant. The binary
-// is a schema binary with the mutant switched on by id, or a build of the
-// mutant alone. Each leaf test killed it, survived it, timed out, or failed
-// in a way that did not repeat.
+// A Runner runs a binary's top-level tests against a mutant, either switched
+// on by id in a schema binary or built alone. Each leaf test kills it,
+// survives it, times out, or fails without repeating.
 //
 // Confirm runs a failing test again before it counts as a kill, because
 // timing tests fail under load. A kill that Confirm cannot tell from load
@@ -66,9 +65,9 @@ type Target struct {
 	// Set Mutant.Schema for a schema binary so Confirm checks the original.
 	Mutant matrix.Mutant
 	Tests  []matrix.Test
-	// Reached holds the top-level tests that ran Mutant's function in the
-	// baseline. Nil is no filter. Empty means no test reached it. Every
-	// leaf then survives.
+	// Reached holds top-level tests that ran Mutant's function in the
+	// baseline. Nil is no filter. Empty means no test reached it and every
+	// leaf survives.
 	Reached map[string]bool
 	// Site is each top-level test's baseline reach, for Policy.Infect. Nil is
 	// no filter.
@@ -147,7 +146,7 @@ func (r Runner) testsAll(ctx context.Context, target Target) ([]matrix.Result, e
 	mu, tests := target.Mutant, target.Tests
 	var results []matrix.Result
 	var rep, again, original gotest.Report
-	ran, ranAgain := "", "" // top-level tests that rep, and again and original, come from
+	ran, ranAgain := "", "" // top-level tests behind rep and again/original
 	for _, t := range tests {
 		if t.State != matrix.OK { //alel:ignore no other state sorts at or after "ok"
 			continue

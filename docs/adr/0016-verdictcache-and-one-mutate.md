@@ -40,9 +40,38 @@ outcome is when no test ran for it.
 - A written matrix does not carry these three fields. Only `cmd/killmatrix`
   writes, and it has no cache.
 
-### 2. `pkg/verdictcache`
+### 2. `pkg/filecache` and `pkg/replay`
 
-Keeps the `v3` disk format, so warm caches stay warm. The API:
+The cache did two jobs. One knows nothing of mutants: keep a JSON value per
+key on disk. The other decides which old verdicts still hold. Each becomes a
+package, and the second sits on the first. The name `verdictcache` was long
+and named both.
+
+**`pkg/filecache`** stores JSON values on disk, one file per key. It imports
+the standard library only.
+
+```go
+type Store[T any] struct{ Dir string }
+func (s Store[T]) Load(key string) (T, bool)
+func (s Store[T]) Save(key string, value T)
+```
+
+- A key hashes to `sha256(key)[:16].json` under `Dir`, so any string is a safe
+  file name.
+- `Save` writes a temp file and renames it, so a reader never sees half a
+  file. It makes `Dir` (0700). It drops errors: a cache that cannot write
+  costs time, not answers.
+- A missing, unreadable or torn file is a miss. The next `Save` replaces it.
+- The zero `Store` (no `Dir`) misses every `Load` and writes nothing. It never
+  reads the working directory.
+- Rejected: one package for both jobs. The storage half has other clients
+  (any tool that caches by import path, file or URL). Splitting it out also
+  keeps `os` and `json` out of `replay`.
+
+**`pkg/replay`** keeps the verdicts of a package's mutants between runs and
+says which still hold. It imports `filecache`, `fingerprint`, `gotest` and
+`matrix`. The disk entry is an unexported type, `filecache.Store[entry]`, so
+the file format is not API. The API:
 
 ```go
 func NewSnapshot(settings string, print fingerprint.Print, mutants []matrix.Mutant) Snapshot
@@ -54,6 +83,8 @@ func (p *Plan) Save(m *matrix.Matrix)
 func (p *Plan) String() string
 ```
 
+- The format stays `v3`, with the same file names and temp pattern, so warm
+  caches stay warm.
 - `Replay` and `Reuse` return the mutant with `Verdict`, `Compiled`,
   `Passed`, `PassedBy` set, and no `Result`. A mutant the entry does not hold
   gives `false`, never a made-up survivor. This also replaces `Holds`.
@@ -66,8 +97,10 @@ func (p *Plan) String() string
   `Plan` misses and `Save` writes nothing. Else any caller that forgot the
   fingerprint would store an entry that hits whatever the code becomes.
 - A nil `Plan` and the zero `Store` miss and save nothing.
-- The name is flat, not `pkg/mutate/cache`: it does not import `mutate`, and
-  it can move on its own. `pkg/cache`, `pkg/store`, `pkg/memo` say too little.
+- Names: `replay` is short and does not stutter (`replay.Store`,
+  `plan.Replay`). Rejected: `verdictcache` (long), `pkg/mutate/cache` (it
+  does not import `mutate`), `pkg/cache`, `pkg/store`, `pkg/memo` (say too
+  little), `verdict` (clashes with `matrix.Verdict`).
 
 ### 3. `baseline.MeasureAll`
 
@@ -112,13 +145,13 @@ type Filter struct { Ignore string; Choose func(...); Pick func([]Candidate) int
 - Finding and choosing mutants stays inside `mutate`. As a package it would
   return `Find` indices for `schemata/build`, the mutant map for the overlay
   and the function numbers for `kill`. That is mutate's wiring, not an API.
-- No rung between `pkg/schemata/build`, `baseline`, `kill`, `verdictcache` and
+- No rung between `pkg/schemata/build`, `baseline`, `kill`, `replay` and
   `mutate`. Someone with their own mutant list wires those in 40 lines. No
   caller needs more.
 
 ### Naming
 
-`pkg/mutate` keeps its name, `pkg/verdictcache` and `pkg/baseline` are plain.
+`pkg/mutate` keeps its name, `pkg/filecache`, `pkg/replay` and `pkg/baseline` are plain.
 `pipeline` was a layer name and goes away.
 
 ## Left out on purpose
@@ -136,8 +169,10 @@ alel's behavior must not change, so these stay as they are. Each is a file in
 
 1. `pkg/matrix`: `Mutant.Verdict`. Judge.
 2. `pkg/baseline`: `MeasureAll`, and `pipeline` uses it.
-3. `pkg/verdictcache`: rework and move. `pipeline` stops making `TestID: 0`.
-   Fixes the shift bug. Judge (`bench.yml` names the path).
+3a. `pkg/filecache`: new, nothing uses it yet.
+3b. `pkg/replay`: rework and move the cache onto `filecache`. `pipeline`
+   stops making `TestID: 0`. Fixes the shift bug. Judge (`bench.yml` names
+   the paths).
 4. Fold `pipeline` into `internal/mutate`, with `Runner.Package`. Judge.
 5. `Runner` takes `Schema` and `Filter`.
 6. Move `internal/mutate` to `pkg/mutate`. Delete the dead `TestID != 0` in
@@ -149,7 +184,7 @@ script).
 ## Consequences
 
 - The multi-package cache-hit count in the report is right.
-- `pkg/` gains `verdictcache` and `mutate`. `internal/mutate/cache` and
+- `pkg/` gains `filecache`, `replay` and `mutate`. `internal/mutate/cache` and
   `internal/mutate/pipeline` go away.
 - `Runner` fields change names in `internal/alel`, `cmd/killmatrix` and
   `cmd/faults`.

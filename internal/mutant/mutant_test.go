@@ -609,7 +609,7 @@ func work(l Logger, w io.Writer, n int, debug bool) []int {
 	}
 	out := make([]int, 0, n+1)
 	fmt.Fprintf(w, "%d\n", n+2)
-	out = append(out, n*3) //alel:ignore
+	out = append(out, n*3)
 	return out
 }
 `
@@ -641,7 +641,7 @@ func work(l Logger, w io.Writer, n int, debug bool) []int {
 		fmt.Fprintf(&b, "%d %s ×%d: %s\n", k.line, k.op, count[k], k.arid)
 	}
 	// Logging, as a statement or behind an if that does nothing else, a
-	// slice's capacity, and a line marked alel:ignore are arid. Writing to
+	// slice's capacity are arid. Writing to
 	// a writer the caller passed is output, not logging.
 	assert.EqualText(t, b.String(), `
 		15 SDL ×1: logging
@@ -654,8 +654,8 @@ func work(l Logger, w io.Writer, n int, debug bool) []int {
 		20 AOR ×4: capacity hint
 		21 SDL ×1: -
 		21 AOR ×4: -
-		22 SDL ×1: alel:ignore
-		22 AOR ×4: alel:ignore
+		22 SDL ×1: -
+		22 AOR ×4: -
 	`)
 }
 
@@ -683,7 +683,7 @@ type streams struct{ Stdout io.Writer }
 func getStreams() streams { return streams{} }
 
 func f(n int, flag bool, l myLogger, sp Span, st streams) int {
-	//alel:ignore
+	// tool:ignore is no directive to Find
 	n += 1
 	// regular comment
 	n += 2
@@ -745,7 +745,7 @@ func f(n int, flag bool, l myLogger, sp Span, st streams) int {
 		fmt.Fprintf(&b, "%d %s\n", line, byLine[line])
 	}
 	assert.EqualText(t, b.String(), `
-		25 alel:ignore
+		25 -
 		27 -
 		28 logging
 		29 logging
@@ -827,39 +827,6 @@ func consume(...float64) {}
 			p.go:6:2 SDL consume(math.Abs(x), math.Floor(x), math.Ceil(x), math.Sqrt(x), math.Trunc(x)) → _ = math.Abs
 		`)
 	}
-}
-
-func TestIgnoreReason(t *testing.T) {
-	src := `package p
-
-func f(n int) int {
-	a := n + 1 //alel:ignore same result either way
-	b := n + 2 //alel:ignore
-	// alel:ignore  alone above
-	c := n + 3
-	/* alel:ignore block */ d := n + 4
-	/* alel:ignore two
-	   lines */
-	e := n + 5
-	return a + b + c + d + e
-}
-`
-	fset := token.NewFileSet()
-	f, err := parser.ParseFile(fset, "p.go", src, parser.ParseComments)
-	if err != nil {
-		t.Fatal(err)
-	}
-	info := &types.Info{Types: map[ast.Expr]types.TypeAndValue{}, Defs: map[*ast.Ident]types.Object{}, Uses: map[*ast.Ident]types.Object{}, Selections: map[*ast.SelectorExpr]*types.Selection{}}
-	if _, err := (&types.Config{Importer: stdImporter}).Check("p", fset, []*ast.File{f}, info); err != nil {
-		t.Fatal(err)
-	}
-	seen := map[int]string{}
-	for _, m := range mutant.Find(fset, f, []byte(src), info) {
-		if m.Arid == "alel:ignore" {
-			seen[m.Pos.Line] = m.IgnoreReason
-		}
-	}
-	assert.EqualText(t, fmt.Sprint(seen), `map[4:same result either way 5: 7:alone above 8:block 11:two lines]`)
 }
 
 func TestAridMain(t *testing.T) {

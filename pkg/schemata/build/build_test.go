@@ -19,7 +19,6 @@ import (
 	"github.com/ibrhmkoz/alel/pkg/schemata/build"
 )
 
-// pkg is a Go package on disk with its mutants found, as build wants it.
 type pkg struct {
 	dir     string
 	input   build.Input
@@ -118,8 +117,7 @@ func TestBuildLeavesOutWhatTheCallerSkips(t *testing.T) {
 
 func TestBuildDropsTheMutantsOnTheLinesTheCompilerNames(t *testing.T) {
 	t.Parallel()
-	// Shadowing _mutOrd fails the ROR line of b.go. The next attempt leaves
-	// that line out.
+	// Shadowing _mutOrd fails b.go's ROR line.
 	p := load(t, map[string]string{
 		"a.go": "package p\n\nfunc Good(x int) bool { return x < 5 }\n",
 		"b.go": "package p\n\nfunc Bad(x int) bool { _mutOrd := 0; _ = _mutOrd; return x > 0 }\n",
@@ -141,7 +139,6 @@ func TestBuildDropsTheMutantsOnTheLinesTheCompilerNames(t *testing.T) {
 func TestBuildGivesUpWhenNoMutantIsToBlame(t *testing.T) {
 	t.Parallel()
 	// Declaring _mutActive clashes with the runtime on a line with no mutant.
-	// Dropping mutants cannot help.
 	p := load(t, map[string]string{
 		"f.go": "package p\n\nvar _mutActive = 0\n\nfunc F(x int) bool { return x > _mutActive }\n",
 	}, []string{"f.go"}, ror)
@@ -172,8 +169,8 @@ func TestBuildGivesUpAfterFiveAttempts(t *testing.T) {
 	builds := 0
 	p.input.Build = func(_ context.Context, _, _, _ string) ([]byte, error) {
 		builds++
-		// Blames one more line each time. Functions start on line 3 and
-		// every other line after it. Each attempt drops one mutant.
+		// Functions sit on lines 3, 5, 7, ...
+		// Each build blames one new mutant.
 		return []byte(fmt.Sprintf("./a.go:%d:1: boom\n", 1+2*builds)), os.ErrInvalid
 	}
 	result, err := build.Schema(t.Context(), p.input)
@@ -240,8 +237,7 @@ func TestBuildFailsWhenTheWorkDirectoryIsAFile(t *testing.T) {
 
 func TestBuildDropsOnlyTheFileAndLineTheCompilerNames(t *testing.T) {
 	t.Parallel()
-	// The compiler blames b.go line 5. Mutants on a.go line 3 and b.go line
-	// 3 stay.
+	// b.go line 5 fails to compile. a.go line 3 and b.go line 3 stay.
 	p := load(t, map[string]string{
 		"a.go": "package p\n\nfunc A(x int) bool { return x < 5 }\n",
 		"b.go": "package p\n\nfunc Good(x int) bool { return x < 7 }\n\nfunc Bad(x int) bool { _mutOrd := 0; _ = _mutOrd; return x > 0 }\n",

@@ -22,11 +22,9 @@ import (
 
 // Env names the environment variables a program built from Embed reads.
 // Active holds the id of the mutant to run. Unset or 0 runs none.
-// Reach names a file. The program appends the id of each mutant whose site
-// runs, one per line. A test that never reaches a mutant cannot kill it.
-// It also appends minus the id of each mutant that would change a value
-// there. A mutant that never does cannot change what the test sees.
-// An empty name means SCHEMATA_ACTIVE or SCHEMATA_REACH.
+// Reach names a file with one mark per line. It logs a mutant's id when
+// its site runs. It logs minus the id when the mutant would change a value.
+// Empty names default to SCHEMATA_ACTIVE and SCHEMATA_REACH.
 type Env struct{ Active, Reach string }
 
 func (e Env) names() (active, reach string) {
@@ -52,9 +50,9 @@ func (e Env) Vars(id int, reach string) []string {
 // Embed returns file's source with its mutants built in.
 //
 // ids[i] is the id of Find's i-th mutant, 0 to leave it out. embedded[i]
-// reports whether it is in. Some cannot be: a constant context cannot call
-// a function, and a few types cannot pass through the helpers.
-// Every line stays on its line. Positions in panics do not move.
+// reports whether it is in. Constant contexts cannot call helpers, and some
+// types cannot pass through them. Every line stays on its line, keeping
+// panic and test line numbers unchanged.
 func Embed(fset *token.FileSet, file *ast.File, src []byte, info *types.Info, ids []int) (out []byte, embedded []bool) {
 	ms := mutant.Find(fset, file, src, info)
 	e := &embedder{fset: fset, src: src, info: info, groups: map[span][]*site{}, results: resultTypes(file, info), listed: listed(file)}
@@ -95,16 +93,15 @@ func Embed(fset *token.FileSet, file *ast.File, src []byte, info *types.Info, id
 }
 
 // cloned renders the file with each function that holds a site cloned.
-// The original body runs while no mutant of the function is active. Only the
-// function with the active mutant pays for the helpers, which stop inlining
-// and bounds check removal. A body with labels is not cloned.
+// The original body runs while no mutant of the function is active. Only
+// the active function pays for the helpers, which prevent inlining and
+// bounds-check removal.
 func (e *embedder) cloned(file *ast.File) string {
 	var b strings.Builder
 	at := 0
 	for _, d := range file.Decls {
 		fd, ok := d.(*ast.FuncDecl)
-		// Both bodies would declare each label, and a label cannot be
-		// declared twice in one function.
+		// Both bodies would declare each label, and Go forbids duplicate labels.
 		if !ok || fd.Body == nil || labeled(fd.Body) || redeclares(fd) {
 			continue
 		}
@@ -139,9 +136,9 @@ func (e *embedder) cloned(file *ast.File) string {
 	return b.String()
 }
 
-// redeclares reports whether fd's body assigns with := at its top level a
-// name its signature declares. Inside the clone's if, that := would make a
-// new variable. An earlier closure, a defer or a bare return would miss it.
+// redeclares reports whether fd's top-level body uses := on a signature
+// name. Inside the clone's if, that := would declare a new variable.
+// Earlier closures, defers or bare returns would miss it.
 func redeclares(fd *ast.FuncDecl) bool {
 	names := map[string]bool{}
 	for _, fields := range []*ast.FieldList{fd.Recv, fd.Type.Params, fd.Type.Results} {
@@ -234,8 +231,8 @@ func (e *embedder) span(s *site) span {
 	case *ast.IfStmt:
 		return e.spanOf(n.Cond)
 	case *ast.ReturnStmt:
-		// Find does not delete a return. This is an ERR site.
-		// Only the returned error changes.
+		// Find does not delete a return. This is an ERR site, and only the
+		// returned error changes.
 		return e.spanOf(n.Results[len(n.Results)-1])
 	}
 	return e.spanOf(s.node)
@@ -304,7 +301,6 @@ var (
 )
 
 // pure reports whether evaluating x can only compute a value or panic.
-// It calls no function but len and cap, and receives from no channel.
 // A mutant that skips a pure expression infects only by its value.
 func (e *embedder) pure(x ast.Expr) bool {
 	pure := true
@@ -386,8 +382,8 @@ func (e *embedder) embeddable(m mutant.Mutant) bool {
 		// returns error. Only a function returning error takes it as is.
 		return types.Identical(e.results[n], types.Universe.Lookup("error").Type())
 	case *ast.AssignStmt:
-		// A switch is a statement. So x += y in a for loop's post or an if's
-		// init cannot become one.
+		// A switch is a statement. x += y in a for post or if init cannot
+		// become one.
 		return e.listed[n]
 	case *ast.BinaryExpr:
 		if e.info.Types[n].Value != nil || e.typeParam(n.X) || e.typeParam(n.Y) || !e.unify(n.X, n.Y) {

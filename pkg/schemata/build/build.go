@@ -1,11 +1,10 @@
 // Package build compiles a Go package's test binary with many mutants
-// embedded (package schemata), whatever the compiler thinks of them.
+// embedded (package schemata).
 //
-// Some mutants cannot be embedded in a way that compiles. One may clash with
-// a name the runtime declares, or have a type a helper cannot take.
-// The compiler names the lines. Schema leaves the mutants on those lines out
-// and tries again, a few times. Then it gives up and builds no binary.
-// The caller builds each mutant on its own.
+// Some mutants fail to compile when embedded. One may clash with a runtime
+// name or use a type a helper cannot take. Schema drops mutants on lines
+// the compiler names and retries. If builds keep failing, it returns no
+// binary and the caller builds each mutant alone.
 package build
 
 import (
@@ -29,15 +28,14 @@ type File struct {
 	Name string // the file's path on disk
 	Src  []byte
 	AST  *ast.File
-	// Find has, for each mutant mutant.Find returns for the file, its index in
-	// Input.Mutants, or -1 if the caller left it out.
+	// Find maps each mutant from mutant.Find to its index in Input.Mutants,
+	// or -1 if left out.
 	Find []int
 }
 
-// Mutant is what Schema needs to know of one mutant.
-// ID switches it on. File is the base name, not the path, and Line is the
-// line, as the compiler names them. Skip leaves it out of the binary, even
-// if its file is embedded.
+// Mutant describes one mutant for Schema. ID switches it on. File (base name
+// only) and Line match the compiler's error output. Skip leaves it out of
+// the binary even when its file is embedded.
 type Mutant struct {
 	ID   int
 	File string
@@ -51,17 +49,16 @@ type Input struct {
 	Info    *types.Info
 	Package string
 	Dir     string
-	Work    string // a directory for the files Schema writes
-	// OldGo is set for a module that declares Go older than 1.21. The
-	// generic helpers need a build constraint there.
+	Work    string // directory for files Schema writes
+	// OldGo marks a module declaring Go older than 1.21, where generic
+	// helpers need a build constraint.
 	OldGo bool
-	// Env names the variables the built binary reads. The caller runs it with
-	// the same Env's Vars.
+	// Env names the variables the built binary reads. Run it with Env.Vars.
 	Env     schemata.Env
 	Files   []File
 	Mutants []Mutant
-	// Build builds the test binary of Dir at bin, with the overlay file,
-	// and returns the compiler's output. The caller's gate sits inside it.
+	// Build compiles Dir's test binary to bin using overlayFile and returns
+	// the compiler's output. Any concurrency gate sits inside it.
 	Build func(ctx context.Context, dir, bin, overlayFile string) ([]byte, error)
 }
 
@@ -69,14 +66,14 @@ type Input struct {
 type Result struct {
 	// Bin is the test binary, or "" when no attempt compiled.
 	Bin string
-	// Embedded says, for each of Input.Mutants, whether it is in Bin.
+	// Embedded reports, for each Input.Mutants entry, whether it is in Bin.
 	Embedded []bool
 	Attempts int
-	// Output is the compiler's output of the last build, when Bin is "".
+	// Output is the compiler's output from the last build when Bin is "".
 	Output []byte
 }
 
-// Count is how many of the mutants are in the binary.
+// Count returns how many mutants are in the binary.
 func (r Result) Count() int {
 	n := 0
 	for _, in := range r.Embedded {

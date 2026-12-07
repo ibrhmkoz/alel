@@ -1,11 +1,10 @@
 // Package adequacy measures how well a set of tests does against a kill
-// matrix, counting each fault the mutants stand for once.
+// matrix. It counts each fault once.
 //
-// A raw mutation score counts every mutant, so ten copies of an easy mutant
-// weigh ten times as much as one hard mutant. Score counts dominator mutants
-// instead (Kurtz, Ammann et al., FSE 2016): mutant A subsumes B when every
-// test that kills A also kills B, and the dominators are the mutants no
-// other mutant strictly subsumes, one per kill set.
+// A raw mutation score counts every mutant. Ten copies of an easy mutant
+// weigh ten times one hard mutant. Score counts dominator mutants instead
+// (Kurtz, Ammann et al., FSE 2016). A subsumes B when every test that kills A
+// also kills B. A dominator is a mutant no other mutant strictly subsumes.
 package adequacy
 
 import (
@@ -111,9 +110,9 @@ func (m *Matrix) Tests() int { return m.tests }
 // mutant order.
 func (m *Matrix) Dominators() []int { return slices.Clone(m.dominators) }
 
-// Mutants sharing a kill set form a class; a class is minimal when no other
-// class's kill set is a strict subset of its own. Quadratic in classes,
-// which stay in the low thousands for one repository.
+// Mutants with one kill set form a class. A class is minimal when no other
+// kill set is a strict subset of its own. It is quadratic in classes, which
+// stay in the low thousands.
 func (m *Matrix) findDominators() []int {
 	var classes []int // first mutant of each distinct, non-empty kill set
 	for i, k := range m.kills {
@@ -133,7 +132,7 @@ func (m *Matrix) findDominators() []int {
 	return dominators
 }
 
-// Score returns the share of dominators tests kill, 0 when there are none.
+// Score returns the share of dominators that tests kill. 0 means none exist.
 func (m *Matrix) Score(tests Set) float64 {
 	if len(m.dominators) == 0 {
 		return 0
@@ -147,10 +146,10 @@ func (m *Matrix) Score(tests Set) float64 {
 	return float64(killed) / float64(len(m.dominators))
 }
 
-// Adequate returns a random test set that kills every killable mutant
-// among mutants: it visits them in random order and, for each one not yet
-// killed, adds a random test that kills it. This models a developer who
-// writes tests until the given mutants are dead.
+// Adequate returns a random test set that kills every killable mutant in
+// mutants. It visits them in random order. For each one not yet killed, it
+// adds a random test that kills it. This models a developer who writes tests
+// until the mutants are dead.
 func (m *Matrix) Adequate(mutants []int, r *rand.Rand) Set {
 	order := slices.Clone(mutants)
 	r.Shuffle(len(order), func(i, j int) { order[i], order[j] = order[j], order[i] })
@@ -166,10 +165,9 @@ func (m *Matrix) Adequate(mutants []int, r *rand.Rand) Set {
 	return tests
 }
 
-// Coupled returns, in order, the mutants that tests in frt kill and no
-// other test does. With frt the tests a fix added, which fail on the code
-// before it, these are the mutants that stood for the fault: the suite
-// before the fix could not kill them either (Just et al., FSE 2014).
+// Coupled returns the mutants that tests in frt kill and no other test does.
+// With frt the tests a fix added, these stood for the fault. The old suite
+// could not kill them either (Just et al., FSE 2014).
 func (m *Matrix) Coupled(frt Set) []int {
 	coupled := []int{}
 	for i, k := range m.kills {
@@ -180,14 +178,12 @@ func (m *Matrix) Coupled(frt Set) []int {
 	return coupled
 }
 
-// Outcome is how well tests written against a subset of mutants do against
-// all of them.
+// Outcome is how well tests written for some mutants do against all of them.
 type Outcome struct {
 	Mutants, Total int
-	// Tests is the mean size of the adequate test sets.
-	Tests float64
-	// Score is their mean Score; Random is the mean Score of random test
-	// sets of the same sizes, which controls for test set size.
+	Tests          float64
+	// Random is the mean Score of random sets of the same sizes. It controls
+	// for set size.
 	Score, Random float64
 }
 
@@ -195,9 +191,9 @@ func (o Outcome) String() string {
 	return fmt.Sprintf("mutants %d/%d · tests %.2f · score %.2f · random tests %.2f", o.Mutants, o.Total, o.Tests, o.Score, o.Random)
 }
 
-// Simulate runs the selective mutation protocol runs times: build a test set
-// adequate for mutants, score it on all mutants, and score a random test set
-// of the same size beside it.
+// Simulate runs the selective mutation protocol runs times. Each run builds an
+// adequate set for mutants and scores it on all mutants. A random set of the
+// same size is scored beside it.
 func (m *Matrix) Simulate(mutants []int, runs int, r *rand.Rand) Outcome {
 	o := Outcome{Mutants: len(mutants), Total: len(m.kills)}
 	for range runs {

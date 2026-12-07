@@ -122,8 +122,8 @@ func TestRun(t *testing.T) {
 		  TestEnv            pass    started true  reported true  passed true
 	`)
 
-	// A panic ends the binary once the panicking subtest has reported:
-	// its sibling never starts, and unreported, takes the run's outcome.
+	// A panic ends the binary. The sibling never starts. It takes the run's
+	// outcome.
 	r = gotest.Run(ctx, bin, gotest.Options{Dir: dir, Tests: []string{"TestPanics"}})
 	assert.EqualText(t, show(r, "TestPanics/first", "TestPanics/never"), `
 		ok false, timed out false, reported [TestPanics/first TestPanics]
@@ -131,9 +131,8 @@ func TestRun(t *testing.T) {
 		  TestPanics/never   fail    started false reported false passed false
 	`)
 
-	// Tests run in source order, whatever order Tests gives. FailFast
-	// stops at the first failure, TestOne/fails: TestOne/skips and TestEnv
-	// never start. Without it, every test runs.
+	// Tests run in source order, whatever order Tests gives. FailFast stops at
+	// TestOne/fails. TestOne/skips and TestEnv never start.
 	both := []string{"TestEnv", "TestOne"}
 	r = gotest.Run(ctx, bin, gotest.Options{Dir: dir, Tests: both, FailFast: true})
 	assert.EqualText(t, show(r, "TestEnv"), `

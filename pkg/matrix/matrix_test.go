@@ -9,7 +9,6 @@ import (
 	"github.com/ibrhmkoz/alel/pkg/matrix"
 )
 
-// show prints each mutant's verdict, pass count and the tests that passed.
 func show(m *matrix.Matrix) string {
 	verdicts, passed, passedBy := m.Verdicts(), m.Passed(), m.PassedBy()
 	var b strings.Builder
@@ -82,8 +81,6 @@ func TestSurvivorAfterASkippedTestIsSurvived(t *testing.T) {
 	`)
 }
 
-// A verdict reused from the cache brings its count and names along. Names
-// come in test order after them.
 func TestPassedAddsToACachedCount(t *testing.T) {
 	t.Parallel()
 	m := &matrix.Matrix{
@@ -93,7 +90,7 @@ func TestPassedAddsToACachedCount(t *testing.T) {
 			{MutantID: 1, TestID: 3, Status: matrix.Survived},
 			{MutantID: 1, TestID: 1, Status: matrix.Survived},
 			{MutantID: 1, TestID: 2, Status: matrix.Killed},
-			// Passed counts it; PassedBy names only tests in the matrix.
+			// Passed counts it. PassedBy names only tests in the matrix.
 			{MutantID: 1, TestID: 9, Status: matrix.Survived},
 		},
 	}
@@ -159,8 +156,6 @@ func TestStringSeparatesPackagesWithABlankLine(t *testing.T) {
 	}
 }
 
-// A mutant with a Verdict has its outcome without any result: it comes from
-// a run whose tests the matrix does not hold.
 func TestVerdictOfAMutantNeedsNoResult(t *testing.T) {
 	t.Parallel()
 	m := &matrix.Matrix{
@@ -183,8 +178,6 @@ func TestVerdictOfAMutantNeedsNoResult(t *testing.T) {
 	`)
 }
 
-// Results still fold on top of a Verdict, the way they do on the
-// verdict a mutant starts with otherwise.
 func TestResultsFoldOnTopOfAVerdict(t *testing.T) {
 	t.Parallel()
 	m := &matrix.Matrix{

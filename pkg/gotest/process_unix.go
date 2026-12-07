@@ -9,9 +9,8 @@ import (
 	"time"
 )
 
-// command starts name in a process group of its own, so that cancelling ctx
-// kills whatever the process started too: a mutant can make a test leak a
-// child that loops forever, and killing the test alone would orphan it.
+// command starts name in its own process group. Cancel kills the group.
+// A mutant can make a test leak a child that loops forever.
 func command(ctx context.Context, name string, args ...string) *exec.Cmd {
 	cmd := exec.CommandContext(ctx, name, args...)
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
@@ -21,8 +20,7 @@ func command(ctx context.Context, name string, args ...string) *exec.Cmd {
 	return cmd
 }
 
-// output runs cmd from command and kills its process group once it exits,
-// so that children it left behind do not outlive it.
+// output kills the process group after cmd exits. Leaked children die too.
 func output(cmd *exec.Cmd) ([]byte, error) {
 	out, err := cmd.Output()
 	if cmd.Process != nil {

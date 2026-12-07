@@ -8,8 +8,8 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/ibrhmkoz/alel/internal/matrix"
 	"github.com/ibrhmkoz/alel/pkg/adequacy"
+	"github.com/ibrhmkoz/alel/pkg/matrix"
 )
 
 // The metric's frozen constants. T0 is the naive exhaustive runner's time

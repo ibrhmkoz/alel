@@ -21,9 +21,9 @@ import (
 	"path/filepath"
 	"slices"
 
-	"github.com/ibrhmkoz/alel/internal/matrix"
 	"github.com/ibrhmkoz/alel/pkg/fingerprint"
 	"github.com/ibrhmkoz/alel/pkg/gotest"
+	"github.com/ibrhmkoz/alel/pkg/matrix"
 )
 
 // v2 added cachedMutant.Passed, v3 cachedMutant.PassedBy.

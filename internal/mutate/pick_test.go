@@ -11,10 +11,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/ibrhmkoz/alel/internal/matrix"
 	"github.com/ibrhmkoz/alel/internal/mutate"
 	"github.com/ibrhmkoz/alel/internal/mutate/kill"
 	"github.com/ibrhmkoz/alel/pkg/assert"
+	"github.com/ibrhmkoz/alel/pkg/matrix"
 )
 
 func TestPick(t *testing.T) {

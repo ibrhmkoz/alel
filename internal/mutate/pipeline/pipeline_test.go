@@ -14,13 +14,13 @@ import (
 
 	"golang.org/x/tools/go/packages"
 
-	"github.com/ibrhmkoz/alel/internal/matrix"
 	"github.com/ibrhmkoz/alel/internal/mutant"
 	"github.com/ibrhmkoz/alel/internal/mutate/cache"
 	"github.com/ibrhmkoz/alel/internal/mutate/kill"
 	"github.com/ibrhmkoz/alel/internal/mutate/pipeline"
 	"github.com/ibrhmkoz/alel/pkg/assert"
 	"github.com/ibrhmkoz/alel/pkg/fingerprint"
+	"github.com/ibrhmkoz/alel/pkg/matrix"
 )
 
 const discountGo = `package disc

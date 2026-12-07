@@ -9,8 +9,8 @@ import (
 	"reflect"
 	"testing"
 
-	"github.com/ibrhmkoz/alel/internal/overlay"
 	"github.com/ibrhmkoz/alel/pkg/gotest"
+	"github.com/ibrhmkoz/alel/pkg/overlay"
 )
 
 func TestWritePutsEachReplacementInWorkAndNamesItInTheOverlay(t *testing.T) {

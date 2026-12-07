@@ -7,10 +7,10 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/ibrhmkoz/alel/internal/matrix"
 	"github.com/ibrhmkoz/alel/internal/mutate/cache"
 	"github.com/ibrhmkoz/alel/pkg/assert"
 	"github.com/ibrhmkoz/alel/pkg/fingerprint"
+	"github.com/ibrhmkoz/alel/pkg/matrix"
 )
 
 type printer string

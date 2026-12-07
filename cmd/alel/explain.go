@@ -9,7 +9,7 @@ import (
 	"strings"
 
 	"github.com/ibrhmkoz/alel/internal/alel"
-	"github.com/ibrhmkoz/alel/internal/matrix"
+	"github.com/ibrhmkoz/alel/pkg/matrix"
 )
 
 // parseExplainTarget splits "file:line" into the file's absolute path, relative

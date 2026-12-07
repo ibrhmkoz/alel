@@ -14,9 +14,9 @@ import (
 	"slices"
 	"time"
 
-	"github.com/ibrhmkoz/alel/internal/matrix"
 	"github.com/ibrhmkoz/alel/internal/schemata"
 	"github.com/ibrhmkoz/alel/pkg/gotest"
+	"github.com/ibrhmkoz/alel/pkg/matrix"
 )
 
 // Run runs the top-level test top of the unmutated binary once. If reach is

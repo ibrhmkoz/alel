@@ -7,8 +7,8 @@ import (
 	"testing"
 
 	"github.com/ibrhmkoz/alel/internal/alel"
-	"github.com/ibrhmkoz/alel/internal/matrix"
 	"github.com/ibrhmkoz/alel/pkg/assert"
+	"github.com/ibrhmkoz/alel/pkg/matrix"
 )
 
 func TestExplain(t *testing.T) {

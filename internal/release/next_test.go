@@ -12,7 +12,7 @@ import (
 )
 
 func TestNext(t *testing.T) {
-	code := commit{files: []string{"internal/matrix/matrix.go"}}
+	code := commit{files: []string{"pkg/matrix/matrix.go"}}
 	docs := commit{files: []string{"docs/DATA.md", "README.md", "docs/data/glob/mutants.ndjson.gz"}}
 	with := func(c commit, releases ...string) commit { c.releases = releases; return c }
 	var b strings.Builder

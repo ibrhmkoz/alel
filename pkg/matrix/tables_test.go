@@ -10,7 +10,7 @@ import (
 	"reflect"
 	"testing"
 
-	"github.com/ibrhmkoz/alel/internal/matrix"
+	"github.com/ibrhmkoz/alel/pkg/matrix"
 )
 
 func TestReadWrite(t *testing.T) {

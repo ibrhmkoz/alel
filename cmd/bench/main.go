@@ -38,7 +38,7 @@ import (
 
 	"golang.org/x/mod/modfile"
 
-	"github.com/ibrhmkoz/alel/internal/matrix"
+	"github.com/ibrhmkoz/alel/pkg/matrix"
 	"github.com/ibrhmkoz/alel/pkg/ndjson"
 )
 

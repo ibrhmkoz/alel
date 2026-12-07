@@ -51,8 +51,6 @@ func TestWritePutsEachReplacementInWorkAndNamesItInTheOverlay(t *testing.T) {
 	}
 }
 
-// Writing again, with other files, leaves the overlay as the last call said:
-// a half-written work directory from an earlier try does not matter.
 func TestWriteAgainReplacesTheOverlay(t *testing.T) {
 	t.Parallel()
 	work := t.TempDir()
@@ -111,8 +109,6 @@ func TestWriteFailsWhenTheOverlayCannotBeWritten(t *testing.T) {
 	}
 }
 
-// go build reads the overlay: the test binary built with it runs the
-// replacement, not the file on disk.
 func TestGoBuildRunsTheReplacement(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()
@@ -164,7 +160,6 @@ func TestWriteRefusesNamesThatWouldOverwriteEachOther(t *testing.T) {
 	}
 }
 
-// The same key again, with new bytes, is the retry of a schema build.
 func TestWriteAgainWithNewBytesForTheSameFile(t *testing.T) {
 	t.Parallel()
 	work := t.TempDir()
@@ -179,7 +174,6 @@ func TestWriteAgainWithNewBytesForTheSameFile(t *testing.T) {
 	}
 }
 
-// A replacement for a file that is not on disk adds it.
 func TestGoBuildAddsAFileThatIsNotOnDisk(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()

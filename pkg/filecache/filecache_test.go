@@ -46,10 +46,10 @@ func TestKeysHaveFilesOfTheirOwn(t *testing.T) {
 	}
 }
 
-// The file name is the first 16 bytes of sha256(key) in hex. Caches written
-// under it stay readable.
 func TestTheFileOfAKeyKeepsItsName(t *testing.T) {
 	t.Parallel()
+	// The name is the first 16 bytes of sha256(key) in hex.
+	// Changing it orphans caches on disk.
 	dir := t.TempDir()
 	filecache.Store[note]{Dir: dir}.Save("example.com/p", note{Text: "x"})
 	files, err := filepath.Glob(filepath.Join(dir, "*"))
@@ -73,7 +73,7 @@ func TestATornFileIsAMissAndTheNextSaveReplacesIt(t *testing.T) {
 	if err := os.WriteFile(files[0], []byte(`{"text": "first", "marks": [`), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	// Unmarshal fills the fields it read before it failed; Load must not.
+	// Unmarshal fills fields before it fails. Load must not return them.
 	if got, ok := store.Load("k"); ok || !reflect.DeepEqual(got, note{}) {
 		t.Fatalf("Load = %+v, %v; want the zero value and false", got, ok)
 	}
@@ -145,7 +145,6 @@ func TestAStoreWithoutADirectoryMissesAndWritesNothing(t *testing.T) {
 	}
 }
 
-// An empty directory is not the working directory.
 func TestAStoreWithoutADirectoryDoesNotReadTheWorkingDirectory(t *testing.T) {
 	t.Chdir(t.TempDir())
 	here := filecache.Store[note]{Dir: "."}

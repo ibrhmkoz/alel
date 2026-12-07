@@ -1,5 +1,5 @@
-// Package ndjson reads and writes newline-delimited JSON (NDJSON) streams and
-// files, transparently compressing and decompressing .gz files.
+// Package ndjson reads and writes newline-delimited JSON streams and files.
+// It gzips and gunzips files that end in .gz.
 package ndjson
 
 import (
@@ -42,9 +42,8 @@ func Decode[T any](r io.Reader) ([]T, error) {
 	}
 }
 
-// WriteFile writes rows to path as NDJSON, gzipping the output when path ends
-// in ".gz". Encoding happens in memory first so a marshal error leaves path
-// untouched.
+// WriteFile writes rows to path as NDJSON, gzipped when path ends in ".gz".
+// It encodes in memory first. A marshal error leaves path untouched.
 func WriteFile[T any](path string, rows []T) error {
 	var b bytes.Buffer
 	var w io.Writer = &b
@@ -62,9 +61,8 @@ func WriteFile[T any](path string, rows []T) error {
 	return os.WriteFile(path, b.Bytes(), 0o644)
 }
 
-// ReadFile reads NDJSON rows from path. When path does not exist and does not
-// end in ".gz", ReadFile falls back to path+".gz". Files ending in ".gz" are
-// gzip-decompressed.
+// ReadFile reads NDJSON rows from path. If path is missing and does not end
+// in ".gz", it tries path+".gz". It gunzips files that end in ".gz".
 func ReadFile[T any](path string) ([]T, error) {
 	f, err := os.Open(path)
 	if errors.Is(err, os.ErrNotExist) && !strings.HasSuffix(path, ".gz") {

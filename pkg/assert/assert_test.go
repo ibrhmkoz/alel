@@ -268,9 +268,8 @@ func showColors(s string) string {
 	).Replace(s)
 }
 
-// TestDemo fails on purpose to show what a failing diff looks like.
-// Run it with ASSERT_DEMO=1 go test ./pkg/assert -run TestDemo.
 func TestDemo(t *testing.T) {
+	// Fails on purpose to show a failing diff.
 	if os.Getenv("ASSERT_DEMO") != "1" {
 		t.Skip("set ASSERT_DEMO=1 to see a failing diff")
 	}

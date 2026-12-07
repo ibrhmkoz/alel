@@ -1,10 +1,11 @@
 // Package filecache keeps JSON values on disk, one file per key.
 //
-// A key may be any string, such as an import path: its file is named by a
-// hash of it. A write goes to a temp file first and is renamed into place,
-// so a reader never sees half a value. Saving is best effort: a cache that
-// cannot write costs time, not answers. A missing, unreadable or torn file
-// is a miss, and the next Save replaces it.
+// A key may be any string, such as an import path. A hash names its file.
+// A write goes to a temp file and is renamed into place. A reader never
+// sees half a value.
+//
+// Saving is best effort. A cache that cannot write costs time, not answers.
+// A missing, unreadable or torn file is a miss. The next Save replaces it.
 //
 // The zero Store has no directory. It misses every Load, saves nothing and
 // never reads the working directory.
@@ -18,7 +19,6 @@ import (
 	"path/filepath"
 )
 
-// Store is a directory of values of type T, one file per key.
 type Store[T any] struct {
 	Dir string
 }

@@ -102,8 +102,6 @@ func ExampleShellJoin() {
 	// 'bash' '-lc' 'echo "it'\''s $HOME"'
 }
 
-// A shell reads ShellJoin's line back as the same argv, whatever bytes
-// the arguments hold.
 func TestShellJoinRoundTripsThroughAShell(t *testing.T) {
 	f := func(argv []string) bool {
 		for i, a := range argv {

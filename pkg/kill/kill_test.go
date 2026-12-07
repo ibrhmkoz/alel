@@ -988,6 +988,7 @@ func TestATimeoutInABatchThatRepeatsIsATimeout(t *testing.T) {
 
 func TestAmbiguousFailureRunsEachTestAlone(t *testing.T) {
 	t.Parallel()
+	// TestP2 sleeps so both parallel tests are running when TestP1 crashes.
 	r := runner(t, "TestP1 1 crash\nTestP2 1 sleep\n")
 	r.FailFast = true
 	inner := r.RunBatch
@@ -1048,7 +1049,7 @@ func TestASlowTestsKillIsConfirmedAlone(t *testing.T) {
 			r.FailFast = true
 			r.Confirm = true
 			ts := tests("TestA")
-			ts[0].BaselineMS = 60
+			ts[0].BaselineMS = 60 // above fastTestMS (50 ms) so TestA runs alone
 			out, err := r.Tests(t.Context(), kill.Target{Mutant: matrix.Mutant{ID: 1, Compiled: true, Schema: c.schema}, Tests: ts})
 			if err != nil {
 				t.Fatal(err)
@@ -1157,6 +1158,7 @@ func TestACrashThatDoesNotRepeatLetsTheRestRun(t *testing.T) {
 
 func TestSettleCallsAKillThatDoesNotRepeatAloneFlaky(t *testing.T) {
 	t.Parallel()
+	// Fails initial and confirm runs, then passes in Settle.
 	r := runner(t, "TestA 1 failtwice\nTestA 0 failfirst\n")
 	r.Confirm = true
 	out, err := r.Tests(t.Context(), kill.Target{Mutant: matrix.Mutant{ID: 1, Compiled: true, Schema: true}, Tests: tests("TestA")})
@@ -1226,8 +1228,8 @@ func TestABinaryThatDiesBeforeAnyTestStartsKillsTheOnlyTestInTheBatch(t *testing
 	t.Parallel()
 	r := runner(t, "INIT 1 crash\n")
 	r.FailFast = true
-	// The wrong path makes the binary ask for the same batch again and again.
-	// A deadline ends it sooner than the test's limit. That counts as a kill.
+	// A broken single-test check loops forever on the same batch.
+	// A short deadline fails the test before alel's timeout, killing that mutant.
 	ctx, cancel := context.WithTimeout(t.Context(), 250*time.Millisecond)
 	defer cancel()
 	out, err := r.Tests(ctx, kill.Target{Mutant: matrix.Mutant{ID: 1, Compiled: true}, Tests: tests("TestA")})

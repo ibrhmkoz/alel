@@ -63,6 +63,7 @@ type Runner struct {
 
 // Target is one mutant and the tests to run against it.
 type Target struct {
+	// Set Mutant.Schema for a schema binary so Confirm checks the original.
 	Mutant matrix.Mutant
 	Tests  []matrix.Test
 	// Reached holds the top-level tests that ran Mutant's function in the

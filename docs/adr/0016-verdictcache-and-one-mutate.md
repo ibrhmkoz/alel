@@ -151,7 +151,7 @@ type Filter struct { Ignore string; Choose func(...); Pick func([]Candidate) int
 
 ### Naming
 
-`pkg/mutate` keeps its name, `pkg/verdictcache` and `pkg/baseline` are plain.
+`pkg/mutate` keeps its name, `pkg/filecache`, `pkg/replay` and `pkg/baseline` are plain.
 `pipeline` was a layer name and goes away.
 
 ## Left out on purpose

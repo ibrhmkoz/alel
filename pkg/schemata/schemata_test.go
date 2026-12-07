@@ -52,7 +52,7 @@ func Discount(price int, vip bool) int {
 	ms := mutant.Find(fset, f, []byte(src), info)
 	out, embedded := schemata.Embed(fset, f, []byte(src), info, sequential(len(ms)))
 	// Ids index the alternatives by operator: [6]int{<, <=, >, >=, ==, !=}
-	// and [5]int{+, -, *, /, %}; 0 marks the original.
+	// and [5]int{+, -, *, /, %}. 0 marks the original.
 	assert.EqualText(t, string(out), `
 		package p
 
@@ -470,9 +470,6 @@ func g() bool { return true }
 	`)
 }
 
-// TestEmbedClones checks function cloning exclusions (labels, signature
-// redeclarations) and that //line directives keep panic line numbers unchanged
-// in both copies.
 func TestEmbedClones(t *testing.T) {
 	t.Parallel()
 	src := `package main
@@ -610,8 +607,6 @@ func main() {
 	`)
 }
 
-// TestUnformatted checks that unformatted code like if(x>0){ keeps keywords
-// separated from inserted mutant tokens.
 func TestUnformatted(t *testing.T) {
 	src := `package p
 
@@ -669,8 +664,6 @@ func G(x int) error {
 	}
 }
 
-// TestReachConcurrent checks that concurrent goroutine marks never interleave
-// on the same line, which would lose marks and hide kills.
 func TestReachConcurrent(t *testing.T) {
 	t.Parallel()
 	src := `package main
@@ -723,10 +716,9 @@ func main() {
 	}
 }
 
-// TestOrdClasses checks that each operand comparison class marks its infected
-// alternatives before caching; ids index [<, <=, >, >=, ==, !=] with < original.
 func TestOrdClasses(t *testing.T) {
 	t.Parallel()
+	// Ids index [<, <=, >, >=, ==, !=]. The original is <.
 	src := `package main
 
 import "math"
@@ -782,7 +774,6 @@ func TestEnvVars(t *testing.T) {
 	assert.EqualText(t, fmt.Sprint(schemata.Env{}.Vars(3, "/tmp/reach")), "[SCHEMATA_ACTIVE=3 SCHEMATA_REACH=/tmp/reach]")
 }
 
-// The binary reads the variables Runtime was given, and no others.
 func TestRuntimeReadsTheNamesOfEnv(t *testing.T) {
 	t.Parallel()
 	src := `package main

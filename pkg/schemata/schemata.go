@@ -1,9 +1,8 @@
-// Package schemata builds many mutants into one Go source file, each
-// switched on at run time by its id (mutant schemata: Untch, Offutt and
-// Harrold, ISSTA 1993). One build then serves every mutant.
+// Package schemata builds many mutants into one Go source file. Each mutant
+// is switched on at run time by its id. One build serves every mutant
+// (mutant schemata: Untch, Offutt and Harrold, ISSTA 1993).
 //
-// Embed rewrites a file, and Runtime is the Go source the rewritten files
-// call.
+// Embed rewrites a file. Runtime is the Go source the rewritten files call.
 package schemata
 
 import (
@@ -22,12 +21,12 @@ import (
 )
 
 // Env names the environment variables a program built from Embed reads.
-// Active holds the id of the mutant the program runs; unset or 0 runs none.
-// Reach, set to a file, makes the program append to it the id of every
-// mutant whose site runs, one per line: a test that never reaches a mutant
-// cannot kill it. It appends minus the id of every mutant that would have
-// changed a value there, too: one that never does cannot change what the
-// test sees. An empty name is SCHEMATA_ACTIVE or SCHEMATA_REACH.
+// Active holds the id of the mutant to run. Unset or 0 runs none.
+// Reach names a file. The program appends the id of each mutant whose site
+// runs, one per line. A test that never reaches a mutant cannot kill it.
+// It also appends minus the id of each mutant that would change a value
+// there. A mutant that never does cannot change what the test sees.
+// An empty name means SCHEMATA_ACTIVE or SCHEMATA_REACH.
 type Env struct{ Active, Reach string }
 
 func (e Env) names() (active, reach string) {
@@ -39,9 +38,8 @@ func (e Env) String() string {
 	return "active=" + active + " reach=" + reach
 }
 
-// Vars returns the NAME=value entries that run mutant id, 0 for none, and,
-// if reach is not empty, write the reach file there. They belong in the
-// environment of a program Runtime was given e for.
+// Vars returns the NAME=value entries that run mutant id, 0 for none.
+// If reach is not empty, they also name the reach file.
 func (e Env) Vars(id int, reach string) []string {
 	activeName, reachName := e.names()
 	vars := []string{activeName + "=" + strconv.Itoa(id)}
@@ -51,16 +49,12 @@ func (e Env) Vars(id int, reach string) []string {
 	return vars
 }
 
-// Embed returns file's source with its mutants built in, each switched on
-// at run time by its id in Env.Active (mutant schemata: Untch, Offutt and
-// Harrold, ISSTA 1993). One build then serves every mutant.
+// Embed returns file's source with its mutants built in.
 //
 // ids[i] is the id of Find's i-th mutant, 0 to leave it out. embedded[i]
-// reports whether it is in; some cannot be: an expression in a constant
-// context cannot call a function, and a few types cannot pass through the
-// helpers. The output keeps every line on its line, so positions in
-// panics and test output do not move. It calls helpers that Runtime
-// defines.
+// reports whether it is in. Some cannot be: a constant context cannot call
+// a function, and a few types cannot pass through the helpers.
+// Every line stays on its line. Positions in panics do not move.
 func Embed(fset *token.FileSet, file *ast.File, src []byte, info *types.Info, ids []int) (out []byte, embedded []bool) {
 	ms := mutant.Find(fset, file, src, info)
 	e := &embedder{fset: fset, src: src, info: info, groups: map[span][]*site{}, results: resultTypes(file, info), listed: listed(file)}
@@ -100,15 +94,10 @@ func Embed(fset *token.FileSet, file *ast.File, src []byte, info *types.Info, id
 	return []byte(e.cloned(file)), embedded
 }
 
-// cloned renders the file with each function that holds a site cloned:
-// its body runs as written while no mutant of the function is active, and
-// as mutated otherwise, so that only the function with the active mutant
-// pays for the helpers, which keep the compiler from inlining and from
-// eliminating bounds checks. The original body stays on its lines; line
-// directives give the mutated copy the same positions, and the rest of
-// the file its own. Not cloned: a body with labels, since a label cannot
-// be declared twice in one function, and one that := assigns a name of
-// its signature at its top level (redeclares).
+// cloned renders the file with each function that holds a site cloned.
+// The original body runs while no mutant of the function is active. Only the
+// function with the active mutant pays for the helpers, which stop inlining
+// and bounds check removal. A body with labels is not cloned.
 func (e *embedder) cloned(file *ast.File) string {
 	var b strings.Builder
 	at := 0
@@ -146,11 +135,9 @@ func (e *embedder) cloned(file *ast.File) string {
 	return b.String()
 }
 
-// redeclares reports whether fd's body, at its top level, assigns with :=
-// a name its signature declares: a receiver, parameter or result. Inside
-// the clone's if, that := would declare a new variable instead, which a
-// closure made before it, a deferred function or a bare return would not
-// see.
+// redeclares reports whether fd's body assigns with := at its top level a
+// name its signature declares. Inside the clone's if, that := would make a
+// new variable. An earlier closure, a defer or a bare return would miss it.
 func redeclares(fd *ast.FuncDecl) bool {
 	names := map[string]bool{}
 	for _, fields := range []*ast.FieldList{fd.Recv, fd.Type.Params, fd.Type.Results} {
@@ -199,9 +186,7 @@ type alt struct {
 	id int
 }
 
-// rank orders sites that share a span from outermost to innermost: a
-// deleted statement guards everything in it, a condition wraps the
-// expression it is.
+// rank orders sites that share a span from outermost to innermost.
 func (s *site) rank() int {
 	switch {
 	case s.op == mutant.SDL: //alel:ignore >= is the same: no operator sorts after "SDL"
@@ -244,8 +229,8 @@ func (e *embedder) span(s *site) span {
 	case *ast.IfStmt:
 		return e.spanOf(n.Cond)
 	case *ast.ReturnStmt:
-		// Find does not delete a return, so this is an ERR site: only the
-		// returned error changes.
+		// Find does not delete a return. This is an ERR site.
+		// Only the returned error changes.
 		return e.spanOf(n.Results[len(n.Results)-1])
 	}
 	return e.spanOf(s.node)
@@ -281,7 +266,7 @@ func (e *embedder) wrap(sp span, g []*site) string {
 		s = e.binary(n, inner)
 		g = g[:len(g)-1]
 	case *ast.AssignStmt:
-		if inner.op == mutant.AOR { //alel:ignore <= is the same: only an AOR site sorts at or before "AOR"
+		if inner.op == mutant.AOR { //alel:ignore <= is the same: AOR sorts first
 			s = e.opAssign(n, inner)
 			g = g[:len(g)-1]
 			break
@@ -313,10 +298,9 @@ var (
 	arithmeticNames = []string{"_mutADD", "_mutSUB", "_mutMUL", "_mutQUO", "_mutREM"}
 )
 
-// pure reports whether evaluating x can do nothing but compute a value or
-// panic: it calls no function but len and cap and receives from no
-// channel. Skipping a pure expression that did not panic changes nothing
-// but its value, so a mutant that skips it infects only by that value.
+// pure reports whether evaluating x can only compute a value or panic.
+// It calls no function but len and cap, and receives from no channel.
+// A mutant that skips a pure expression infects only by its value.
 func (e *embedder) pure(x ast.Expr) bool {
 	pure := true
 	ast.Inspect(x, func(n ast.Node) bool {
@@ -393,7 +377,8 @@ func (e *embedder) embeddable(m mutant.Mutant) bool {
 	case *ast.IfStmt:
 		return e.isBool(n.Cond)
 	case *ast.ReturnStmt:
-		// Find never deletes a return, so this is an ERR site. _mutErr returns error; only a function returning error takes it as is.
+		// Find never deletes a return. This is an ERR site, and _mutErr
+		// returns error. Only a function returning error takes it as is.
 		return types.Identical(e.results[n], types.Universe.Lookup("error").Type())
 	case *ast.AssignStmt:
 		// A switch is a statement: x += y in a for loop's post or an if's
@@ -413,8 +398,8 @@ func (e *embedder) embeddable(m mutant.Mutant) bool {
 			return ok
 		}
 	case *ast.ExprStmt:
-		// panic as a block's last statement ends it; guarded, it does not,
-		// and the function would lack a return.
+		// A panic ends a block. Guarded, it does not, and the function
+		// would lack a return.
 		call, ok := n.X.(*ast.CallExpr)
 		if !ok {
 			return true
@@ -429,8 +414,8 @@ func (e *embedder) embeddable(m mutant.Mutant) bool {
 	return true
 }
 
-// isBool reports whether x is bool or untyped bool, the types the helpers
-// take and return; a named bool type would not convert.
+// isBool reports whether x is bool or untyped bool. The helpers take and
+// return these. A named bool type would not convert.
 func (e *embedder) isBool(x ast.Expr) bool {
 	t := e.info.TypeOf(x)
 	return t == types.Typ[types.Bool] || t == types.Typ[types.UntypedBool]
@@ -522,10 +507,10 @@ func resultTypes(file *ast.File, info *types.Info) map[*ast.ReturnStmt]types.Typ
 	return m
 }
 
-// WithGo121 returns src set to Go 1.21 by its build constraint, for a
-// module older than that: generic helpers need it, and 1.21 still keeps
-// the per-loop loop variables of older Go. A //line directive keeps every
-// line where it was. filename is the file's absolute path.
+// WithGo121 returns src with a go1.21 build constraint, for a module older
+// than that. The generic helpers need it. Go 1.21 still has the old
+// per-loop variables. A //line directive keeps every line in place.
+// filename is the file's absolute path.
 func WithGo121(src []byte, filename string) []byte {
 	for _, line := range bytes.SplitAfter(src, []byte("\n")) {
 		text := bytes.TrimSpace(line)
@@ -542,8 +527,8 @@ func WithGo121(src []byte, filename string) []byte {
 }
 
 // Runtime returns a file of package pkg that defines the helpers Embed's
-// output calls. It imports os, strconv and sync, so it cannot join a package
-// they depend on.
+// output calls. It imports os, strconv and sync. A package they depend on
+// cannot use it.
 func Runtime(pkg string, env Env) []byte {
 	active, reach := env.names()
 	return []byte(`// Code generated by mutant. DO NOT EDIT.

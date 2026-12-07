@@ -1,11 +1,11 @@
 // Package build compiles a Go package's test binary with many mutants
 // embedded (package schemata), whatever the compiler thinks of them.
 //
-// Some mutants cannot be embedded in a way that compiles: a name that the
-// runtime also declares, a type that a helper cannot take. The compiler
-// says which lines. Schema leaves the mutants on those lines out and tries
-// again, a few times. When that stops helping it gives up and builds no
-// binary, and the caller builds each mutant on its own.
+// Some mutants cannot be embedded in a way that compiles. One may clash with
+// a name the runtime declares, or have a type a helper cannot take.
+// The compiler names the lines. Schema leaves the mutants on those lines out
+// and tries again, a few times. Then it gives up and builds no binary.
+// The caller builds each mutant on its own.
 package build
 
 import (
@@ -35,10 +35,10 @@ type File struct {
 	Find []int
 }
 
-// Mutant is what Schema needs to know of one mutant: the id its helpers are
-// switched on by, the base name (not the path) and line of the file it is in,
-// as the compiler names them, and Skip to
-// leave it out of the binary (it may still be in a file that is embedded).
+// Mutant is what Schema needs to know of one mutant.
+// ID switches it on. File is the base name, not the path, and Line is the
+// line, as the compiler names them. Skip leaves it out of the binary, even
+// if its file is embedded.
 type Mutant struct {
 	ID   int
 	File string
@@ -53,8 +53,8 @@ type Input struct {
 	Package string // the package's name, for the runtime file
 	Dir     string // the package's directory
 	Work    string // a directory for the files Schema writes
-	// OldGo is set for a module that declares a Go version older than 1.21:
-	// the generic helpers need a build constraint to be callable.
+	// OldGo is set for a module that declares Go older than 1.21. The
+	// generic helpers need a build constraint there.
 	OldGo bool
 	// Env names the variables the built binary reads. The caller runs it with
 	// the same Env's Vars.

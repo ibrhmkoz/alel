@@ -26,8 +26,8 @@ type pkg struct {
 	mutants []mutant.Mutant
 }
 
-// load writes files into a new module and finds the mutants of each, in file
-// name order, keeping those that keep says to.
+// load writes files into a new module and finds the mutants of each in file
+// name order. keep filters them.
 func load(t *testing.T, files map[string]string, names []string, keep func(mutant.Mutant) bool) pkg {
 	t.Helper()
 	dir := t.TempDir()
@@ -118,10 +118,10 @@ func TestBuildLeavesOutWhatTheCallerSkips(t *testing.T) {
 	}
 }
 
-// Shadowing _mutOrd makes the ROR line of b.go fail the schema build. The
-// next attempt leaves that line out and b.go stays in.
 func TestBuildDropsTheMutantsOnTheLinesTheCompilerNames(t *testing.T) {
 	t.Parallel()
+	// Shadowing _mutOrd fails the ROR line of b.go. The next attempt leaves
+	// that line out.
 	p := load(t, map[string]string{
 		"a.go": "package p\n\nfunc Good(x int) bool { return x < 5 }\n",
 		"b.go": "package p\n\nfunc Bad(x int) bool { _mutOrd := 0; _ = _mutOrd; return x > 0 }\n",
@@ -140,10 +140,10 @@ func TestBuildDropsTheMutantsOnTheLinesTheCompilerNames(t *testing.T) {
 	}
 }
 
-// Declaring _mutActive collides with the runtime, on a line with no mutant:
-// dropping mutants cannot help, so Build gives up on the first attempt.
 func TestBuildGivesUpWhenNoMutantIsToBlame(t *testing.T) {
 	t.Parallel()
+	// Declaring _mutActive clashes with the runtime on a line with no mutant.
+	// Dropping mutants cannot help.
 	p := load(t, map[string]string{
 		"f.go": "package p\n\nvar _mutActive = 0\n\nfunc F(x int) bool { return x > _mutActive }\n",
 	}, []string{"f.go"}, ror)
@@ -174,8 +174,8 @@ func TestBuildGivesUpAfterFiveAttempts(t *testing.T) {
 	builds := 0
 	p.input.Build = func(_ context.Context, _, _, _ string) ([]byte, error) {
 		builds++
-		// Blames one more line each time: the functions start on line 3 and
-		// every other line after it, so each attempt drops one mutant.
+		// Blames one more line each time. Functions start on line 3 and
+		// every other line after it. Each attempt drops one mutant.
 		return []byte(fmt.Sprintf("./a.go:%d:1: boom\n", 1+2*builds)), os.ErrInvalid
 	}
 	result, err := build.Schema(t.Context(), p.input)
@@ -240,10 +240,10 @@ func TestBuildFailsWhenTheWorkDirectoryIsAFile(t *testing.T) {
 	}
 }
 
-// Two files: the compiler blames b.go line 3, a.go also has a mutant on line 3
-// and another on an earlier line of b.go.
 func TestBuildDropsOnlyTheFileAndLineTheCompilerNames(t *testing.T) {
 	t.Parallel()
+	// The compiler blames b.go line 3. a.go also has a mutant on line 3.
+	// b.go has another on an earlier line.
 	p := load(t, map[string]string{
 		"a.go": "package p\n\nfunc A(x int) bool { return x < 5 }\n",
 		"b.go": "package p\n\nfunc Good(x int) bool { return x < 7 }\n\nfunc Bad(x int) bool { _mutOrd := 0; _ = _mutOrd; return x > 0 }\n",
@@ -259,8 +259,6 @@ func TestBuildDropsOnlyTheFileAndLineTheCompilerNames(t *testing.T) {
 	}
 }
 
-// A mutant the caller skipped is not to blame, even on the line the compiler
-// names: dropping it would waste an attempt.
 func TestBuildDoesNotRetryForAMutantThatIsNotInTheBinary(t *testing.T) {
 	t.Parallel()
 	p := load(t, map[string]string{"a.go": "package p\n\nfunc A(x int) bool { return x > 0 }\n"}, []string{"a.go"}, ror)
@@ -278,7 +276,6 @@ func TestBuildDoesNotRetryForAMutantThatIsNotInTheBinary(t *testing.T) {
 	}
 }
 
-// The id a mutant is given is the one that switches it on.
 func TestBuildSwitchesAMutantOnByItsId(t *testing.T) {
 	t.Parallel()
 	p := load(t, map[string]string{
@@ -298,7 +295,6 @@ func TestBuildSwitchesAMutantOnByItsId(t *testing.T) {
 	}
 }
 
-// The names the binary reads are the names of Input.Env.
 func TestBuildReadsTheMutantFromTheNamesOfEnv(t *testing.T) {
 	t.Parallel()
 	p := load(t, map[string]string{
@@ -340,8 +336,6 @@ func TestBuildShimsOnlyOldModules(t *testing.T) {
 	}
 }
 
-// A file with no mutant in the binary is not replaced: the compiler reads it
-// from disk.
 func TestBuildReplacesOnlyTheFilesThatHoldAMutant(t *testing.T) {
 	t.Parallel()
 	p := load(t, map[string]string{

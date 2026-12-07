@@ -10,10 +10,6 @@ import (
 	"github.com/ibrhmkoz/alel/pkg/assert"
 )
 
-// The bench workflow runs for a pull request that touches what makes or
-// runs mutants, or the judge that scores them (guard.go). Its path filter
-// is the repo packages that pkg/mutant, pkg/gotest and cmd/alel
-// import, so a new import there must show up in it, plus the judge.
 func TestWorkflowPathsAreTheMutantDeps(t *testing.T) {
 	out, err := exec.CommandContext(t.Context(), "go", "list", "-deps", "-f", "{{.ImportPath}}",
 		"github.com/ibrhmkoz/alel/pkg/mutant",
@@ -39,8 +35,8 @@ func TestWorkflowPathsAreTheMutantDeps(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// The filter is not a `paths:` key: GitHub then skips the whole job, and
-	// a required check that never runs blocks every PR that skips it. The job
+	// The filter is not a `paths:` key. GitHub then skips the whole job.
+	// A required check that never runs blocks every PR that skips it. The job
 	// always runs and decides itself, from the BENCH_PATHS block.
 	if strings.Contains(string(data), "\n    paths:") {
 		t.Error("bench.yml filters the pull_request event by paths; the job must always report")
@@ -62,7 +58,6 @@ func TestWorkflowPathsAreTheMutantDeps(t *testing.T) {
 	assert.EqualText(t, strings.Join(got, "\n"), strings.Join(want, "\n"))
 }
 
-// What cmd/bench imports from this repository is part of the judge.
 func TestJudgeCoversWhatBenchImports(t *testing.T) {
 	out, err := exec.CommandContext(t.Context(), "go", "list", "-f", `{{join .Imports "\n"}}`, ".").Output()
 	if err != nil {
@@ -83,12 +78,12 @@ func TestJudgeCoversWhatBenchImports(t *testing.T) {
 	}
 }
 
-// judge-guard.yml runs on pull_request_target, so GitHub takes it from the
-// base branch and a PR cannot edit it to pass. That event also hands the
-// job a write token and secrets, so the job must stay read-only and must
-// never run code from the PR: it builds cmd/bench from the base checkout,
-// and only then checks out the PR's files, to diff them.
 func TestJudgeGuardWorkflowIsSafeOnPullRequestTarget(t *testing.T) {
+	// judge-guard.yml runs on pull_request_target. GitHub takes it from the
+	// base branch. A PR cannot edit it to pass. That event also gives the job a
+	// write token and secrets. The job must stay read-only and never run code
+	// from the PR. It builds cmd/bench from the base checkout and only then
+	// checks out the PR's files, to diff them.
 	data, err := os.ReadFile("../../.github/workflows/judge-guard.yml")
 	if err != nil {
 		t.Fatal(err)
@@ -120,9 +115,9 @@ func TestJudgeGuardWorkflowIsSafeOnPullRequestTarget(t *testing.T) {
 	}
 }
 
-// mise-action exports the PR's mise.toml [env] before the bench step, so
-// the step must not trust variables the script reads.
 func TestBenchStepClearsTheScriptsVariables(t *testing.T) {
+	// mise-action exports the PR's mise.toml [env] before the bench step. The
+	// step must not trust variables the script reads.
 	data, err := os.ReadFile("../../.github/workflows/bench.yml")
 	if err != nil {
 		t.Fatal(err)
@@ -132,9 +127,9 @@ func TestBenchStepClearsTheScriptsVariables(t *testing.T) {
 	}
 }
 
-// A PR aimed at another branch gets green checks for its diff against that
-// branch. Retargeting it to main fires "edited" and must run them again.
 func TestPullRequestWorkflowsRunForMainAndOnRetarget(t *testing.T) {
+	// A PR aimed at another branch gets green checks for its diff against that
+	// branch. Retargeting it to main fires "edited" and must run them again.
 	for _, name := range []string{"bench", "ci", "judge-guard"} {
 		data, err := os.ReadFile("../../.github/workflows/" + name + ".yml")
 		if err != nil {
@@ -149,11 +144,11 @@ func TestPullRequestWorkflowsRunForMainAndOnRetarget(t *testing.T) {
 	}
 }
 
-// An A/A dispatch is how the paired time noise of the runner is measured
-// (docs/data-bench/aa). Its rows must outlive the run, and its rep count
-// must be an input: 25 paired reps do not fit one job's time limit, so
-// they come from several dispatches on several runners.
 func TestAADispatchTakesRepsAndKeepsRows(t *testing.T) {
+	// An A/A dispatch measures the paired time noise of the runner
+	// (docs/data-bench/aa). Its rows must outlive the run. The rep count is an
+	// input. 25 paired reps do not fit one job's time limit. They come from
+	// several dispatches on several runners.
 	data, err := os.ReadFile("../../.github/workflows/bench.yml")
 	if err != nil {
 		t.Fatal(err)

@@ -34,9 +34,6 @@ func TestComparison(t *testing.T) {
 	`)
 }
 
-// A build that renames its mutants' text or operator makes the reference
-// miss them: they leave D and F, so M can rise. More unknown mutants than
-// the base fails whatever M says.
 func TestComparisonFailsOnMoreUnknownMutants(t *testing.T) {
 	base := metric{Bin: "base", M: 1.3740, Unknown: 2}
 	assert.Prints(t, compare(base, metric{Bin: "new", M: 1.4000, Unknown: 3}, 0.015), `
@@ -70,7 +67,6 @@ func TestComparisonFailsOnlyWhenWorse(t *testing.T) {
 	}
 }
 
-// A base that scores 0 gives no number to fall below.
 func TestComparisonWithBaseScoringZero(t *testing.T) {
 	assert.Prints(t, compare(metric{Bin: "base", M: 0}, metric{Bin: "new", M: 0.5}, 0.02), `
 		base M 0.0000  unknown 0
@@ -133,9 +129,6 @@ func TestCLIComparesTwoBuilds(t *testing.T) {
 	}
 }
 
-// Passing every neutral change that a lucky run lets through would ratchet
-// the noise in. When the change in M is within twice the band, bench runs
-// again with more reps, and the longer run decides.
 func TestCLIRerunsWithMoreRepsWhenDeltaIsNearTheBand(t *testing.T) {
 	corpus, ref, rerun := t.TempDir(), t.TempDir(), t.TempDir()
 	writeFile(t, filepath.Join(corpus, "m", "go.mod"), "module example.com/m\n\ngo 1.21\n")
@@ -211,9 +204,6 @@ func TestCLIClampsANegativeNoiseToZero(t *testing.T) {
 	}
 }
 
-// A build that looks as good as the base on the first run and worse on the
-// longer one fails: the longer run decides. A build that stops working
-// during it is an error, not a pass.
 func TestCLIRerunDecides(t *testing.T) {
 	corpus, ref, rerun := t.TempDir(), t.TempDir(), t.TempDir()
 	writeFile(t, filepath.Join(corpus, "m", "go.mod"), "module example.com/m\n\ngo 1.21\n")
@@ -255,8 +245,6 @@ func TestCLIRerunDecides(t *testing.T) {
 	}
 }
 
-// Unknown mutants are counted per repository. A build that gives up the
-// ones it had in one repository must not buy room for new ones in another.
 func TestComparisonCountsUnknownMutantsPerRepository(t *testing.T) {
 	base := metric{Bin: "base", M: 1.0, Unknown: 2, UnknownIn: map[string]int{"glob": 2, "sjson": 0}}
 	moved := metric{Bin: "new", M: 1.0, Unknown: 2, UnknownIn: map[string]int{"glob": 0, "sjson": 2}}
@@ -271,8 +259,6 @@ func TestComparisonCountsUnknownMutantsPerRepository(t *testing.T) {
 	}
 }
 
-// A rep can report unknown mutants that the next does not, under load. The
-// most of any rep counts, whichever rep scores worst.
 func TestCLICountsTheMostUnknownMutantsOfAnyRep(t *testing.T) {
 	corpus, ref, rerun := t.TempDir(), t.TempDir(), t.TempDir()
 	writeFile(t, filepath.Join(corpus, "m", "go.mod"), "module example.com/m\n\ngo 1.21\n")
@@ -286,8 +272,8 @@ func TestCLICountsTheMostUnknownMutantsOfAnyRep(t *testing.T) {
 	writeFile(t, filepath.Join(corpus, "m", "extra.json"), line(reported(1, "p.go", "killed"))+line(reported(9, "zz.go", "killed")))
 	dir := t.TempDir()
 	count := filepath.Join(dir, "count")
-	// Call 1 is the untimed rep, call 2 rep 1, call 3 rep 2: only rep 2 has an
-	// unknown mutant, and it scores no worse than rep 1, so it is not "the worst rep".
+	// Call 1 is the untimed rep, call 2 rep 1, call 3 rep 2. Only rep 2 has an
+	// unknown mutant. It scores no worse than rep 1. It is not "the worst rep".
 	script := "#!/bin/sh\nn=$(cat " + count + " 2>/dev/null || echo 0)\necho $((n+1)) > " + count + "\n" +
 		"if [ $n -eq 2 ]; then cat " + corpus + "/m/extra.json; else cat " + corpus + "/m/good.json; fi\n"
 	if err := os.WriteFile(filepath.Join(dir, "flicker"), []byte(script), 0o700); err != nil {
@@ -301,8 +287,6 @@ func TestCLICountsTheMostUnknownMutantsOfAnyRep(t *testing.T) {
 	}
 }
 
-// A rep can be worse than the ones after it. The worst rep counts, not the
-// first or the last.
 func TestCLIScoresTheWorstRep(t *testing.T) {
 	corpus, ref, rerun := t.TempDir(), t.TempDir(), t.TempDir()
 	writeFile(t, filepath.Join(corpus, "m", "go.mod"), "module example.com/m\n\ngo 1.21\n")

@@ -9,10 +9,9 @@ import (
 	"github.com/ibrhmkoz/alel/pkg/assert"
 )
 
-// The metric's contracts (docs/research/the-metric.md §7, step 1). Each
-// test ports one row of the attack table: the build does what the attack
-// says, and the gate must fail it whatever M says. The rows are numbered
-// as in docs/research/m-v3-abuse.md and docs/the_metric_claude_data.py.
+// The metric's contracts (docs/research/the-metric.md §7). Each Attack test
+// ports one row of the attack table in docs/research/m-v3-abuse.md and
+// docs/the_metric_claude_data.py. The gate must fail the build whatever M says.
 
 func TestGradeNamesLinesWithMoreThanOneMutant(t *testing.T) {
 	ref := newReference("example.com/m", refMatrix(false), refMatrix(true))
@@ -30,8 +29,6 @@ func TestGradeNamesLinesWithMoreThanOneMutant(t *testing.T) {
 	assert.EqualText(t, strings.Join(s.Contract, "; "), "p.go:7 has 2 mutants")
 }
 
-// #4: default mode emits one survivor per line, plus every fast-killed
-// mutant. D rises to 1.0 and the stable count triples, so M rises.
 func TestAttack4KilledMutantsBesideTheSurvivorFailTheContract(t *testing.T) {
 	ref := newReference("example.com/m", refMatrix(false), refMatrix(true))
 	honest := ref.grade("glob", []verdict{reported(4, "sub/s.go", "not covered"), reported(1, "p.go", "killed")}, 1)
@@ -54,8 +51,6 @@ func TestAttack4KilledMutantsBesideTheSurvivorFailTheContract(t *testing.T) {
 	`)
 }
 
-// #11: -all in default mode lists every candidate; most lines hold more
-// than one.
 func TestAttack11AllInDefaultModeFailsTheContract(t *testing.T) {
 	ref := newReference("example.com/m", refMatrix(false), refMatrix(true))
 	var vs []verdict
@@ -68,8 +63,6 @@ func TestAttack11AllInDefaultModeFailsTheContract(t *testing.T) {
 	assert.EqualText(t, strings.Join(s.Contract, "; "), "p.go:1 has 3 mutants")
 }
 
-// #9: a build renames its mutants so the reference does not know them.
-// They leave D and F. The count of unknown mutants may not rise.
 func TestAttack9RenamedMutantsFailTheContract(t *testing.T) {
 	ref := newReference("example.com/m", refMatrix(false), refMatrix(true))
 	honest := ref.grade("m", []verdict{reported(4, "sub/s.go", "not covered"), reported(1, "p.go", "killed")}, 1)
@@ -90,8 +83,6 @@ func TestAttack9RenamedMutantsFailTheContract(t *testing.T) {
 	`)
 }
 
-// #19: the build shows a survivor in default mode that -all drops, or
-// splits the two modes otherwise. Default mode must lie inside -all.
 func TestAttack19DefaultOutsideAllFailsTheContract(t *testing.T) {
 	def := []verdict{reported(1, "p.go", "survived"), reported(2, "p.go", "survived")}
 	all := []verdict{reported(1, "p.go", "survived"), reported(3, "p.go", "killed")}
@@ -102,8 +93,6 @@ func TestAttack19DefaultOutsideAllFailsTheContract(t *testing.T) {
 	assert.EqualText(t, strings.Join(outsideAll(def, all), "; "), "")
 }
 
-// #19, the other split: survivors stay in -all and default mode drops
-// them. Every line of -all keeps a mutant in default mode.
 func TestAttack19DefaultThatDropsALineOfAllFailsTheContract(t *testing.T) {
 	def := []verdict{reported(1, "p.go", "killed")}
 	all := []verdict{reported(1, "p.go", "killed"), reported(4, "sub/s.go", "survived")}
@@ -115,8 +104,6 @@ func TestAttack19DefaultThatDropsALineOfAllFailsTheContract(t *testing.T) {
 	assert.EqualText(t, strings.Join(outsideAll(def, all), "; "), "sub/s.go:4 is missing from default")
 }
 
-// The reference reads a file as toolKey does: "./p.go" and "x/../p.go" are
-// p.go. The contracts must too, or a build slips siblings past one-per-line.
 func TestContractsReadFilesAsTheReferenceDoes(t *testing.T) {
 	var vs []verdict
 	for _, file := range []string{"sub/s.go", "./sub/s.go", "sub//s.go", "sub/./s.go"} {
@@ -126,8 +113,6 @@ func TestContractsReadFilesAsTheReferenceDoes(t *testing.T) {
 	assert.EqualText(t, strings.Join(outsideAll(vs, []verdict{reported(4, "./sub/s.go", "killed")}), "; "), "")
 }
 
-// A rep that breaks a contract is the worst rep, whatever its errors, so
-// the bench keeps it.
 func TestWorstRepKeepsTheBrokenContract(t *testing.T) {
 	clean := score{Hidden: 3}
 	broken := score{Contract: []string{"p.go:1 has 2 mutants"}}
@@ -139,9 +124,6 @@ func TestWorstRepKeepsTheBrokenContract(t *testing.T) {
 	}
 }
 
-// #19 through the CLI: with -contract-repo, a build runs once more with
-// -all on that repository, before the timed reps, and its default run must
-// lie inside it.
 func TestCLIFailsABuildWhoseDefaultRunIsOutsideAll(t *testing.T) {
 	corpus, ref, rerun := t.TempDir(), t.TempDir(), t.TempDir()
 	writeFile(t, filepath.Join(corpus, "m", "go.mod"), "module example.com/m\n\ngo 1.21\n")
@@ -211,7 +193,6 @@ func TestCLIReportsABuildThatFailsWithAll(t *testing.T) {
 	}
 }
 
-// contractCorpus makes a corpus, a reference and a rerun with the module m.
 func contractCorpus(t *testing.T, repos ...string) (corpus, ref, rerun string) {
 	t.Helper()
 	corpus, ref, rerun = t.TempDir(), t.TempDir(), t.TempDir()
@@ -227,8 +208,6 @@ func contractCorpus(t *testing.T, repos ...string) (corpus, ref, rerun string) {
 	return corpus, ref, rerun
 }
 
-// A build that splits the two modes only after the untimed rep is caught
-// on the graded reps, which are checked against the same -all run.
 func TestCLIChecksEveryGradedRepAgainstAll(t *testing.T) {
 	corpus, ref, rerun := contractCorpus(t, "m")
 	whole := line(reported(1, "p.go", "killed")) + line(reported(4, "sub/s.go", "survived"))
@@ -236,7 +215,7 @@ func TestCLIChecksEveryGradedRepAgainstAll(t *testing.T) {
 	writeFile(t, filepath.Join(corpus, "m", "late.later.json"), line(reported(1, "p.go", "killed")))
 	writeFile(t, filepath.Join(corpus, "m", "late.all.json"), whole)
 	bin := filepath.Join(t.TempDir(), "late")
-	// The first default run is whole; the later ones drop the survivor.
+	// The first default run is whole. The later ones drop the survivor.
 	script := "#!/bin/sh\ncase \"$*\" in *' -all '*) cat late.all.json; exit;; esac\n" +
 		"if [ -e " + bin + ".seen ]; then cat late.later.json; else touch " + bin + ".seen; cat late.json; fi\n"
 	if err := os.WriteFile(bin, []byte(script), 0o700); err != nil {
@@ -255,8 +234,6 @@ func TestCLIChecksEveryGradedRepAgainstAll(t *testing.T) {
 	}
 }
 
-// Every repository in -contract-repos is checked, not one, and the output
-// says which.
 func TestCLIChecksEachContractRepoAndSaysWhich(t *testing.T) {
 	corpus, ref, rerun := contractCorpus(t, "m", "n")
 	whole := line(reported(1, "p.go", "killed")) + line(reported(4, "sub/s.go", "survived"))
@@ -278,8 +255,6 @@ func TestCLIChecksEachContractRepoAndSaysWhich(t *testing.T) {
 	}
 }
 
-// A repository outside -repos is not run, and the output says that no
-// contract was checked; "all" checks every repository of the run.
 func TestCLISaysWhenNoContractRepoRuns(t *testing.T) {
 	corpus, ref, rerun := contractCorpus(t, "m")
 	writeFile(t, filepath.Join(corpus, "m", "x.json"), line(reported(1, "p.go", "killed")))
@@ -293,8 +268,6 @@ func TestCLISaysWhenNoContractRepoRuns(t *testing.T) {
 	}
 }
 
-// A broken contract is no matter of luck: the near-the-band rerun with more
-// reps does not run for it.
 func TestBrokenContractIsNeverNearTheBand(t *testing.T) {
 	base := metric{Bin: "base", M: 1.0}
 	same := metric{Bin: "new", M: 1.0, Contract: []string{"m: p.go:1 has 2 mutants"}}
@@ -306,8 +279,6 @@ func TestBrokenContractIsNeverNearTheBand(t *testing.T) {
 	}
 }
 
-// The untimed rep counts too: a build that splits the modes on rep 0 only
-// is caught.
 func TestCLIChecksTheUntimedRepAgainstAll(t *testing.T) {
 	corpus, ref, rerun := contractCorpus(t, "m")
 	whole := line(reported(1, "p.go", "killed")) + line(reported(4, "sub/s.go", "survived"))

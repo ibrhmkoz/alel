@@ -9,28 +9,25 @@ import (
 	"strings"
 )
 
-// sandbox is the environment of one run of the build under test: its own
-// HOME, XDG_CACHE_HOME, TMPDIR and GOCACHE, so that nothing a run keeps on
-// disk reaches the next. The Go cache starts as a copy of one warmed by
-// bench itself, so a run pays no more to compile the standard library
-// than the one before it. The repository is copied in too. The module
-// cache and the toolchain are shared and not protected: Go makes the
-// modules it extracts read-only, but cache/download stays writable.
+// sandbox is the environment of one run: its own HOME, XDG_CACHE_HOME, TMPDIR,
+// GOCACHE and repository copy. Nothing a run keeps on disk reaches the next.
+// The module cache and the toolchain are shared and not protected.
+// Their cache/download stays writable.
 type sandbox struct {
 	root string
 	env  []string
 }
 
-// toolchain is what a run keeps from the invoking environment.
 type toolchain struct {
 	goroot, modcache string
-	// warm is a Go cache that a bench of the corpus filled; each run gets a copy.
+	// warm is a Go cache that a bench of the corpus filled. Each run gets a copy.
+	// No run then pays more than the one before it to compile the standard library.
 	warm string
 }
 
-// findToolchain reads where the Go toolchain and module cache are and
-// warms a Go cache on the corpus. Failures to build a repository there
-// are not errors: the run on it reports them.
+// findToolchain reads where the Go toolchain and module cache are and warms a
+// Go cache on the corpus. A repository that fails to build there is not an
+// error. The run on it reports it.
 func findToolchain(ctx context.Context, corpus string, repos []string) (toolchain, func(), error) {
 	out, err := exec.CommandContext(ctx, "go", "env", "GOROOT", "GOMODCACHE").Output()
 	if err != nil {
@@ -85,13 +82,12 @@ func (tc toolchain) newSandbox() (sandbox, error) {
 	return sandbox{root, tc.env(home, gocache)}, nil
 }
 
-// copyRepo copies the repository at src into the sandbox and returns the
-// copy's directory. cp -a keeps symbolic links and modes.
 func (s sandbox) copyRepo(ctx context.Context, src string) (string, error) {
 	dst := filepath.Join(s.root, "repo")
 	if err := os.Mkdir(dst, 0o700); err != nil {
 		return "", err //alel:ignore fails only where the temp dir just made is unwritable
 	}
+	// cp -a keeps symlinks and modes.
 	if out, err := exec.CommandContext(ctx, "cp", "-a", src+"/.", dst).CombinedOutput(); err != nil {
 		return "", fmt.Errorf("copying %s: %w: %s", src, err, strings.TrimSpace(string(out)))
 	}

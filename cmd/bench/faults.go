@@ -10,10 +10,9 @@ import (
 	"github.com/ibrhmkoz/alel/pkg/ndjson"
 )
 
-// A fault is a real bug fix's package, prepared by docs/faulttrees.sh as
-// the fixed code with the tests from before the fix: the suite that
-// missed the bug. Its coupled mutants are those only the fix's new tests
-// kill, in the exhaustive matrix cmd/faults -detail computes.
+// A fault is a real bug fix's package: the fixed code with the tests from
+// before the fix (docs/faulttrees.sh). Its coupled mutants are those only the
+// fix's new tests kill, in the matrix cmd/faults -detail computes.
 type fault struct {
 	name, pkg, tree string
 	coupled         map[string]bool // mutant keys
@@ -32,8 +31,8 @@ type coupledRow struct {
 	Coupled  bool   `json:"coupled"`
 }
 
-// readFaults pairs the trees listed in trees ("name pkg tree" lines, the
-// tree named name-commit) with their coupled mutants from detail.
+// readFaults pairs the trees ("name pkg tree" lines, the tree named name-commit)
+// with their coupled mutants from detail.
 func readFaults(trees, detail string) ([]fault, error) {
 	rows, err := ndjson.ReadFile[coupledRow](detail)
 	if err != nil {
@@ -70,10 +69,9 @@ func readFaults(trees, detail string) ([]fault, error) {
 
 func faultID(tree, pkg string) string { return tree + "/" + pkg }
 
-// revealed is R_k for one fault: the chance that a developer reading k of
-// the survivors a build reports, at random, reads one coupled to the
-// fault (Chekam et al. 2017 compare at a fixed inspection effort). With
-// none coupled it is 0; with no more than k reported, all are read.
+// revealed is R_k for one fault (Chekam et al. 2017). It is the chance that k
+// survivors read at random from the reported ones include a coupled one. It is
+// 0 with none coupled and 1 when k or fewer are reported.
 func revealed(survivors, coupled, k int) float64 {
 	switch {
 	case coupled == 0:

@@ -223,7 +223,8 @@ func MarkIgnored(fset *token.FileSet, file *ast.File, src []byte, mutants []Muta
 	ignored := map[int]string{}
 	for _, g := range file.Comments {
 		for _, c := range g.List {
-			if !strings.Contains(c.Text, directive) {
+			_, text, found := strings.Cut(c.Text, directive)
+			if !found {
 				continue
 			}
 			pos, end := fset.Position(c.Pos()), fset.Position(c.End())
@@ -237,7 +238,6 @@ func MarkIgnored(fset *token.FileSet, file *ast.File, src []byte, mutants []Muta
 			}
 			// The reason is printed on one line. So a block comment's line
 			// breaks become spaces.
-			text := c.Text[strings.Index(c.Text, directive)+len(directive):]
 			ignored[line] = strings.Join(strings.Fields(strings.TrimSuffix(text, "*/")), " ")
 		}
 	}

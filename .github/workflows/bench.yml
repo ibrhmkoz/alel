@@ -63,7 +63,6 @@ jobs:
             mise.toml
             internal/alel/**
             internal/mutate/**
-            internal/mutate/pipeline/**
             pkg/adequacy/**
             pkg/arid/**
             pkg/baseline/**

@@ -69,10 +69,17 @@ type Options struct {
 	Kill kill.Policy
 	// Choose, if set, picks by index which of a file's mutants to run;
 	// path is the file's absolute path. The rest are left out entirely.
-	// It also returns the indices of mutants left out by alel:ignore,
-	// which the matrix lists in Ignored. It must be safe for concurrent
+	// It also returns the indices of mutants left out because their line
+	// holds Ignore (they have it as Arid), which the matrix lists in Ignored. It must be safe for concurrent
 	// use: files of different packages are chosen at the same time.
 	Choose func(path string, ms []mutant.Mutant) (keep, ignored []int)
+	// Ignore, if set, is the comment directive that marks a line: its
+	// mutants reach Choose with Arid set to it and IgnoreReason set to the
+	// text after it (mutant.MarkIgnored).
+	Ignore string
+	// Env names the variables the schema binary reads (see schemata.Env). The
+	// zero Env takes the package's defaults.
+	Env schemata.Env
 	// Pick, if set, keeps one mutant of each line among those Choose
 	// returned, once the baseline has run: it is given the line's
 	// candidates, in source order, and returns the index of the one to
@@ -251,6 +258,7 @@ func (r runner) runPackage(ctx context.Context, p *Pending, pkg *packages.Packag
 		}
 		s := source{name: name, src: src, file: f}
 		all := mutant.Find(pkg.Fset, f, src, pkg.TypesInfo)
+		mutant.MarkIgnored(pkg.Fset, f, src, all, r.Ignore)
 		s.find = make([]int, len(all))
 		chosen := make([]bool, len(all))
 		if r.Choose == nil {
@@ -565,6 +573,7 @@ func (r runner) buildSchema(ctx context.Context, pkg *packages.Package, dir, tmp
 		// An empty version compares as below any other.
 		OldGo: pkg.Module == nil || version.Compare("go"+pkg.Module.GoVersion, "go1.21") < 0, //alel:ignore != is the same in effect: the shim on a newer module changes nothing
 		Build: r.build,
+		Env:   r.Env,
 	}
 	for _, s := range sources {
 		in.Files = append(in.Files, build.File{Name: s.name, Src: s.src, AST: s.file, Find: s.find})
@@ -677,23 +686,15 @@ func (r runner) build(ctx context.Context, dir, bin, overlay string) ([]byte, er
 
 func (r runner) run(ctx context.Context, dir, bin, top string, limit time.Duration, id int, reach string) gotest.Report {
 	defer r.Gate()()
-	return run(ctx, dir, bin, top, limit, id, reach)
+	return gotest.Run(ctx, bin, gotest.Options{Dir: dir, Tests: []string{top}, Limit: limit, Env: r.Env.Vars(id, reach)})
 }
 
 func (r runner) runBatch(ctx context.Context, dir, bin string, tops []string, limit time.Duration, id int) gotest.Report {
 	defer r.Gate()()
-	env := []string{fmt.Sprintf("%s=%d", schemata.EnvVar, id)}
+	env := r.Env.Vars(id, "")
 	// With one test, failfast would only skip the subtests after a failure,
 	// once the mutant is killed.
 	return gotest.Run(ctx, bin, gotest.Options{Dir: dir, Tests: tops, Limit: limit, Env: env, FailFast: len(tops) > 1}) //alel:ignore as above
-}
-
-func run(ctx context.Context, dir, bin, top string, limit time.Duration, id int, reach string) gotest.Report {
-	env := []string{fmt.Sprintf("%s=%d", schemata.EnvVar, id)}
-	if reach != "" {
-		env = append(env, schemata.ReachEnvVar+"="+reach)
-	}
-	return gotest.Run(ctx, bin, gotest.Options{Dir: dir, Tests: []string{top}, Limit: limit, Env: env})
 }
 
 // Log is progress only; a failed write must not stop a run.

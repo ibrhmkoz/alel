@@ -11,6 +11,7 @@ import (
 
 	"github.com/ibrhmkoz/alel/internal/mutate"
 	"github.com/ibrhmkoz/alel/internal/mutate/kill"
+	"github.com/ibrhmkoz/alel/internal/schemata"
 )
 
 func TestRunFailsWhenPackagesCannotBeLoaded(t *testing.T) {
@@ -63,7 +64,7 @@ func TestRunFailsWhenTheContextEndsWhileSettling(t *testing.T) {
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
 	r := mutate.Runner{
-		Workers: 1, BaselineRuns: 1, Schemata: true,
+		Workers: 1, BaselineRuns: 1, Schemata: true, Env: schemata.Env{Active: "ALEL"},
 		Kill: kill.Policy{Confirm: true, TimeoutPad: 500 * time.Millisecond},
 		Log:  &cancelOnMatch{substr: "M7 done", cancel: cancel},
 	}

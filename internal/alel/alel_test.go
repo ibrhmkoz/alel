@@ -68,6 +68,40 @@ func TestChooseReturnsIgnoredLines(t *testing.T) {
 	assert.EqualText(t, fmt.Sprint(keep, ignored), "[0] []")
 }
 
+func TestRunLeavesOutTheLinesMarkedAlelIgnore(t *testing.T) {
+	dir := t.TempDir()
+	files := map[string]string{
+		"go.mod":      "module example.com/ign\n\ngo 1.21\n",
+		"ign.go":      "package ign\n\nfunc A(x int) bool {\n\treturn x > 0 //alel:ignore same either way\n}\n\nfunc B(x int) bool {\n\treturn x < 0 //tool:ignore not alel's comment\n}\n",
+		"ign_test.go": "package ign\n\nimport \"testing\"\n\nfunc TestAB(t *testing.T) {\n\tif !A(1) || A(-1) || !B(-1) || B(1) {\n\t\tt.Fatal(\"wrong\")\n\t}\n}\n",
+	}
+	for name, content := range files {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(content), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	m, err := Run(t.Context(), dir, Options{All: true, NoCache: true, Workers: 2}, ".")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	var ignored []string
+	for _, ig := range m.Ignored {
+		ignored = append(ignored, fmt.Sprintf("%s:%d %s", filepath.Base(ig.Path), ig.Line, ig.Reason))
+	}
+	assert.EqualText(t, strings.Join(ignored, "\n"), "ign.go:4 same either way")
+	lines := map[int]bool{}
+	for _, mu := range m.Mutants {
+		lines[mu.Line] = true
+	}
+	assert.EqualText(t, fmt.Sprint(lines), "map[8:true]")
+}
+
+func TestRunnerNamesAlelsVariables(t *testing.T) {
+	assert.EqualText(t, runner(Options{}).Env.String(), "active=ALEL reach=ALEL_REACH")
+}
+
 func TestPick(t *testing.T) {
 	c := func(op string, original, mutated string, reached, infected int) mutate.Candidate {
 		return mutate.Candidate{Path: "/src/p.go", Line: 7, Operator: op, Original: original, Mutated: mutated, Reached: reached, Infected: infected}

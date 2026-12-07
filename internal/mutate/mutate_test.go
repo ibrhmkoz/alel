@@ -13,6 +13,7 @@ import (
 	"github.com/ibrhmkoz/alel/internal/mutant"
 	"github.com/ibrhmkoz/alel/internal/mutate"
 	"github.com/ibrhmkoz/alel/internal/mutate/kill"
+	"github.com/ibrhmkoz/alel/internal/schemata"
 	"github.com/ibrhmkoz/alel/pkg/assert"
 	"github.com/ibrhmkoz/alel/pkg/matrix"
 )
@@ -304,7 +305,7 @@ func TestConfirm(t *testing.T) {
 	// Sequential subtests: testdata/flaky keys its marker files by ppid.
 	for _, failFast := range []bool{false, true} {
 		t.Run(fmt.Sprintf("failfast=%v", failFast), func(t *testing.T) {
-			r := mutate.Runner{Workers: runtime.NumCPU(), BaselineRuns: 1, Schemata: true, Select: failFast, Kill: kill.Policy{TimeoutPad: 500 * time.Millisecond, FailFast: failFast, Confirm: true}}
+			r := mutate.Runner{Workers: runtime.NumCPU(), BaselineRuns: 1, Schemata: true, Select: failFast, Env: schemata.Env{Active: "ALEL"}, Kill: kill.Policy{TimeoutPad: 500 * time.Millisecond, FailFast: failFast, Confirm: true}}
 			m := run(t, r, "testdata", "./flaky")
 			assert.Prints(t, m, `
 				fixture/flaky
@@ -345,7 +346,7 @@ func TestConfirmUnderLoad(t *testing.T) {
 	for _, failFast := range []bool{false, true} {
 		t.Run(fmt.Sprintf("failfast=%v", failFast), func(t *testing.T) {
 			clean()
-			r := mutate.Runner{Workers: 1, BaselineRuns: 1, Schemata: true, Select: failFast, Kill: kill.Policy{TimeoutPad: 500 * time.Millisecond, FailFast: failFast, Confirm: true}}
+			r := mutate.Runner{Workers: 1, BaselineRuns: 1, Schemata: true, Select: failFast, Env: schemata.Env{Active: "ALEL"}, Kill: kill.Policy{TimeoutPad: 500 * time.Millisecond, FailFast: failFast, Confirm: true}}
 			m := run(t, r, "testdata", "./load")
 			assert.Prints(t, m, `
 				fixture/load
@@ -445,7 +446,7 @@ func TestBatchLimit(t *testing.T) {
 
 func TestConfirmStall(t *testing.T) {
 	t.Parallel()
-	r := mutate.Runner{Workers: 2, BaselineRuns: 1, Schemata: true, Select: true, Kill: kill.Policy{TimeoutPad: 50 * time.Millisecond, FailFast: true, Confirm: true}}
+	r := mutate.Runner{Workers: 2, BaselineRuns: 1, Schemata: true, Select: true, Env: schemata.Env{Active: "ALEL"}, Kill: kill.Policy{TimeoutPad: 50 * time.Millisecond, FailFast: true, Confirm: true}}
 	m := run(t, r, "testdata", "./stall")
 	assert.EqualText(t, formatVerdicts(m), `
 		M1 survived
@@ -556,8 +557,8 @@ func TestIgnoredIsDedupedAndSorted(t *testing.T) {
 		// Both files ignore line 4. a.go also ignores line 8, so sorting by
 		// line alone would put b.go:4 before a.go:8. Each ignored line holds
 		// several mutants, which count once.
-		"a.go":        "package ign\n\nfunc A(x int) bool {\n\treturn x > 0 //alel:ignore first reason\n}\n\nfunc B(x int) bool {\n\treturn x < 0 && x > -9 //alel:ignore second reason\n}\n",
-		"b.go":        "package ign\n\nfunc C(x int) bool {\n\treturn x > 1 //alel:ignore third reason\n}\n",
+		"a.go":        "package ign\n\nfunc A(x int) bool {\n\treturn x > 0 //tool:ignore first reason\n}\n\nfunc B(x int) bool {\n\treturn x < 0 && x > -9 //tool:ignore second reason\n}\n",
+		"b.go":        "package ign\n\nfunc C(x int) bool {\n\treturn x > 1 //tool:ignore third reason\n}\n",
 		"ign_test.go": "package ign\n\nimport \"testing\"\n\nfunc TestA(t *testing.T) { _ = A(1) }\n",
 	}
 	for name, content := range files {
@@ -568,13 +569,13 @@ func TestIgnoredIsDedupedAndSorted(t *testing.T) {
 	// Choose lists the ignored mutants last to first, so lines come back unsorted.
 	ignoreMarked := func(_ string, ms []mutant.Mutant) (keep, ignored []int) {
 		for i := range slices.Backward(ms) {
-			if ms[i].Arid == "alel:ignore" {
+			if ms[i].Arid == "tool:ignore" {
 				ignored = append(ignored, i)
 			}
 		}
 		return nil, ignored
 	}
-	r := mutate.Runner{Workers: runtime.NumCPU(), Schemata: true, Select: true, Choose: ignoreMarked, Kill: kill.Policy{TimeoutPad: time.Second, FailFast: true}}
+	r := mutate.Runner{Workers: runtime.NumCPU(), Schemata: true, Select: true, Ignore: "tool:ignore", Choose: ignoreMarked, Kill: kill.Policy{TimeoutPad: time.Second, FailFast: true}}
 	m := run(t, r, dir, ".")
 	var b strings.Builder
 	for _, ig := range m.Ignored {

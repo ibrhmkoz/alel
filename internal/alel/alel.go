@@ -20,9 +20,16 @@ import (
 	"github.com/ibrhmkoz/alel/internal/mutant"
 	"github.com/ibrhmkoz/alel/internal/mutate"
 	"github.com/ibrhmkoz/alel/internal/mutate/kill"
+	"github.com/ibrhmkoz/alel/internal/schemata"
 	"github.com/ibrhmkoz/alel/pkg/matrix"
 	"github.com/ibrhmkoz/alel/pkg/unidiff"
 )
+
+// IgnoreDirective is the comment that marks a line for alel to leave out.
+const IgnoreDirective = "alel:ignore"
+
+// schemaEnv names the variables alel's schema binaries read.
+var schemaEnv = schemata.Env{Active: "ALEL", Reach: "ALEL_REACH"}
 
 // Options are what a caller may choose. The zero value is alel's default run.
 type Options struct {
@@ -111,6 +118,8 @@ func runner(o Options) mutate.Runner {
 		// Off unless asked: a cap can turn a survivor into a timeout.
 		TimeoutBudget: o.TimeoutBudget,
 		CacheDir:      cacheDir,
+		Ignore:        IgnoreDirective,
+		Env:           schemaEnv,
 		Choose:        func(path string, ms []mutant.Mutant) ([]int, []int) { return choose(o, path, ms) },
 	}
 	if r.Workers <= 0 {
@@ -123,7 +132,7 @@ func runner(o Options) mutate.Runner {
 }
 
 // choose returns the indices of the mutants to run and of the lines
-// alel:ignore left out. It writes nowhere, so concurrent calls are safe.
+// IgnoreDirective left out. It writes nowhere, so concurrent calls are safe.
 func choose(o Options, path string, ms []mutant.Mutant) (keep, ignored []int) {
 	if o.Diff != nil {
 		r, err := filepath.Rel(o.DiffRoot, path)
@@ -134,7 +143,7 @@ func choose(o Options, path string, ms []mutant.Mutant) (keep, ignored []int) {
 	}
 	for i, m := range ms {
 		inDiff := o.Diff == nil || o.Diff.Has(path, m.Pos.Line)
-		if m.Arid == "alel:ignore" && !o.Arid && inDiff {
+		if m.Arid == IgnoreDirective && !o.Arid && inDiff {
 			ignored = append(ignored, i)
 		}
 		if m.Equivalent != "" || m.Arid != "" && !o.Arid || o.Diff != nil && !o.Diff.Has(path, m.Pos.Line) {

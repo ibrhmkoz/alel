@@ -29,6 +29,7 @@ import (
 	"github.com/ibrhmkoz/alel/internal/mutate/cache"
 	"github.com/ibrhmkoz/alel/internal/mutate/kill"
 	"github.com/ibrhmkoz/alel/internal/mutate/pipeline"
+	"github.com/ibrhmkoz/alel/internal/schemata"
 	"github.com/ibrhmkoz/alel/pkg/fingerprint"
 	"github.com/ibrhmkoz/alel/pkg/matrix"
 )
@@ -68,10 +69,17 @@ type Runner struct {
 	Select bool
 	// Choose, if set, picks by index which of a file's mutants to run;
 	// path is the file's absolute path. The rest are left out entirely.
-	// It also returns the indices of mutants left out by alel:ignore,
-	// which Run lists in Matrix.Ignored. It must be safe for concurrent
+	// It also returns the indices of mutants left out because their line
+	// holds Ignore (they have it as Arid), which Run lists in Matrix.Ignored. It must be safe for concurrent
 	// use: files of different packages are chosen at the same time.
 	Choose func(path string, ms []mutant.Mutant) (keep, ignored []int)
+	// Ignore, if set, is the comment directive that marks a line: its
+	// mutants reach Choose with Arid set to it and IgnoreReason set to the
+	// text after it (mutant.MarkIgnored).
+	Ignore string
+	// Env names the variables the schema binary reads (see schemata.Env). The
+	// zero Env takes the package's defaults.
+	Env schemata.Env
 	// Pick, if set, keeps one mutant of each line among those Choose
 	// returned, once the baseline has run: it is given the line's
 	// candidates, in source order, and returns the index of the one to
@@ -147,6 +155,8 @@ func (r Runner) Run(ctx context.Context, dir string, patterns ...string) (*matri
 					Select:       r.Select,
 					Kill:         r.Kill,
 					Choose:       r.Choose,
+					Ignore:       r.Ignore,
+					Env:          r.Env,
 					Pick:         r.Pick,
 					Cache:        cache.Store{Dir: r.CacheDir},
 					Print:        prints[pkgs[i].PkgPath],

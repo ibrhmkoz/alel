@@ -220,7 +220,7 @@ func TestEmbedTypeChecks(t *testing.T) {
 				}
 				files = append(files, g)
 			}
-			rt, err := parser.ParseFile(fset, "zz_mutant.go", schemata.Runtime(pkg.Name), 0)
+			rt, err := parser.ParseFile(fset, "zz_mutant.go", schemata.Runtime(pkg.Name, schemata.Env{}), 0)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -319,7 +319,7 @@ func main() {
 	ms := mutant.Find(fset, f, []byte(src), info)
 	out, _ := schemata.Embed(fset, f, []byte(src), info, offset(sequential(len(ms)), base))
 	dir := t.TempDir()
-	for name, content := range map[string][]byte{"go.mod": []byte("module m\n\ngo 1.21\n"), "main.go": out, "runtime.go": schemata.Runtime("main")} {
+	for name, content := range map[string][]byte{"go.mod": []byte("module m\n\ngo 1.21\n"), "main.go": out, "runtime.go": schemata.Runtime("main", schemata.Env{})} {
 		if err := os.WriteFile(filepath.Join(dir, name), content, 0o600); err != nil {
 			t.Fatal(err)
 		}
@@ -327,7 +327,7 @@ func main() {
 	reach := filepath.Join(dir, "reach")
 	cmd := exec.CommandContext(t.Context(), "go", "run", ".")
 	cmd.Dir = dir
-	cmd.Env = append(os.Environ(), schemata.ReachEnvVar+"="+reach)
+	cmd.Env = append(os.Environ(), schemata.Env{}.Vars(0, reach)...)
 	if out, err := cmd.CombinedOutput(); err != nil {
 		t.Fatalf("%v: %s", err, out)
 	}
@@ -551,7 +551,7 @@ func main() {
 	`)
 
 	dir := t.TempDir()
-	for name, content := range map[string][]byte{"go.mod": []byte("module m\n\ngo 1.21\n"), "main.go": out, "runtime.go": schemata.Runtime("main")} {
+	for name, content := range map[string][]byte{"go.mod": []byte("module m\n\ngo 1.21\n"), "main.go": out, "runtime.go": schemata.Runtime("main", schemata.Env{})} {
 		if err := os.WriteFile(filepath.Join(dir, name), content, 0o600); err != nil {
 			t.Fatal(err)
 		}
@@ -570,7 +570,7 @@ func main() {
 	}
 	panics := func(mutantID int, arg string) string {
 		cmd := exec.CommandContext(t.Context(), bin, arg)
-		cmd.Env = append(os.Environ(), fmt.Sprintf("%s=%d", schemata.EnvVar, mutantID))
+		cmd.Env = append(os.Environ(), schemata.Env{}.Vars(mutantID, "")...)
 		out, _ := cmd.CombinedOutput()
 		for line := range strings.Lines(string(out)) {
 			if strings.Contains(line, "main.go:") {
@@ -587,7 +587,7 @@ func main() {
 	// tick's body is one site: deleting calls++ must take effect.
 	run := func(mutantID int) string {
 		cmd := exec.CommandContext(t.Context(), bin, "0")
-		cmd.Env = append(os.Environ(), fmt.Sprintf("%s=%d", schemata.EnvVar, mutantID))
+		cmd.Env = append(os.Environ(), schemata.Env{}.Vars(mutantID, "")...)
 		out, err := cmd.Output()
 		if err != nil {
 			t.Fatal(err)
@@ -657,7 +657,7 @@ func G(x int) error {
 	out, _ := schemata.Embed(fset, f, []byte(src), info, sequential(len(ms)))
 	g := token.NewFileSet()
 	files := []*ast.File{}
-	for name, s := range map[string][]byte{"p.go": out, "zz_mutant.go": schemata.Runtime("p")} {
+	for name, s := range map[string][]byte{"p.go": out, "zz_mutant.go": schemata.Runtime("p", schemata.Env{})} {
 		h, err := parser.ParseFile(g, name, s, 0)
 		if err != nil {
 			t.Fatalf("%s: %v\n%s", name, err, s)
@@ -692,7 +692,7 @@ func main() {
 }
 `
 	dir := t.TempDir()
-	for name, content := range map[string][]byte{"go.mod": []byte("module m\n\ngo 1.25\n"), "main.go": []byte(src), "runtime.go": schemata.Runtime("main")} {
+	for name, content := range map[string][]byte{"go.mod": []byte("module m\n\ngo 1.25\n"), "main.go": []byte(src), "runtime.go": schemata.Runtime("main", schemata.Env{})} {
 		if err := os.WriteFile(filepath.Join(dir, name), content, 0o600); err != nil {
 			t.Fatal(err)
 		}
@@ -700,7 +700,7 @@ func main() {
 	reach := filepath.Join(dir, "reach")
 	cmd := exec.CommandContext(t.Context(), "go", "run", ".")
 	cmd.Dir = dir
-	cmd.Env = append(os.Environ(), schemata.ReachEnvVar+"="+reach)
+	cmd.Env = append(os.Environ(), schemata.Env{}.Vars(0, reach)...)
 	if out, err := cmd.CombinedOutput(); err != nil {
 		t.Fatalf("%v: %s", err, out)
 	}
@@ -742,7 +742,7 @@ func main() {
 }
 `
 	dir := t.TempDir()
-	for name, content := range map[string][]byte{"go.mod": []byte("module m\n\ngo 1.25\n"), "main.go": []byte(src), "runtime.go": schemata.Runtime("main")} {
+	for name, content := range map[string][]byte{"go.mod": []byte("module m\n\ngo 1.25\n"), "main.go": []byte(src), "runtime.go": schemata.Runtime("main", schemata.Env{})} {
 		if err := os.WriteFile(filepath.Join(dir, name), content, 0o600); err != nil {
 			t.Fatal(err)
 		}
@@ -750,7 +750,7 @@ func main() {
 	reach := filepath.Join(dir, "reach")
 	cmd := exec.CommandContext(t.Context(), "go", "run", ".")
 	cmd.Dir = dir
-	cmd.Env = append(os.Environ(), schemata.ReachEnvVar+"="+reach)
+	cmd.Env = append(os.Environ(), schemata.Env{}.Vars(0, reach)...)
 	if out, err := cmd.CombinedOutput(); err != nil {
 		t.Fatalf("%v: %s", err, out)
 	}
@@ -766,4 +766,70 @@ func main() {
 	}
 	slices.Sort(infected)
 	assert.EqualText(t, fmt.Sprint(infected), "[1 2 3 4 6 7 12]")
+}
+
+func TestEnvPrintsItsNames(t *testing.T) {
+	assert.EqualText(t, schemata.Env{}.String(), "active=SCHEMATA_ACTIVE reach=SCHEMATA_REACH")
+	assert.EqualText(t, schemata.Env{Active: "TOOL_MUTANT"}.String(), "active=TOOL_MUTANT reach=SCHEMATA_REACH")
+	assert.EqualText(t, schemata.Env{Reach: "TOOL_REACH"}.String(), "active=SCHEMATA_ACTIVE reach=TOOL_REACH")
+	assert.EqualText(t, schemata.Env{Active: "TOOL_MUTANT", Reach: "TOOL_REACH"}.String(), "active=TOOL_MUTANT reach=TOOL_REACH")
+}
+
+func TestEnvVars(t *testing.T) {
+	env := schemata.Env{Active: "TOOL_MUTANT", Reach: "TOOL_REACH"}
+	assert.EqualText(t, fmt.Sprint(env.Vars(7, "")), "[TOOL_MUTANT=7]")
+	assert.EqualText(t, fmt.Sprint(env.Vars(0, "/tmp/reach")), "[TOOL_MUTANT=0 TOOL_REACH=/tmp/reach]")
+	assert.EqualText(t, fmt.Sprint(schemata.Env{}.Vars(3, "/tmp/reach")), "[SCHEMATA_ACTIVE=3 SCHEMATA_REACH=/tmp/reach]")
+}
+
+// The binary reads the variables Runtime was given, and no others.
+func TestRuntimeReadsTheNamesOfEnv(t *testing.T) {
+	t.Parallel()
+	src := `package main
+
+import "fmt"
+
+func main() {
+	fmt.Println(_mutIs(7))
+	_mutMark(7)
+}
+`
+	dir := t.TempDir()
+	runtime := schemata.Runtime("main", schemata.Env{Active: "TOOL_MUTANT", Reach: "TOOL_REACH"})
+	for name, content := range map[string][]byte{"go.mod": []byte("module m\n\ngo 1.25\n"), "main.go": []byte(src), "runtime.go": runtime} {
+		if err := os.WriteFile(filepath.Join(dir, name), content, 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	bin := filepath.Join(dir, "m")
+	build := exec.CommandContext(t.Context(), "go", "build", "-o", bin, ".")
+	build.Dir = dir
+	if out, err := build.CombinedOutput(); err != nil {
+		t.Fatalf("%v: %s", err, out)
+	}
+
+	reach := filepath.Join(dir, "reach")
+	named := exec.CommandContext(t.Context(), bin)
+	named.Env = append(os.Environ(), "TOOL_MUTANT=7", "TOOL_REACH="+reach)
+	out, err := named.Output()
+	if err != nil {
+		t.Fatal(err)
+	}
+	data, err := os.ReadFile(reach)
+	if err != nil {
+		t.Fatal(err)
+	}
+	assert.EqualText(t, string(out)+string(data), "true\n7\n")
+
+	other := filepath.Join(dir, "other")
+	defaults := exec.CommandContext(t.Context(), bin)
+	defaults.Env = append(os.Environ(), "SCHEMATA_ACTIVE=7", "SCHEMATA_REACH="+other)
+	out, err = defaults.Output()
+	if err != nil {
+		t.Fatal(err)
+	}
+	assert.EqualText(t, string(out), "false\n")
+	if _, err := os.Stat(other); err == nil {
+		t.Error("the binary wrote a reach file named by a variable it was not built with")
+	}
 }

@@ -89,8 +89,6 @@ var fast = pipeline.Options{
 	Select:       true,
 	Kill:         kill.Policy{FailFast: true, TimeoutPad: 500 * time.Millisecond},
 	Workers:      2,
-	// The fixtures under testdata read ALEL.
-	Env: schemata.Env{Active: "ALEL"},
 }
 
 func TestRunOfOnePackageGivesItsMatrix(t *testing.T) {
@@ -313,6 +311,7 @@ func TestAnOpenKillKeepsTheDirectoryUntilSettle(t *testing.T) {
 	}
 	dir := module(t, map[string]string{"load.go": string(loadGo), "load_test.go": string(loadTestGo)})
 	opts := fast
+	opts.Env = schemata.Env{Active: "ALEL"} // the fixture reads ALEL
 	opts.Workers = 1
 	opts.Kill = kill.Policy{Confirm: true, TimeoutPad: 500 * time.Millisecond}
 	opts.Select = false
@@ -430,9 +429,10 @@ func TestEnvNamesTheVariableThatSwitchesAMutantOn(t *testing.T) {
 func F(x int) bool { return x > 0 }
 `,
 		"p_test.go": `package disc
-import "testing"
+import ("os"; "testing")
 func TestF(t *testing.T) {
-	if F(0) { t.Fatal("F(0) is true") }
+	if os.Getenv("TOOL_MUTANT") == "1" { t.Fatal("mutant 1 is on") }
+	if !F(2) { t.Fatal("F(2) is false") }
 }
 `,
 	})

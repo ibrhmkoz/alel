@@ -2,17 +2,13 @@
 //
 //	go run ./scripts/samecode [base]
 //
-// It compares each Go file that differs from base (default origin/main)
+// Each Go file that differs from base (default origin/main) is compared
 // with its version at base. A file may not be added, deleted or renamed.
-// The token streams must match. So must every comment that the compiler,
-// go test or alel reads: //go: and //line lines, build tags, "Code
-// generated" lines, cgo preambles, Example output, linter directives.
-// Those must also stay attached to the same token. An alel:ignore must
-// mark the same token; its reason may change or go.
-//
-// It errs toward failing. Deleting a prose comment between a directive and
-// its code counts as a change, so a person looks. It does not look at
-// untracked files, only at what git diff shows against base.
+// The token streams must match. So must the comments that tools read,
+// each attached to the same token. These are //go: and //line lines, build
+// tags, "Code generated" lines, cgo preambles, Example output and linter
+// directives. An alel:ignore marks the same token. Its reason may change.
+// It fails when in doubt. A person looks. Untracked files are out of scope.
 package main
 
 import (
@@ -43,8 +39,8 @@ func main() {
 	}
 }
 
-// check compares the Go files of the working tree with their versions at
-// base, and returns one line for each file that changed more than comments.
+// check compares the working tree with base. It returns one line for each
+// file that changed more than comments.
 func check(base string) ([]string, error) {
 	out, err := exec.Command("git", "diff", "--name-status", "-z", "--no-renames", base, "--", "*.go").Output()
 	if err != nil {
@@ -200,7 +196,7 @@ func nextToken(events []event, i int) (event, bool) {
 }
 
 // isOutputMarker reports whether a comment starts the expected output of an
-// Example function. go test compares it, so every line after it counts.
+// Example function. go test compares it. Every line after it counts.
 func isOutputMarker(comment string) bool {
 	text := strings.ToLower(strings.TrimSpace(strings.TrimPrefix(comment, "//")))
 	return strings.HasPrefix(text, "output:") || strings.HasPrefix(text, "unordered output:")

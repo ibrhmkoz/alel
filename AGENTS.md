@@ -55,3 +55,12 @@ ss, err := srv.Sessions(ctx, rex.SessionFilter{Label: name})
 // Yes
 sessions, err := server.Sessions(ctx, rex.SessionFilter{Label: name})
 ```
+
+## Comments: say what the code cannot
+
+Default to no comment. Keep an invariant, a reason (what broke, what was
+tried) or a contract (units, sentinel values, zero value, idempotency). Cut
+what short code already shows. Plain words, one idea per sentence, no `;`.
+`make commentlint` checks the shape. [ADR-0017](docs/adr/0017-comment-rules.md)
+has the rules and [docs/review-comments.md](docs/review-comments.md) the
+review list.

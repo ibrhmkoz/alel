@@ -29,6 +29,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/ibrhmkoz/alel/internal/kill"
 	"github.com/ibrhmkoz/alel/internal/killmatrix"
 	"github.com/ibrhmkoz/alel/internal/mutant"
 	"github.com/ibrhmkoz/alel/internal/mutate"
@@ -180,16 +181,18 @@ func runner(o options, jobs int, log io.Writer) mutate.Runner {
 	r := mutate.Runner{
 		Workers:      jobs,
 		BaselineRuns: 1,
-		// A test's baseline time already holds its process start; a 100 ms
-		// pad over 3× that times out no run that would finish, on a loaded
-		// machine or on flaky services, and halves the corpus' time (§18).
-		TimeoutPad: 100 * time.Millisecond,
-		Log:        log,
-		Schemata:   true,
-		Select:     true,
-		FailFast:   true,
-		Infect:     true, // §19
-		Confirm:    true,
+		Log:          log,
+		Schemata:     true,
+		Select:       true,
+		Kill: kill.Policy{
+			// A test's baseline time already holds its process start; a 100 ms
+			// pad over 3× that times out no run that would finish, on a loaded
+			// machine or on flaky services, and halves the corpus' time (§18).
+			TimeoutPad: 100 * time.Millisecond,
+			FailFast:   true,
+			Infect:     true, // §19
+			Confirm:    true,
+		},
 		// Off unless asked: a cap can turn a survivor into a timeout.
 		TimeoutBudget: o.timeoutBudget,
 		CacheDir:      cacheDir,

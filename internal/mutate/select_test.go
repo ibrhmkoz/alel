@@ -5,6 +5,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/ibrhmkoz/alel/internal/kill"
+
 	"github.com/ibrhmkoz/alel/internal/mutate"
 )
 
@@ -41,10 +43,9 @@ func TestDouble(t *testing.T) {
 	r := mutate.Runner{
 		Workers:      min(2, runtime.NumCPU()),
 		BaselineRuns: 1,
-		TimeoutPad:   500 * time.Millisecond,
 		Schemata:     true,
 		Select:       true,
-		FailFast:     true,
+		Kill:         kill.Policy{TimeoutPad: 500 * time.Millisecond, FailFast: true},
 	}
 	m, err := r.Run(t.Context(), dir, ".")
 	if err != nil {

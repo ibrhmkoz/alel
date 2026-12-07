@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/ibrhmkoz/alel/internal/kill"
 	"github.com/ibrhmkoz/alel/internal/killmatrix"
 	"github.com/ibrhmkoz/alel/internal/mutant"
 	"github.com/ibrhmkoz/alel/internal/mutate"
@@ -75,11 +76,10 @@ func TestCacheReusesAndInvalidates(t *testing.T) {
 	r := mutate.Runner{
 		Workers:      min(4, runtime.NumCPU()),
 		BaselineRuns: 1,
-		TimeoutPad:   500 * time.Millisecond,
 		Schemata:     true,
 		Select:       true,
-		FailFast:     true,
 		CacheDir:     cacheDir,
+		Kill:         kill.Policy{TimeoutPad: 500 * time.Millisecond, FailFast: true},
 	}
 
 	m1 := run(t, r, dir, ".")
@@ -194,7 +194,7 @@ func TestVIPAt100(t *testing.T) {
 	}
 
 	full := r
-	full.FailFast = false
+	full.Kill.FailFast = false
 	full.CacheDir = t.TempDir()
 	run(t, full, dir, ".")
 	if entries, _ := os.ReadDir(full.CacheDir); len(entries) != 0 {
@@ -212,11 +212,10 @@ func TestCacheInvalidatesOnRunner(t *testing.T) {
 	r := mutate.Runner{
 		Workers:      2,
 		BaselineRuns: 1,
-		TimeoutPad:   500 * time.Millisecond,
 		Schemata:     true,
 		Select:       true,
-		FailFast:     true,
 		CacheDir:     t.TempDir(),
+		Kill:         kill.Policy{TimeoutPad: 500 * time.Millisecond, FailFast: true},
 	}
 	mustMiss := func(label string, rr mutate.Runner) {
 		t.Helper()
@@ -228,10 +227,10 @@ func TestCacheInvalidatesOnRunner(t *testing.T) {
 	mustMiss("cold", r)
 
 	confirm := r
-	confirm.Confirm = true
+	confirm.Kill.Confirm = true
 	mustMiss("runner option change", confirm)
 	infect := confirm
-	infect.Infect = true
+	infect.Kill.Infect = true
 	mustMiss("infection filter", infect)
 
 	entries, err := os.ReadDir(r.CacheDir)
@@ -250,10 +249,9 @@ func TestCacheChoosesMore(t *testing.T) {
 	r := mutate.Runner{
 		Workers:      2,
 		BaselineRuns: 1,
-		TimeoutPad:   500 * time.Millisecond,
 		Schemata:     true,
 		Select:       true,
-		FailFast:     true,
+		Kill:         kill.Policy{TimeoutPad: 500 * time.Millisecond, FailFast: true},
 	}
 	fresh := run(t, r, dir, ".")
 	r.CacheDir = t.TempDir()
@@ -266,7 +264,7 @@ func TestCacheChoosesMore(t *testing.T) {
 
 func TestCacheKeepsVerdicts(t *testing.T) {
 	t.Parallel()
-	r := mutate.Runner{Workers: min(4, runtime.NumCPU()), BaselineRuns: 1, TimeoutPad: 500 * time.Millisecond, Schemata: true, Select: true, FailFast: true, CacheDir: t.TempDir()}
+	r := mutate.Runner{Workers: min(4, runtime.NumCPU()), BaselineRuns: 1, Schemata: true, Select: true, CacheDir: t.TempDir(), Kill: kill.Policy{TimeoutPad: 500 * time.Millisecond, FailFast: true}}
 	cold := run(t, r, "testdata", "./discount", "./loop", "./table")
 	warm := run(t, r, "testdata", "./discount", "./loop", "./table")
 	assert.EqualText(t, formatVerdicts(warm), formatVerdicts(cold))
@@ -293,7 +291,7 @@ func formatPassed(m *killmatrix.Matrix) string {
 func TestCacheKeepsPassCounts(t *testing.T) {
 	t.Parallel()
 	dir := copyDiscount(t)
-	r := mutate.Runner{Workers: 2, BaselineRuns: 1, TimeoutPad: 500 * time.Millisecond, Schemata: true, Select: true, FailFast: true, CacheDir: t.TempDir()}
+	r := mutate.Runner{Workers: 2, BaselineRuns: 1, Schemata: true, Select: true, CacheDir: t.TempDir(), Kill: kill.Policy{TimeoutPad: 500 * time.Millisecond, FailFast: true}}
 	cold := run(t, r, dir, ".")
 	assert.EqualText(t, formatPassed(cold), `
 		M5 survived, 3 pass [TestVIPOver100 TestRegularOver100 TestVIPUnder100]

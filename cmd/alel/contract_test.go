@@ -23,7 +23,7 @@ func TestRunnerConfirmsKillsSoAFlakyTestKillsNothing(t *testing.T) {
 	// -all, not the default pick: the default run picks `n > 0 → true`, which
 	// no test fails on, so no kill is ever tried and Confirm never runs.
 	r := runner(options{all: true, noCache: true}, 2, io.Discard)
-	if !r.Confirm {
+	if !r.Kill.Confirm {
 		t.Fatal("the runner does not confirm kills")
 	}
 	m, err := r.Run(t.Context(), flakyFixture, "./flaky")

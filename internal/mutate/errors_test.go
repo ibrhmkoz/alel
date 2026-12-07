@@ -12,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/ibrhmkoz/alel/internal/kill"
 	"github.com/ibrhmkoz/alel/internal/killmatrix"
 	"github.com/ibrhmkoz/alel/internal/mutant"
 	"github.com/ibrhmkoz/alel/internal/mutate"
@@ -272,13 +273,11 @@ func BadErr(n int) code { return code(strconv.Itoa(n)) }
 		r := mutate.Runner{
 			Workers:      6,
 			BaselineRuns: 3, // median keeps fast tests <50ms so TestA/TestC always batch into runBatch
-			TimeoutPad:   500 * time.Millisecond,
 			Schemata:     true,
 			Select:       true,
-			FailFast:     true,
-			Confirm:      true,
 			Log:          &logBuf,
 			Choose:       choose,
+			Kill:         kill.Policy{TimeoutPad: 500 * time.Millisecond, FailFast: true, Confirm: true},
 		}
 		// Pass retry before apkg so the output order checks PkgPath sorting.
 		m := run(t, r, dir, "./retry", "./apkg", "./notest", "./gen", "./fallback")
@@ -398,10 +397,8 @@ func TestA(t *testing.T) {}
 		r := mutate.Runner{
 			Workers:      1,
 			BaselineRuns: 1,
-			TimeoutPad:   500 * time.Millisecond,
 			Schemata:     true,
 			Select:       true,
-			FailFast:     false,
 			Choose: func(_ string, ms []mutant.Mutant) ([]int, []int) {
 				for i, m := range ms {
 					if m.Pos.Line == 3 && m.Mutated == "x < 0" {
@@ -410,6 +407,7 @@ func TestA(t *testing.T) {}
 				}
 				return nil, nil
 			},
+			Kill: kill.Policy{TimeoutPad: 500 * time.Millisecond, FailFast: false},
 		}
 		m := run(t, r, dir, ".")
 		if len(m.Results) != 1 || m.Results[0].Skipped {

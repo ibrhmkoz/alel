@@ -17,8 +17,6 @@ import (
 	"github.com/ibrhmkoz/alel/pkg/matrix"
 )
 
-// TestCancelHelpers builds one tiny test binary and exercises the OS-process
-// cancellation paths in Settle, Tests, testsFailFast and recordSingle without paying for ten separate go test -c builds.
 func TestCancelHelpers(t *testing.T) {
 	t.Parallel()
 	srcDir := t.TempDir()

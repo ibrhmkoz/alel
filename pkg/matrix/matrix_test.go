@@ -159,3 +159,39 @@ func TestStringSeparatesPackagesWithABlankLine(t *testing.T) {
 		t.Errorf("String() = %q, want %q", got, want)
 	}
 }
+
+// A mutant with a Verdict has its outcome without any result: it comes from
+// a run whose tests the matrix does not hold.
+func TestVerdictOfAMutantNeedsNoResult(t *testing.T) {
+	t.Parallel()
+	m := &matrix.Matrix{
+		Mutants: []matrix.Mutant{
+			{ID: 1, Compiled: true, Verdict: matrix.VerdictKilled},
+			{ID: 2, Compiled: true, Verdict: matrix.VerdictSurvived, Passed: 2, PassedBy: []string{"TestA", "TestB"}},
+			{ID: 3, Compiled: true, Verdict: matrix.VerdictTimeout},
+			{ID: 4, Compiled: true, Verdict: matrix.VerdictNotCovered},
+			{ID: 5, Verdict: matrix.VerdictNoBuild},
+		},
+	}
+	assert.Prints(t, printer(show(m)), `
+		M1 killed, 0 pass []
+		M2 survived, 2 pass [TestA TestB]
+		M3 timeout, 0 pass []
+		M4 not covered, 0 pass []
+		M5 build error, 0 pass []
+	`)
+}
+
+// Results still fold on top of a Verdict, the way they do on the
+// verdict a mutant starts with otherwise.
+func TestResultsFoldOnTopOfAVerdict(t *testing.T) {
+	t.Parallel()
+	m := &matrix.Matrix{
+		Mutants: []matrix.Mutant{{ID: 1, Compiled: true, Verdict: matrix.VerdictSurvived, Passed: 1, PassedBy: []string{"TestOld"}}},
+		Tests:   []matrix.Test{{ID: 1, Name: "TestA"}},
+		Results: []matrix.Result{{MutantID: 1, TestID: 1, Status: matrix.Killed}},
+	}
+	assert.Prints(t, printer(show(m)), `
+		M1 killed, 1 pass [TestOld]
+	`)
+}

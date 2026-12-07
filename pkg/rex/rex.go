@@ -374,6 +374,7 @@ func (b *Block) poll(ctx context.Context, ok func(Status) bool) (Status, error) 
 	}
 }
 
+// Send pastes text and presses Enter. It does not wait.
 func (b *Block) Send(ctx context.Context, text string) error {
 	event, err := json.Marshal(map[string]any{
 		"session_id": b.session.id,

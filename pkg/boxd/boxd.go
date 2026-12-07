@@ -8,7 +8,8 @@
 //	err = boxd.Remove(ctx, "feat-a")
 //
 // List and Machine.Info return plain Info. A listed machine may be asleep
-// or stopped. Only Ensure hands out a Machine to run things on.
+// or stopped. Ensure hands out a ready Machine. Open returns one without
+// checking.
 //
 // Quirks of boxd:
 //   - A machine NAME is the ssh host NAME.boxd. The host answers a few
@@ -114,8 +115,8 @@ func Ensure(ctx context.Context, name string, spec Spec) (*Machine, error) {
 	return m, m.ready(ctx)
 }
 
-// Open returns machine name without asking it. Calls on it fail if the
-// machine is missing or stopped.
+// Open returns machine name without asking it. Calls reach it over ssh,
+// which wakes a machine on standby. They fail if it is missing or stopped.
 func Open(name string) *Machine { return &Machine{name: name} }
 
 // statusOf returns "" if the machine is not listed.
@@ -188,8 +189,7 @@ func (m *Machine) Write(ctx context.Context, file, content string) error {
 	return err
 }
 
-// writeLine fills a temp file named with the shell's pid, then moves it
-// into place.
+// The shell pid in the temp name keeps concurrent writes apart.
 func writeLine(file string) string {
 	temp := command.ShellJoin(file+".tmp") + `"$$"`
 	return command.ShellJoin("mkdir", "-p", path.Dir(file)) + " && cat > " + temp + " && mv " + temp + " " + command.ShellJoin(file)

@@ -214,7 +214,7 @@ func mustKeep(comment string) bool {
 		}
 	}
 	text := strings.TrimSpace(strings.TrimPrefix(comment, "//"))
-	for _, prefix := range []string{"+build", "nolint", "lint:", "commentlint:ok", "Code generated"} {
+	for _, prefix := range []string{"+build", "nolint", "lint:", "Code generated"} {
 		if strings.HasPrefix(text, prefix) {
 			return true
 		}

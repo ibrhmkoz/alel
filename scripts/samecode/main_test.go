@@ -104,6 +104,11 @@ func TestSame(t *testing.T) {
 			wantErr: "a kept comment changed",
 		},
 		{
+			name:   "commentlint escape may be added",
+			before: "package p\n\nfunc f() {\n\tg() // a; b\n}\n",
+			after:  "package p\n\nfunc f() {\n\t//commentlint:ok pinned line\n\tg() // a; b\n}\n",
+		},
+		{
 			name:    "cgo preamble changed",
 			before:  "package p\n\n// #include <stdio.h>\nimport \"C\"\n",
 			after:   "package p\n\nimport \"C\"\n",

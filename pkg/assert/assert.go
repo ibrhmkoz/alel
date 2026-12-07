@@ -33,6 +33,7 @@ const (
 func diff(want, got string, color bool) string {
 	d, err := udiff.ToUnifiedDiff("want", "got", want, udiff.Lines(want, got), udiff.DefaultContextLines)
 	if err != nil {
+		//commentlint:ok an edit to the panic line fails the mutation gate
 		panic(err) // edits come from udiff.Lines on the same input, so they always apply
 	}
 	paint := func(code, s string) string {

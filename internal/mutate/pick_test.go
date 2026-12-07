@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/ibrhmkoz/alel/internal/kill"
 	"github.com/ibrhmkoz/alel/internal/killmatrix"
 	"github.com/ibrhmkoz/alel/internal/mutate"
 	"github.com/ibrhmkoz/alel/pkg/assert"
@@ -20,7 +21,7 @@ func TestPick(t *testing.T) {
 	t.Parallel()
 	var mu sync.Mutex
 	var seen []string
-	r := mutate.Runner{Workers: min(4, runtime.NumCPU()), BaselineRuns: 1, TimeoutPad: 500 * time.Millisecond, Schemata: true, Select: true, FailFast: true, Infect: true, CacheDir: t.TempDir()}
+	r := mutate.Runner{Workers: min(4, runtime.NumCPU()), BaselineRuns: 1, Schemata: true, Select: true, CacheDir: t.TempDir(), Kill: kill.Policy{TimeoutPad: 500 * time.Millisecond, FailFast: true, Infect: true}}
 	r.Pick = func(cs []mutate.Candidate) int {
 		var b strings.Builder
 		for _, c := range cs {
@@ -126,7 +127,7 @@ func listMutants(m *killmatrix.Matrix) string {
 // Pick leaves candidates out.
 func TestPickPackages(t *testing.T) {
 	t.Parallel()
-	r := mutate.Runner{Workers: min(4, runtime.NumCPU()), BaselineRuns: 1, TimeoutPad: 500 * time.Millisecond, Schemata: true, Select: true, FailFast: true, Infect: true}
+	r := mutate.Runner{Workers: min(4, runtime.NumCPU()), BaselineRuns: 1, Schemata: true, Select: true, Kill: kill.Policy{TimeoutPad: 500 * time.Millisecond, FailFast: true, Infect: true}}
 	r.Pick = func(cs []mutate.Candidate) int { return 0 }
 	all := r
 	all.Pick = nil
@@ -164,7 +165,7 @@ func TestPickCountsPassingTests(t *testing.T) {
 	}
 	var mu sync.Mutex
 	var seen []string
-	r := mutate.Runner{Workers: 2, BaselineRuns: 1, TimeoutPad: 500 * time.Millisecond, Schemata: true, Select: true, FailFast: true, Infect: true}
+	r := mutate.Runner{Workers: 2, BaselineRuns: 1, Schemata: true, Select: true, Kill: kill.Policy{TimeoutPad: 500 * time.Millisecond, FailFast: true, Infect: true}}
 	r.Pick = func(cs []mutate.Candidate) int {
 		mu.Lock()
 		defer mu.Unlock()

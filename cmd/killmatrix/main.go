@@ -20,11 +20,11 @@ func main() {
 	var r mutate.Runner
 	flag.IntVar(&r.Workers, "j", 1, "mutants to build and run at once; above 1, times in the matrix include contention")
 	flag.IntVar(&r.BaselineRuns, "runs", 3, "runs per test on the unmutated package, to find flaky tests")
-	flag.Float64Var(&r.TimeoutFactor, "timeout-factor", 3, "a run times out after baseline × factor + pad")
-	flag.DurationVar(&r.TimeoutPad, "timeout-pad", 1e9, "a run times out after baseline × factor + pad")
+	flag.Float64Var(&r.Kill.TimeoutFactor, "timeout-factor", 3, "a run times out after baseline × factor + pad")
+	flag.DurationVar(&r.Kill.TimeoutPad, "timeout-pad", 1e9, "a run times out after baseline × factor + pad")
 	flag.BoolVar(&r.Schemata, "schemata", false, "build each package once with its mutants embedded, switched on per run")
-	flag.BoolVar(&r.Confirm, "confirm", false, "run a failing test again and count a kill only if it fails twice")
-	flag.BoolVar(&r.FailFast, "failfast", false, "stop a mutant's tests at its first kill: verdicts, not the full matrix")
+	flag.BoolVar(&r.Kill.Confirm, "confirm", false, "run a failing test again and count a kill only if it fails twice")
+	flag.BoolVar(&r.Kill.FailFast, "failfast", false, "stop a mutant's tests at its first kill: verdicts, not the full matrix")
 	flag.BoolVar(&r.Select, "select", false, "with -schemata, run a test against a mutant only if the test reached it in the baseline")
 	flag.Parse()
 	r.Log = os.Stderr

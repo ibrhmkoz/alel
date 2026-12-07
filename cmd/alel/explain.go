@@ -37,7 +37,7 @@ func parseExplainTarget(dir, s string) (file string, line int, err error) {
 // reaches the line and how each test fares. Without FailFast nothing is
 // cached, which suits: a cached verdict holds no per-test results.
 func explainRunner(r mutate.Runner, file string, line int) mutate.Runner {
-	r.FailFast = false
+	r.Kill.FailFast = false
 	r.Pick = nil
 	chosen := r.Choose
 	r.Choose = func(path string, ms []mutant.Mutant) ([]int, []int) {

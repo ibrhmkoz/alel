@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/ibrhmkoz/alel/internal/kill"
 	"github.com/ibrhmkoz/alel/internal/killmatrix"
 	"github.com/ibrhmkoz/alel/internal/mutant"
 	"github.com/ibrhmkoz/alel/internal/mutate"
@@ -26,7 +27,7 @@ func TestRun(t *testing.T) {
 			t.Parallel()
 			// 500 ms pad is 100× the 5 ms fixture tests; BaselineRuns=1 skips
 			// redundant baseline repeats on these deterministic fixtures.
-			r := mutate.Runner{Workers: min(4, runtime.NumCPU()), BaselineRuns: 1, TimeoutPad: 500 * time.Millisecond, Schemata: schemata, Select: mode.sel}
+			r := mutate.Runner{Workers: min(4, runtime.NumCPU()), BaselineRuns: 1, Schemata: schemata, Select: mode.sel, Kill: kill.Policy{TimeoutPad: 500 * time.Millisecond}}
 			m := run(t, r, "testdata", "./discount", "./loop", "./table")
 			assert.Prints(t, m, fixtureMatrix)
 			if !schemata {
@@ -118,7 +119,7 @@ const fixtureMatrix = `
 // FailFast leaves flaky tests out too: a mutant they fail on says nothing.
 func TestFailFastLeavesFlakyTestsOut(t *testing.T) {
 	t.Parallel()
-	r := mutate.Runner{Workers: runtime.NumCPU(), TimeoutPad: time.Second, FailFast: true}
+	r := mutate.Runner{Workers: runtime.NumCPU(), Kill: kill.Policy{TimeoutPad: time.Second, FailFast: true}}
 	m, err := r.Run(t.Context(), "testdata", "./unstable")
 	if err != nil {
 		t.Fatal(err)
@@ -139,7 +140,7 @@ func TestFailFastLeavesFlakyTestsOut(t *testing.T) {
 
 func TestUnstableNames(t *testing.T) {
 	t.Parallel()
-	r := mutate.Runner{Workers: runtime.NumCPU(), TimeoutPad: time.Second}
+	r := mutate.Runner{Workers: runtime.NumCPU(), Kill: kill.Policy{TimeoutPad: time.Second}}
 	m := run(t, r, "testdata", "./unstable")
 	var got []string
 	ok := map[int]bool{}
@@ -175,7 +176,7 @@ func TestFailFast(t *testing.T) {
 		}
 		return keep, nil
 	}
-	r := mutate.Runner{Workers: min(4, runtime.NumCPU()), BaselineRuns: 1, TimeoutPad: 500 * time.Millisecond, Schemata: true, Select: true, FailFast: true, Choose: firstPerLine}
+	r := mutate.Runner{Workers: min(4, runtime.NumCPU()), BaselineRuns: 1, Schemata: true, Select: true, Choose: firstPerLine, Kill: kill.Policy{TimeoutPad: 500 * time.Millisecond, FailFast: true}}
 	m := run(t, r, "testdata", "./discount", "./loop", "./table")
 	verdicts := m.Verdicts()
 	var b strings.Builder
@@ -213,7 +214,7 @@ func TestChooseNone(t *testing.T) {
 		}
 		return []int{0}, nil
 	}
-	r := mutate.Runner{Workers: runtime.NumCPU(), TimeoutPad: time.Second, Schemata: true, Select: true, FailFast: true, Choose: onlyLoop}
+	r := mutate.Runner{Workers: runtime.NumCPU(), Schemata: true, Select: true, Choose: onlyLoop, Kill: kill.Policy{TimeoutPad: time.Second, FailFast: true}}
 	m := run(t, r, "testdata", "./discount", "./loop", "./table")
 	var b strings.Builder
 	for _, mu := range m.Mutants {
@@ -235,10 +236,9 @@ func TestFailFastVerdicts(t *testing.T) {
 	fast, err := (mutate.Runner{
 		Workers:      min(4, runtime.NumCPU()),
 		BaselineRuns: 1,
-		TimeoutPad:   500 * time.Millisecond,
 		Schemata:     true,
 		Select:       true,
-		FailFast:     true,
+		Kill:         kill.Policy{TimeoutPad: 500 * time.Millisecond, FailFast: true},
 	}).Run(t.Context(), "testdata", "./discount", "./loop", "./table")
 	if err != nil {
 		t.Fatal(err)
@@ -304,7 +304,7 @@ func TestConfirm(t *testing.T) {
 	// Sequential subtests: testdata/flaky keys its marker files by ppid.
 	for _, failFast := range []bool{false, true} {
 		t.Run(fmt.Sprintf("failfast=%v", failFast), func(t *testing.T) {
-			r := mutate.Runner{Workers: runtime.NumCPU(), BaselineRuns: 1, TimeoutPad: 500 * time.Millisecond, Schemata: true, Select: failFast, FailFast: failFast, Confirm: true}
+			r := mutate.Runner{Workers: runtime.NumCPU(), BaselineRuns: 1, Schemata: true, Select: failFast, Kill: kill.Policy{TimeoutPad: 500 * time.Millisecond, FailFast: failFast, Confirm: true}}
 			m := run(t, r, "testdata", "./flaky")
 			assert.Prints(t, m, `
 				fixture/flaky
@@ -345,7 +345,7 @@ func TestConfirmUnderLoad(t *testing.T) {
 	for _, failFast := range []bool{false, true} {
 		t.Run(fmt.Sprintf("failfast=%v", failFast), func(t *testing.T) {
 			clean()
-			r := mutate.Runner{Workers: 1, BaselineRuns: 1, TimeoutPad: 500 * time.Millisecond, Schemata: true, Select: failFast, FailFast: failFast, Confirm: true}
+			r := mutate.Runner{Workers: 1, BaselineRuns: 1, Schemata: true, Select: failFast, Kill: kill.Policy{TimeoutPad: 500 * time.Millisecond, FailFast: failFast, Confirm: true}}
 			m := run(t, r, "testdata", "./load")
 			assert.Prints(t, m, `
 				fixture/load
@@ -369,7 +369,7 @@ func TestConfirmUnderLoad(t *testing.T) {
 // and another hangs on may read as a timeout under FailFast.
 func TestFailFastBatches(t *testing.T) {
 	t.Parallel()
-	full := mutate.Runner{Workers: min(4, runtime.NumCPU()), BaselineRuns: 1, TimeoutPad: 500 * time.Millisecond, Schemata: true}
+	full := mutate.Runner{Workers: min(4, runtime.NumCPU()), BaselineRuns: 1, Schemata: true, Kill: kill.Policy{TimeoutPad: 500 * time.Millisecond}}
 	ref := run(t, full, "testdata", "./batch")
 	assert.Prints(t, ref, batchMatrix)
 	want := ref.Verdicts()
@@ -381,7 +381,7 @@ func TestFailFastBatches(t *testing.T) {
 	}
 	for _, confirm := range []bool{false, true} {
 		fast := full
-		fast.Select, fast.FailFast, fast.Confirm = true, true, confirm
+		fast.Select, fast.Kill.FailFast, fast.Kill.Confirm = true, true, confirm
 		got := run(t, fast, "testdata", "./batch").Verdicts()
 		for id, v := range want {
 			drift := v == killmatrix.VerdictKilled && got[id] == killmatrix.VerdictTimeout && hangs[id]
@@ -433,7 +433,7 @@ const batchMatrix = `
 // time out even with a 1 ms pad, because their baselines sum to cover the batch.
 func TestBatchLimit(t *testing.T) {
 	t.Parallel()
-	r := mutate.Runner{Workers: 2, BaselineRuns: 1, TimeoutPad: time.Millisecond, Schemata: true, Select: true, FailFast: true}
+	r := mutate.Runner{Workers: 2, BaselineRuns: 1, Schemata: true, Select: true, Kill: kill.Policy{TimeoutPad: time.Millisecond, FailFast: true}}
 	m := run(t, r, "testdata", "./slowbatch")
 	assert.EqualText(t, formatVerdicts(m), `
 		M1 survived
@@ -445,7 +445,7 @@ func TestBatchLimit(t *testing.T) {
 
 func TestConfirmStall(t *testing.T) {
 	t.Parallel()
-	r := mutate.Runner{Workers: 2, BaselineRuns: 1, TimeoutPad: 50 * time.Millisecond, Schemata: true, Select: true, FailFast: true, Confirm: true}
+	r := mutate.Runner{Workers: 2, BaselineRuns: 1, Schemata: true, Select: true, Kill: kill.Policy{TimeoutPad: 50 * time.Millisecond, FailFast: true, Confirm: true}}
 	m := run(t, r, "testdata", "./stall")
 	assert.EqualText(t, formatVerdicts(m), `
 		M1 survived
@@ -457,9 +457,9 @@ func TestConfirmStall(t *testing.T) {
 
 func TestInfect(t *testing.T) {
 	t.Parallel()
-	base := mutate.Runner{Workers: min(4, runtime.NumCPU()), BaselineRuns: 1, TimeoutPad: 500 * time.Millisecond, Schemata: true, Select: true, FailFast: true}
+	base := mutate.Runner{Workers: min(4, runtime.NumCPU()), BaselineRuns: 1, Schemata: true, Select: true, Kill: kill.Policy{TimeoutPad: 500 * time.Millisecond, FailFast: true}}
 	infect := base
-	infect.Infect = true
+	infect.Kill.Infect = true
 	patterns := []string{"./discount", "./loop", "./table", "./batch"}
 	want := run(t, base, "testdata", patterns...)
 	got := run(t, infect, "testdata", patterns...)
@@ -500,9 +500,9 @@ func TestInfect(t *testing.T) {
 // individual build.
 func TestSchemataSideEffects(t *testing.T) {
 	t.Parallel()
-	own := mutate.Runner{Workers: 2, BaselineRuns: 1, TimeoutPad: 500 * time.Millisecond}
+	own := mutate.Runner{Workers: 2, BaselineRuns: 1, Kill: kill.Policy{TimeoutPad: 500 * time.Millisecond}}
 	schema := own
-	schema.Schemata, schema.Select, schema.Infect, schema.FailFast = true, true, true, true
+	schema.Schemata, schema.Select, schema.Kill.Infect, schema.Kill.FailFast = true, true, true, true
 	want := formatVerdicts(run(t, own, "testdata", "./sideeffect"))
 	assert.EqualText(t, formatVerdicts(run(t, schema, "testdata", "./sideeffect")), want)
 	if !strings.Contains(want, "killed") {
@@ -515,7 +515,7 @@ func TestSchemataSideEffects(t *testing.T) {
 // is not.
 func TestTimeoutBudget(t *testing.T) {
 	t.Parallel()
-	base := mutate.Runner{Workers: 2, BaselineRuns: 1, TimeoutPad: 50 * time.Millisecond, Schemata: true, Select: true, FailFast: true, Confirm: true}
+	base := mutate.Runner{Workers: 2, BaselineRuns: 1, Schemata: true, Select: true, Kill: kill.Policy{TimeoutPad: 50 * time.Millisecond, FailFast: true, Confirm: true}}
 
 	m := run(t, base, "testdata", "./loop")
 	assert.EqualText(t, fmt.Sprint(m.Unrechecked), "0")
@@ -574,7 +574,7 @@ func TestIgnoredIsDedupedAndSorted(t *testing.T) {
 		}
 		return nil, ignored
 	}
-	r := mutate.Runner{Workers: runtime.NumCPU(), TimeoutPad: time.Second, Schemata: true, Select: true, FailFast: true, Choose: ignoreMarked}
+	r := mutate.Runner{Workers: runtime.NumCPU(), Schemata: true, Select: true, Choose: ignoreMarked, Kill: kill.Policy{TimeoutPad: time.Second, FailFast: true}}
 	m := run(t, r, dir, ".")
 	var b strings.Builder
 	for _, ig := range m.Ignored {
@@ -607,7 +607,7 @@ func TestIgnoredSurvivesCacheHit(t *testing.T) {
 		}
 		return keep, ignored
 	}
-	r := mutate.Runner{Workers: 2, BaselineRuns: 1, TimeoutPad: 500 * time.Millisecond, Schemata: true, Select: true, FailFast: true, CacheDir: t.TempDir(), Choose: choose}
+	r := mutate.Runner{Workers: 2, BaselineRuns: 1, Schemata: true, Select: true, CacheDir: t.TempDir(), Choose: choose, Kill: kill.Policy{TimeoutPad: 500 * time.Millisecond, FailFast: true}}
 	cold := run(t, r, dir, ".")
 	warm := run(t, r, dir, ".")
 	if len(cold.Ignored) == 0 {
@@ -626,7 +626,7 @@ func TestIgnoredSurvivesCacheHit(t *testing.T) {
 // package gave it, so the report can say so.
 func TestRunKeepsAlways(t *testing.T) {
 	t.Parallel()
-	r := mutate.Runner{Workers: 2, BaselineRuns: 1, TimeoutPad: 500 * time.Millisecond}
+	r := mutate.Runner{Workers: 2, BaselineRuns: 1, Kill: kill.Policy{TimeoutPad: 500 * time.Millisecond}}
 	m, err := r.Run(t.Context(), "testdata", "./label")
 	if err != nil {
 		t.Fatal(err)
@@ -647,7 +647,7 @@ func TestRunKeepsAlways(t *testing.T) {
 // the report can say so.
 func TestRunKeepsErrorPath(t *testing.T) {
 	t.Parallel()
-	r := mutate.Runner{Workers: 2, BaselineRuns: 1, TimeoutPad: 500 * time.Millisecond}
+	r := mutate.Runner{Workers: 2, BaselineRuns: 1, Kill: kill.Policy{TimeoutPad: 500 * time.Millisecond}}
 	m, err := r.Run(t.Context(), "testdata", "./readfile")
 	if err != nil {
 		t.Fatal(err)

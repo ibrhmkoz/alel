@@ -30,16 +30,8 @@ import (
 // runs it alone. It never leaves this package: Outcome.Settle rewrites it.
 const recheck killmatrix.Status = "recheck"
 
-// Runner runs the tests of one binary against mutants.
-type Runner struct {
-	// Run runs the top-level test top of the binary, against mutant id (0 for
-	// the original code), and stops it after limit (0 for no limit). The
-	// caller decides how many runs go at once.
-	Run func(ctx context.Context, top string, limit time.Duration, id int) gotest.Report
-	// RunBatch runs several top-level tests in one process, in order. Tests
-	// after a failure are skipped when there is more than one.
-	RunBatch func(ctx context.Context, tops []string, limit time.Duration, id int) gotest.Report
-
+// Policy is how a Runner treats a mutant's tests.
+type Policy struct {
 	// FailFast stops running tests against a mutant once one kills it.
 	FailFast bool
 	// Infect, with FailFast, does not run a test against a mutant whose site
@@ -52,6 +44,19 @@ type Runner struct {
 	// baseline time times the factor, plus the pad.
 	TimeoutFactor float64
 	TimeoutPad    time.Duration
+}
+
+// Runner runs the tests of one binary against mutants.
+type Runner struct {
+	// Run runs the top-level test top of the binary, against mutant id (0 for
+	// the original code), and stops it after limit (0 for no limit). The
+	// caller decides how many runs go at once.
+	Run func(ctx context.Context, top string, limit time.Duration, id int) gotest.Report
+	// RunBatch runs several top-level tests in one process, in order. Tests
+	// after a failure are skipped when there is more than one.
+	RunBatch func(ctx context.Context, tops []string, limit time.Duration, id int) gotest.Report
+
+	Policy
 	// Budget caps the time spent on running timed-out runs again. A nil budget
 	// has no cap.
 	Budget *Budget

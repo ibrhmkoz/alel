@@ -166,8 +166,7 @@ func runner(t *testing.T, plan string) kill.Runner {
 		RunBatch: func(ctx context.Context, tops []string, limit time.Duration, id int) gotest.Report {
 			return gotest.Run(ctx, bin, gotest.Options{Dir: dir, Tests: tops, Limit: limit, Env: env(id), FailFast: len(tops) > 1})
 		},
-		TimeoutFactor: 1,
-		TimeoutPad:    time.Second,
+		TimeoutFactor: 1, TimeoutPad: time.Second,
 	}
 }
 
@@ -1303,4 +1302,52 @@ func TestTwoFailuresInOneBatchTheFirstIsTheKill(t *testing.T) {
 	assert.Prints(t, show(got), `
 		M1 T1 killed
 	`)
+}
+
+func TestPolicyFailFastStopsAtTheFirstKill(t *testing.T) {
+	t.Parallel()
+	r := runner(t, "TestA 1 fail\nTestB 1 fail\n")
+	r.Policy = kill.Policy{FailFast: true, TimeoutFactor: 1, TimeoutPad: time.Second}
+	out, err := r.Tests(t.Context(), kill.Target{Mutant: killmatrix.Mutant{ID: 1, Compiled: true}, Tests: tests("TestA", "TestB")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := out.Settle(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 1 {
+		t.Errorf("FailFast ran %d tests, want 1\n%s", len(got), show(got))
+	}
+}
+
+func TestPolicyConfirmDoesNotCountAKillThatDoesNotRepeat(t *testing.T) {
+	t.Parallel()
+	r := runner(t, "TestA 1 failfirst\n")
+	r.Policy = kill.Policy{Confirm: true, TimeoutFactor: 1, TimeoutPad: time.Second}
+	out, err := r.Tests(t.Context(), kill.Target{Mutant: killmatrix.Mutant{ID: 1, Compiled: true, Schema: true}, Tests: tests("TestA")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := out.Settle(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	assert.Prints(t, show(got), "M1 T1 flaky\n")
+}
+
+func TestPolicyInfectSkipsATestThatNeverSawTheValueDiffer(t *testing.T) {
+	t.Parallel()
+	r := runner(t, "TestA 1 fail\n")
+	r.Policy = kill.Policy{FailFast: true, Infect: true, TimeoutFactor: 1, TimeoutPad: time.Second}
+	site := map[string]schemata.Reach{"TestA": schemata.ParseReach([]byte("+1\n"))}
+	out, err := r.Tests(t.Context(), kill.Target{Mutant: killmatrix.Mutant{ID: 1, Compiled: true, Schema: true}, Tests: tests("TestA"), Site: site})
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := out.Settle(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	assert.Prints(t, show(got), "M1 T1 survived\n")
 }

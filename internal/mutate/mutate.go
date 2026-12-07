@@ -53,10 +53,10 @@ type Runner struct {
 	// BaselineRuns is how often each test runs on the unmutated package to
 	// find flaky tests. Default 3.
 	BaselineRuns int
-	// TimeoutFactor and TimeoutPad set the per-run timeout as
-	// baseline*TimeoutFactor + TimeoutPad. Defaults are 3 and 1s.
-	TimeoutFactor float64
-	TimeoutPad    time.Duration
+	// Kill is how the tests run against each mutant. A TimeoutFactor of 0
+	// defaults to 3 and a TimeoutPad of 0 to 1s: the per-run timeout is
+	// baseline*TimeoutFactor + TimeoutPad.
+	Kill kill.Policy
 	// TimeoutBudget caps the wall time the run spends on timed-out test
 	// runs. Once they add up to it, a timeout is not run again at 3x the
 	// limit. 0 means no cap.
@@ -90,25 +90,6 @@ type Runner struct {
 	// after the baseline lets it prefer a mutant no test exercises, which
 	// is where faults hide (measurements §21).
 	Pick func(cs []Candidate) int
-	// FailFast stops running tests against a mutant once one kills it,
-	// trying the fastest top-level tests first. The matrix then holds only
-	// the runs made: enough for Verdict, not for adequacy. It also stops at
-	// a mutant's first timeout, so a mutant that one test kills and another
-	// hangs on may read as a timeout; neither is a gap.
-	FailFast bool
-	// Infect, with Select and FailFast, does not run a test against a
-	// mutant whose site the test ran in the baseline without the mutant's
-	// value ever differing from the original's there: a test the mutant
-	// never infects cannot kill it (weak mutation, Howden 1982). The test
-	// counts as run and survived. A wrong skip can only miss a kill.
-	Infect bool
-	// Confirm runs a top-level test again when it fails against a mutant
-	// and, in a schema binary, once against the original code. A leaf
-	// counts as killed only if it fails against the mutant both times and
-	// passes against the original: timing tests fail under load, often
-	// several times in a row, and a kill they invent hides a mutant no
-	// test catches.
-	Confirm bool
 	// CacheDir, with FailFast, persists per-package verdicts keyed by content
 	// hashes of production code, dependencies, testdata, and tests. Exact hits
 	// skip building and running; test-only additions reuse kills from unchanged
@@ -128,7 +109,7 @@ func (r Runner) release() { <-r.sem } //alel:ignore
 func (r Runner) Run(ctx context.Context, dir string, patterns ...string) (*killmatrix.Matrix, error) {
 	r = r.withDefaults()
 	// Cost-only skip when CacheDir is empty (an empty Store misses and saves nothing).
-	useCache := r.CacheDir != "" && r.FailFast //alel:ignore
+	useCache := r.CacheDir != "" && r.Kill.FailFast //alel:ignore
 	cfg := &packages.Config{
 		Context: ctx,
 		Dir:     dir,
@@ -207,19 +188,15 @@ func (r Runner) Run(ctx context.Context, dir string, patterns ...string) (*killm
 // holds one per line, without it every candidate.
 func (r Runner) cacheSettings() string {
 	return fmt.Sprintf("%v:%v:%v:%v:%v:%d:%g:%d:%v",
-		r.Schemata, r.Select, r.Infect, r.FailFast, r.Confirm, r.BaselineRuns, r.TimeoutFactor, r.TimeoutPad, r.Pick != nil) //alel:ignore any boolean that differs keeps the two apart
+		r.Schemata, r.Select, r.Kill.Infect, r.Kill.FailFast, r.Kill.Confirm, r.BaselineRuns, r.Kill.TimeoutFactor, r.Kill.TimeoutPad, r.Pick != nil) //alel:ignore any boolean that differs keeps the two apart
 }
 
 func (r Runner) withDefaults() Runner {
 	if r.BaselineRuns == 0 {
 		r.BaselineRuns = 3
 	}
-	if r.TimeoutFactor == 0 {
-		r.TimeoutFactor = 3
-	}
-	if r.TimeoutPad == 0 {
-		r.TimeoutPad = time.Second
-	}
+	r.Kill.TimeoutFactor = cmp.Or(r.Kill.TimeoutFactor, 3)
+	r.Kill.TimeoutPad = cmp.Or(r.Kill.TimeoutPad, time.Second)
 	if r.Workers == 0 {
 		r.Workers = 1
 	}
@@ -326,7 +303,7 @@ func (r Runner) runPackage(ctx context.Context, m *killmatrix.Matrix, pkg *packa
 		return nil
 	}
 
-	useCache := r.CacheDir != "" && r.FailFast
+	useCache := r.CacheDir != "" && r.Kill.FailFast
 	store := verdictcache.Store{}
 	var plan *verdictcache.Plan
 	reused := make([]bool, len(mutants))
@@ -451,24 +428,6 @@ func (r Runner) runPackage(ctx context.Context, m *killmatrix.Matrix, pkg *packa
 			m.Tests = append(m.Tests, t)
 		}
 	}
-	// The tests that reached each function, for kill.Target.Reached: nil
-	// means every test runs, which a package variable's mutant needs.
-	var reachedByFn map[int]map[string]bool
-	if reached != nil {
-		reachedByFn = map[int]map[string]bool{}
-		for _, id := range fn {
-			if id >= 0 {
-				reachedByFn[id] = map[string]bool{}
-			}
-		}
-		for top, ids := range reached {
-			for id := range ids {
-				if id >= 0 {
-					reachedByFn[id][top] = true
-				}
-			}
-		}
-	}
 	tests := m.Tests[firstTest:]
 	m.Candidates += len(mutants)
 	if r.Pick != nil {
@@ -503,7 +462,7 @@ func (r Runner) runPackage(ctx context.Context, m *killmatrix.Matrix, pkg *packa
 			for i := range jobs {
 				if mutants[i].Schema {
 					target := kill.Target{Mutant: mutants[i], Tests: tests, Site: reachedSite}
-					target.Reached = reachedByFn[fn[mutants[i].ID]] // nil when fn is -1 or Select is off
+					target.Reached = reachedTops(reached, fn[mutants[i].ID])
 					outcomes[i], errs[i] = r.killer(dir, schema).Tests(ctx, target)
 					continue
 				}
@@ -552,6 +511,23 @@ func (r Runner) runPackage(ctx context.Context, m *killmatrix.Matrix, pkg *packa
 		return err //alel:ignore
 	}
 	return nil
+}
+
+// reachedTops is the set of top-level tests that reached function fnID, for
+// kill.Target.Reached. Nil is no filter: Select is off, or the mutant lies
+// outside any function (a package variable's initializer runs in every test).
+// A function no test reached gives an empty set, not nil.
+func reachedTops(reached map[string]map[int]bool, fnID int) map[string]bool {
+	if reached == nil || fnID < 0 {
+		return nil
+	}
+	tops := map[string]bool{}
+	for top, fns := range reached {
+		if fns[fnID] {
+			tops[top] = true
+		}
+	}
+	return tops
 }
 
 // picks returns the ids of the mutants pick keeps, one per line. ids holds
@@ -703,13 +679,9 @@ func (r Runner) killer(dir, bin string) kill.Runner {
 		RunBatch: func(ctx context.Context, tops []string, limit time.Duration, id int) gotest.Report {
 			return r.runBatch(ctx, dir, bin, tops, limit, id)
 		},
-		FailFast:      r.FailFast,
-		Infect:        r.Infect,
-		Confirm:       r.Confirm,
-		TimeoutFactor: r.TimeoutFactor,
-		TimeoutPad:    r.TimeoutPad,
-		Budget:        r.budget,
-		Log:           r.Log,
+		Policy: r.Kill,
+		Budget: r.budget,
+		Log:    r.Log,
 	}
 }
 

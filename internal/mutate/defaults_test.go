@@ -6,6 +6,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/ibrhmkoz/alel/internal/kill"
 	"github.com/ibrhmkoz/alel/internal/killmatrix"
 	"github.com/ibrhmkoz/alel/internal/mutant"
 	"github.com/ibrhmkoz/alel/internal/mutate"
@@ -171,15 +172,12 @@ func TestRecheck3x(t *testing.T) {
 		return keep, nil
 	}
 	r := mutate.Runner{
-		Workers:       4,
-		BaselineRuns:  3,
-		TimeoutFactor: 1,
-		TimeoutPad:    120 * time.Millisecond,
-		Schemata:      true,
-		Select:        true,
-		FailFast:      true,
-		Confirm:       true,
-		Choose:        choose,
+		Workers:      4,
+		BaselineRuns: 3,
+		Schemata:     true,
+		Select:       true,
+		Choose:       choose,
+		Kill:         kill.Policy{TimeoutFactor: 1, TimeoutPad: 120 * time.Millisecond, FailFast: true, Confirm: true},
 	}
 	m := run(t, r, dir, ".")
 
@@ -261,10 +259,7 @@ func TestB(t *testing.T) { if !F(2) { t.Fatal() } }
 	r := mutate.Runner{
 		Workers:      2,
 		BaselineRuns: 3, // median keeps both tests <50ms so they run in one batch
-		TimeoutPad:   500 * time.Millisecond,
 		Schemata:     true,
-		FailFast:     true,
-		Confirm:      false,
 		Choose: func(_ string, ms []mutant.Mutant) ([]int, []int) {
 			for i, m := range ms {
 				if m.Mutated == "x >= 0" {
@@ -273,6 +268,7 @@ func TestB(t *testing.T) { if !F(2) { t.Fatal() } }
 			}
 			return nil, nil
 		},
+		Kill: kill.Policy{TimeoutPad: 500 * time.Millisecond, FailFast: true, Confirm: false},
 	}
 	m := run(t, r, dir, ".")
 	if got := m.Verdicts()[1]; got != killmatrix.VerdictKilled {

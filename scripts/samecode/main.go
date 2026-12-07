@@ -9,6 +9,10 @@
 // generated" lines, cgo preambles, Example output, linter directives.
 // Those must also stay attached to the same token. An alel:ignore must
 // mark the same token; its reason may change or go.
+//
+// It errs toward failing. Deleting a prose comment between a directive and
+// its code counts as a change, so a person looks. It does not look at
+// untracked files, only at what git diff shows against base.
 package main
 
 import (
@@ -141,7 +145,7 @@ func scan(src []byte) (scanned, error) {
 	var events []event
 	for {
 		pos, tok, lit := s.Scan()
-		line := fset.Position(pos).Line
+		line := fset.PositionFor(pos, false).Line
 		if tok == token.COMMENT {
 			events = append(events, event{comment: true, lit: lit, startLine: line, endLine: line + strings.Count(lit, "\n"), tokensBefore: len(result.tokens)})
 			continue
@@ -171,7 +175,7 @@ func scan(src []byte) (scanned, error) {
 		switch {
 		case prevEndLine == e.startLine:
 			kind = "inline"
-		case hasNext && (next.startLine == e.endLine+1 || next.startLine == e.startLine):
+		case hasNext && next.startLine <= e.endLine+1:
 			kind = "before"
 		}
 		where := fmt.Sprintf("%s %d", kind, e.tokensBefore)
@@ -202,13 +206,19 @@ func isOutputMarker(comment string) bool {
 	return strings.HasPrefix(text, "output:") || strings.HasPrefix(text, "unordered output:")
 }
 
-// mustKeep reports whether a tool or the compiler reads the comment.
+// mustKeep reports whether a tool or the compiler reads the comment. Go
+// takes //go:, //line and //export only with no space after the slashes.
 func mustKeep(comment string) bool {
 	if strings.HasPrefix(comment, "/*line ") {
 		return true
 	}
+	for _, prefix := range []string{"//go:", "//line ", "//export "} {
+		if strings.HasPrefix(comment, prefix) {
+			return true
+		}
+	}
 	text := strings.TrimSpace(strings.TrimPrefix(comment, "//"))
-	for _, prefix := range []string{"go:", "line ", "export ", "+build", "nolint", "lint:", "commentlint:ok", "Code generated"} {
+	for _, prefix := range []string{"+build", "nolint", "lint:", "commentlint:ok", "Code generated"} {
 		if strings.HasPrefix(text, prefix) {
 			return true
 		}

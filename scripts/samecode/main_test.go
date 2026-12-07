@@ -58,6 +58,22 @@ func TestSame(t *testing.T) {
 			wantErr: "a kept comment changed",
 		},
 		{
+			name:   "prose that starts like a directive is free",
+			before: "package p\n\n// line counts go here\n// export the rows\n// go: this way\nvar x = 1\n",
+			after:  "package p\n\nvar x = 1\n",
+		},
+		{
+			name:   "block alel:ignore before code marks what a line comment above it marks",
+			before: "package p\n\n/* alel:ignore why */ var x = f()\n",
+			after:  "package p\n\n//alel:ignore\nvar x = f()\n",
+		},
+		{
+			name:    "export directive dropped",
+			before:  "package p\n\n//export F\nfunc F() {}\n",
+			after:   "package p\n\nfunc F() {}\n",
+			wantErr: "a kept comment changed",
+		},
+		{
 			name:    "go directive detached by a blank line",
 			before:  "package p\n\n//go:noinline\nfunc G() {}\n",
 			after:   "package p\n\n//go:noinline\n\nfunc G() {}\n",

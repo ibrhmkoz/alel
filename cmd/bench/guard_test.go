@@ -129,7 +129,8 @@ func TestJudgeChangesNamesTheFilesWhereverBenchRuns(t *testing.T) {
 }
 
 func TestJudgeChangesSeesNonASCIIPaths(t *testing.T) {
-	// git quotes a non-ASCII path ("cmd/bench/\303\251.go") in its default output. A prefix match would miss it.
+	// git quotes a non-ASCII path ("cmd/bench/\303\251.go") in its default
+	// output. A prefix match would miss it.
 	repo := t.TempDir()
 	for _, args := range [][]string{
 		{"init", "-q", "-b", "main"},

@@ -272,8 +272,8 @@ func TestCLICountsTheMostUnknownMutantsOfAnyRep(t *testing.T) {
 	writeFile(t, filepath.Join(corpus, "m", "extra.json"), line(reported(1, "p.go", "killed"))+line(reported(9, "zz.go", "killed")))
 	dir := t.TempDir()
 	count := filepath.Join(dir, "count")
-	// Call 1 is the untimed rep, call 2 rep 1, call 3 rep 2. Only rep 2 has an unknown mutant.
-	// It scores no worse than rep 1. It is not "the worst rep".
+	// Call 1 is the untimed rep, call 2 rep 1, call 3 rep 2. Only rep 2 has an
+	// unknown mutant. It scores no worse than rep 1. It is not "the worst rep".
 	script := "#!/bin/sh\nn=$(cat " + count + " 2>/dev/null || echo 0)\necho $((n+1)) > " + count + "\n" +
 		"if [ $n -eq 2 ]; then cat " + corpus + "/m/extra.json; else cat " + corpus + "/m/good.json; fi\n"
 	if err := os.WriteFile(filepath.Join(dir, "flicker"), []byte(script), 0o700); err != nil {

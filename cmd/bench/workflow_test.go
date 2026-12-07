@@ -79,9 +79,11 @@ func TestJudgeCoversWhatBenchImports(t *testing.T) {
 }
 
 func TestJudgeGuardWorkflowIsSafeOnPullRequestTarget(t *testing.T) {
-	// judge-guard.yml runs on pull_request_target. GitHub takes it from the base branch. A PR cannot edit it to pass.
-	// That event also gives the job a write token and secrets. The job must stay read-only and never run code from the PR.
-	// It builds cmd/bench from the base checkout and only then checks out the PR's files, to diff them.
+	// judge-guard.yml runs on pull_request_target. GitHub takes it from the
+	// base branch. A PR cannot edit it to pass. That event also gives the job a
+	// write token and secrets. The job must stay read-only and never run code
+	// from the PR. It builds cmd/bench from the base checkout and only then
+	// checks out the PR's files, to diff them.
 	data, err := os.ReadFile("../../.github/workflows/judge-guard.yml")
 	if err != nil {
 		t.Fatal(err)
@@ -114,7 +116,8 @@ func TestJudgeGuardWorkflowIsSafeOnPullRequestTarget(t *testing.T) {
 }
 
 func TestBenchStepClearsTheScriptsVariables(t *testing.T) {
-	// mise-action exports the PR's mise.toml [env] before the bench step. The step must not trust variables the script reads.
+	// mise-action exports the PR's mise.toml [env] before the bench step. The
+	// step must not trust variables the script reads.
 	data, err := os.ReadFile("../../.github/workflows/bench.yml")
 	if err != nil {
 		t.Fatal(err)
@@ -125,8 +128,8 @@ func TestBenchStepClearsTheScriptsVariables(t *testing.T) {
 }
 
 func TestPullRequestWorkflowsRunForMainAndOnRetarget(t *testing.T) {
-	// A PR aimed at another branch gets green checks for its diff against that branch.
-	// Retargeting it to main fires "edited" and must run them again.
+	// A PR aimed at another branch gets green checks for its diff against that
+	// branch. Retargeting it to main fires "edited" and must run them again.
 	for _, name := range []string{"bench", "ci", "judge-guard"} {
 		data, err := os.ReadFile("../../.github/workflows/" + name + ".yml")
 		if err != nil {
@@ -142,8 +145,10 @@ func TestPullRequestWorkflowsRunForMainAndOnRetarget(t *testing.T) {
 }
 
 func TestAADispatchTakesRepsAndKeepsRows(t *testing.T) {
-	// An A/A dispatch measures the paired time noise of the runner (docs/data-bench/aa). Its rows must outlive the run.
-	// The rep count is an input: 25 paired reps do not fit one job's time limit. They come from several dispatches on several runners.
+	// An A/A dispatch measures the paired time noise of the runner
+	// (docs/data-bench/aa). Its rows must outlive the run. The rep count is an
+	// input. 25 paired reps do not fit one job's time limit. They come from
+	// several dispatches on several runners.
 	data, err := os.ReadFile("../../.github/workflows/bench.yml")
 	if err != nil {
 		t.Fatal(err)

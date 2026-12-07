@@ -28,7 +28,8 @@ func (c comparison) near() bool {
 	return !c.broken() && !c.moreUnknown() && math.Abs(c.delta()) <= 2*c.noise
 }
 
-// broken reports a contract the build breaks (contract.go). The base's own breaks do not count.
+// broken reports a contract the build breaks (contract.go). The base's own
+// breaks do not count.
 func (c comparison) broken() bool {
 	return len(c.build.Contract) > 0
 }
@@ -37,8 +38,6 @@ func (c comparison) moreUnknown() bool {
 	return c.build.Unknown > c.base.Unknown || len(c.moreUnknownIn()) > 0
 }
 
-// moreUnknownIn names the repositories where the build has more unknown mutants than the base,
-// as "repo 0 -> 2".
 func (c comparison) moreUnknownIn() []string {
 	var more []string
 	for _, repo := range slices.Sorted(maps.Keys(c.build.UnknownIn)) {
@@ -53,7 +52,6 @@ func (c comparison) better() bool {
 	return c.build.M > c.base.M*(1+c.noise)
 }
 
-// delta is relative to the base. It is 0 when the base scores 0.
 func (c comparison) delta() float64 {
 	if c.base.M <= 0 {
 		return 0

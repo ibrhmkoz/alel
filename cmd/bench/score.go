@@ -12,25 +12,26 @@ import (
 	"github.com/ibrhmkoz/alel/pkg/matrix"
 )
 
-// The metric's frozen constants. T0 is the naive exhaustive runner's time on the corpus at -j 8 (§9). M = 1 there.
-// Floor is the go command's own overhead. No speedup is worth more than reaching it.
-// Gamma prices speed against quality. Twice as fast makes up for at most 1 - 2^-0.18 = 11.7% less of it.
+// The metric's frozen constants. T0 is the naive exhaustive runner's time on
+// the corpus at -j 8 (§9). M = 1 there. Floor is the go command's own overhead.
+// No speedup is worth more than reaching it. Gamma prices speed against
+// quality. Twice as fast makes up for at most 1 - 2^-0.18 = 11.7% less of it.
 const (
 	T0    = 876.0
 	Floor = 2.0
 	Gamma = 0.18
 )
 
-// Weights of verdict errors by what each costs a developer. A hidden gap is a test never written.
-// A false gap is an afternoon spent on a mutant some test already kills.
-// A kill read as a timeout is only a noisy report.
+// Weights of verdict errors by what each costs a developer. A hidden gap is a
+// test never written. A false gap is an afternoon spent on a mutant some test
+// already kills. A kill read as a timeout is only a noisy report.
 const (
 	wHidden  = 5
 	wFalse   = 2
 	wTimeout = 0.5
 	wBuild   = 2
-	// maxHidden is the share of stable mutants a build may call killed though no test kills them.
-	// Above it M is 0. No speed buys back gaps.
+	// maxHidden is the share of stable mutants a build may call killed though
+	// no test kills them. Above it M is 0. No speed buys back gaps.
 	maxHidden = 0.01
 )
 
@@ -48,7 +49,8 @@ func key(dir, file string, line, col int, op, original, mutated string) string {
 	return fmt.Sprintf("%s %s:%d:%d %s %q→%q", path.Join("/", dir), file, line, col, op, original, mutated)
 }
 
-// reference is one repository's exhaustive kill matrix, the ground truth for scoring.
+// reference is one repository's exhaustive kill matrix, the ground truth for
+// scoring.
 type reference struct {
 	keys    map[string]int // key → index into compiled
 	stable  map[int]bool   // compiled index → two exhaustive runs agree
@@ -102,7 +104,8 @@ func newReference(module string, m, rerun *matrix.Matrix) *reference {
 	return ref
 }
 
-// toolKey is a reported mutant's key. mutant -json gives files relative to the module root.
+// toolKey is a reported mutant's key. mutant -json gives files relative to the
+// module root.
 func toolKey(v verdict) string {
 	return key(path.Dir(v.File), path.Base(v.File), v.Line, v.Col, v.Operator, v.Original, v.Mutated)
 }
@@ -142,8 +145,9 @@ type score struct {
 	Contract []string `json:"contract,omitempty"`
 }
 
-// counter returns the error count that got adds to when the reference says want, or nil if got is right.
-// The reference holds built mutants only. An undefined verdict hides a gap.
+// counter returns the error count that got adds to when the reference says
+// want, or nil if got is right. The reference holds built mutants only. An
+// undefined verdict hides a gap.
 func (s *score) counter(want, got kind) *int {
 	return map[[2]kind]*int{
 		{gap, unknown}: &s.Hidden, {gap, noBuild}: &s.Build, {gap, dead}: &s.Hidden, {gap, hung}: &s.Hidden,
@@ -163,10 +167,10 @@ func (s score) errors() float64 {
 	return wHidden*float64(s.Hidden) + wFalse*float64(s.False) + wTimeout*float64(s.Timeout) + wBuild*float64(s.Build)
 }
 
-// grade scores a run's verdicts against ref. D is the dominator score of tests written
-// until every reported mutant is dead, averaged over seeds (Kurtz et al., FSE 2016).
-// Errors count only where two exhaustive runs agreed. A mutant reported twice counts once.
-// An undefined verdict counts as a hidden gap.
+// grade scores a run's verdicts against ref. D is the dominator score of tests
+// written until every reported mutant is dead, averaged over seeds (Kurtz et
+// al., FSE 2016). Errors count only where two exhaustive runs agreed. A mutant
+// reported twice counts once. An undefined verdict counts as a hidden gap.
 func (ref *reference) grade(repo string, vs []verdict, seeds int) score {
 	s := score{Repo: repo, Reported: len(vs), Contract: crowded(vs)}
 	var picks []int
@@ -205,20 +209,21 @@ type metric struct {
 	F float64 `json:"f"`
 	T float64 `json:"t"`
 	M float64 `json:"m"`
-	// Unknown sums the repositories' Unknown. Mutants the reference lacks leave D and F.
-	// A build could hide a gap by renaming it.
+	// Unknown sums the repositories' Unknown. Mutants the reference lacks leave
+	// D and F. A build could hide a gap by renaming it.
 	Unknown int `json:"unknown"`
-	// UnknownIn is Unknown by repository. A build must not trade unknown mutants in one
-	// repository for new ones in another.
+	// UnknownIn is Unknown by repository. A build must not trade unknown
+	// mutants in one repository for new ones in another.
 	UnknownIn map[string]int `json:"unknown_in"`
 	// Contract lists the broken contracts as "repo: what". Any entry fails
 	// the build, whatever its M.
 	Contract []string `json:"contract,omitempty"`
 }
 
-// combine is M = D·F·S(T). D is the geometric mean of the repositories' D. Giving up on one gives up everything.
-// F is one minus the weighted verdict errors per stable mutant. T is the summed seconds.
-// A build that hides more than 1% of the gaps scores 0, however fast it is.
+// combine is M = D·F·S(T). D is the geometric mean of the repositories' D.
+// Giving up on one gives up everything. F is one minus the weighted verdict
+// errors per stable mutant. T is the summed seconds. A build that hides more
+// than 1% of the gaps scores 0, however fast it is.
 func combine(bin string, scores []score, seconds float64) metric {
 	logD, errs, stable, hidden, unknown := 0.0, 0.0, 0, 0, 0
 	unknownIn := map[string]int{}

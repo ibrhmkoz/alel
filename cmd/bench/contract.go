@@ -11,7 +11,8 @@ import (
 // without finding more test gaps (docs/research/the-metric.md §7).
 
 // site is a line of a file. The file is spelled as the reference reads it:
-// "./p.go" and "x/../p.go" are p.go, as in toolKey. A raw name would let a build spell one file two ways.
+// "./p.go" and "x/../p.go" are p.go, as in toolKey. A raw name would let a
+// build spell one file two ways.
 type site struct {
 	file string
 	line int
@@ -21,8 +22,9 @@ func siteOf(v verdict) site {
 	return site{path.Join("/", path.Dir(v.File), path.Base(v.File))[1:], v.Line}
 }
 
-// crowded names the lines where a default-mode run reports more than one mutant,
-// as "file:line has n mutants". Extra killed mutants lift D and dilute the error rate.
+// crowded names the lines where a default-mode run reports more than one
+// mutant, as "file:line has n mutants". Extra killed mutants lift D and dilute
+// the error rate.
 func crowded(vs []verdict) []string {
 	count := map[site]int{}
 	for _, v := range vs {
@@ -67,8 +69,6 @@ func outsideAll(def, all []verdict) []string {
 	return slices.Compact(out)
 }
 
-// contractChecked returns the repositories of a run that flag asks to check against -all.
-// "all" asks for each. A name the run does not have is skipped.
 func contractChecked(flag string, run []string) []string {
 	if flag == "all" {
 		return run

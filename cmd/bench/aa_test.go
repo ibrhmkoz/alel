@@ -12,8 +12,9 @@ import (
 	"github.com/ibrhmkoz/alel/pkg/assert"
 )
 
-// uvOrSkip finds uv, which runs the DuckDB scripts. make aa sets AA_REQUIRE_UV=1 to fail instead of skip.
-// make ci runs tests with a fixed PATH and no uv. A skip there would hide a broken script.
+// uvOrSkip finds uv, which runs the DuckDB scripts. make aa sets
+// AA_REQUIRE_UV=1 to fail instead of skip. make ci runs tests with a fixed PATH
+// and no uv. A skip there would hide a broken script.
 func uvOrSkip(t *testing.T) string {
 	t.Helper()
 	path, err := exec.LookPath("uv")
@@ -29,7 +30,8 @@ func uvOrSkip(t *testing.T) string {
 func TestAANoiseTable(t *testing.T) {
 	uv := uvOrSkip(t)
 	dir := t.TempDir()
-	// ln(new/base) per file, rep and repository (a takes 10 s, b 30 s). Rep numbers repeat across files. Pairs form inside one file:
+	// ln(new/base) per file, rep and repository (a takes 10 s, b 30 s).
+	// Rep numbers repeat across files. Pairs form inside one file:
 	//
 	//	file 1 rep 1: a +0.02  b +0.06
 	//	file 1 rep 2: a -0.02  b +0.02
@@ -64,8 +66,10 @@ func TestAANoiseTable(t *testing.T) {
 	}
 	// Repo a has four pairs at ±2%: sample sd 0.02·sqrt(4/3) = 2.309%,
 	// MAD sd 1.4826·0.02 = 2.965%, excess kurtosis -6 (sample-corrected).
-	// Repo b has three pairs (+6, +2, +4%): sd 2%. Kurtosis needs four points. It prints "-".
-	// G and T lose file 2 rep 2 and differ. b weighs three times a in T and the same in G.
+	// Repo b has three pairs (+6, +2, +4%): sd 2%.
+	// Kurtosis needs four points. It prints "-".
+	// G and T lose file 2 rep 2 and differ.
+	// b weighs three times a in T and the same in G.
 	assert.EqualText(t, string(out), `
 repo          n     sd%   mean%    max%  mad_sd%    kurt
 a             4   2.309   0.000   2.000    2.965  -6.000

@@ -10,8 +10,9 @@ import (
 	"github.com/ibrhmkoz/alel/pkg/ndjson"
 )
 
-// A fault is a real bug fix's package: the fixed code with the tests from before the fix (docs/faulttrees.sh).
-// Its coupled mutants are those only the fix's new tests kill, in the matrix cmd/faults -detail computes.
+// A fault is a real bug fix's package: the fixed code with the tests from
+// before the fix (docs/faulttrees.sh). Its coupled mutants are those only the
+// fix's new tests kill, in the matrix cmd/faults -detail computes.
 type fault struct {
 	name, pkg, tree string
 	coupled         map[string]bool // mutant keys
@@ -68,8 +69,9 @@ func readFaults(trees, detail string) ([]fault, error) {
 
 func faultID(tree, pkg string) string { return tree + "/" + pkg }
 
-// revealed is R_k for one fault (Chekam et al. 2017). It is the chance that k survivors
-// read at random from the reported ones include a coupled one. It is 0 with none coupled and 1 when k or fewer are reported.
+// revealed is R_k for one fault (Chekam et al. 2017). It is the chance that k
+// survivors read at random from the reported ones include a coupled one. It is
+// 0 with none coupled and 1 when k or fewer are reported.
 func revealed(survivors, coupled, k int) float64 {
 	switch {
 	case coupled == 0:

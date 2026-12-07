@@ -9,9 +9,9 @@ import (
 	"github.com/ibrhmkoz/alel/pkg/assert"
 )
 
-// The metric's contracts (docs/research/the-metric.md §7). Each Attack test ports one row
-// of the attack table in docs/research/m-v3-abuse.md and docs/the_metric_claude_data.py.
-// The gate must fail the build whatever M says.
+// The metric's contracts (docs/research/the-metric.md §7). Each Attack test
+// ports one row of the attack table in docs/research/m-v3-abuse.md and
+// docs/the_metric_claude_data.py. The gate must fail the build whatever M says.
 
 func TestGradeNamesLinesWithMoreThanOneMutant(t *testing.T) {
 	ref := newReference("example.com/m", refMatrix(false), refMatrix(true))

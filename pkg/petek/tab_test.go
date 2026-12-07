@@ -18,8 +18,6 @@ func TestSentTimeRoundTrips(t *testing.T) {
 	assert.EqualText(t, parseSent(formatSent(at)).String(), at.String())
 }
 
-// Nothing sent, or a file we can't read, means no send: Wait then takes
-// any report that is not working.
 func TestNoSentTimeIsTheZeroTime(t *testing.T) {
 	assert.EqualText(t, parseSent("").String(), time.Time{}.String())
 	assert.EqualText(t, parseSent("garbage\n").String(), time.Time{}.String())
@@ -30,8 +28,6 @@ func TestSentFileIsPerTab(t *testing.T) {
 	assert.EqualText(t, sentFile("claude-2"), ".petek/sent/claude-2")
 }
 
-// A drop makes the call fail. Ride keeps trying while the VM and the
-// tab are still there.
 func TestRideKeepsTryingThroughDrops(t *testing.T) {
 	calls := 0
 	got, err := ride(t.Context(), func(context.Context) (string, error) {
@@ -47,7 +43,6 @@ func TestRideKeepsTryingThroughDrops(t *testing.T) {
 	assert.EqualText(t, fmt.Sprintf("%s after %d calls", got, calls), "done after 3 calls")
 }
 
-// A tab that is closed, or a VM that is removed or stopped, is no drop.
 func TestRideStopsWhenTheTabIsGone(t *testing.T) {
 	calls := 0
 	_, err := ride(t.Context(), func(context.Context) (string, error) {
@@ -60,7 +55,6 @@ func TestRideStopsWhenTheTabIsGone(t *testing.T) {
 	assert.EqualText(t, fmt.Sprint(calls), "1")
 }
 
-// The caller's deadline ends the riding. The error says why.
 func TestRideEndsWithTheContext(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 50*time.Millisecond)
 	defer cancel()
@@ -72,7 +66,7 @@ func TestRideEndsWithTheContext(t *testing.T) {
 	}
 }
 
-// scene is what checkTab finds, and the calls it made, in order.
+// scene is what checkTab finds, and the calls it made.
 type scene struct {
 	machines  []boxd.Info
 	listErr   error
@@ -127,7 +121,6 @@ func TestCheckTabSaysWhenTheTabIsGone(t *testing.T) {
 	assert.EqualText(t, fmt.Sprint(err), `no tab: feat-a has no tab "claude"`)
 }
 
-// What can't be asked is not an answer: ride tries again.
 func TestCheckTabIsSilentWhenItCannotTell(t *testing.T) {
 	running := []boxd.Info{{Name: "feat-a", Status: "running"}}
 
@@ -149,8 +142,6 @@ func TestCheckTabIsSilentWhenItCannotTell(t *testing.T) {
 	}
 }
 
-// A VM that boxd lists but ssh can't reach yet is booting. The lookup
-// waits for it.
 func TestLookWaitsForABootingVM(t *testing.T) {
 	list := func(context.Context) ([]boxd.Info, error) {
 		return []boxd.Info{{Name: "feat-a", Status: "running"}}, nil
@@ -169,7 +160,6 @@ func TestLookWaitsForABootingVM(t *testing.T) {
 	assert.EqualText(t, fmt.Sprintf("%s after %d calls", got, calls), "tabs after 3 calls")
 }
 
-// A VM that is gone or stopped has no tab, now. It is no boot.
 func TestLookStopsWhenTheVMIsGoneOrStopped(t *testing.T) {
 	calls := 0
 	try := func(context.Context) (string, error) {
@@ -191,7 +181,6 @@ func TestLookStopsWhenTheVMIsGoneOrStopped(t *testing.T) {
 	assert.EqualText(t, fmt.Sprint(calls), "2")
 }
 
-// When boxd can't say either, the lookup keeps trying.
 func TestLookKeepsTryingWhenBoxdCannotTell(t *testing.T) {
 	calls := 0
 	got, err := rideVM(t.Context(), "feat-a", func(context.Context) (string, error) {

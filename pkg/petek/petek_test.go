@@ -26,8 +26,6 @@ func TestBadNamesAreRefusedBeforeAnythingRuns(t *testing.T) {
 	}
 }
 
-// boxd refuses these with "name must start with a lowercase letter".
-// kovan says so at once, and hints a name that works.
 func TestNameStartingWithADigitIsRefusedWithAHint(t *testing.T) {
 	cfg := petek.Config{Snapshot: "alel-base", TTL: "7d", Dir: "/home/boxd/alel"}
 
@@ -40,7 +38,6 @@ func TestNameStartingWithADigitIsRefusedWithAHint(t *testing.T) {
 	assert.EqualText(t, fmt.Sprint(err), want)
 }
 
-// A name boxd accepts passes the name check and reaches the next one.
 func TestNamesBoxdAcceptsPassTheNameCheck(t *testing.T) {
 	for _, name := range []string{"ab", "a0", "a--b", "item-13-x", strings.Repeat("a", 63)} {
 		_, err := petek.Up(t.Context(), name, petek.Config{})
@@ -49,9 +46,9 @@ func TestNamesBoxdAcceptsPassTheNameCheck(t *testing.T) {
 	}
 }
 
-// The hint must name something boxd accepts, so it is left out when
-// "item-" plus the name is still bad.
 func TestNoHintWhenTheHintedNameWouldBeBad(t *testing.T) {
+	// The hint must be a name boxd accepts. Leave it out if "item-" plus
+	// the name is still bad.
 	for _, name := range []string{"13-Foo", "13-x-", "13_x", "1" + strings.Repeat("a", 58)} {
 		_, err := petek.Up(t.Context(), name, petek.Config{})
 
@@ -133,7 +130,6 @@ func TestEmptyFleet(t *testing.T) {
 	`)
 }
 
-// A bad name fails before any lookup, so choose is never asked.
 func TestFindTabFuncChecksTheNameBeforeChoosing(t *testing.T) {
 	asked := false
 	_, err := petek.FindTabFunc(t.Context(), "Feat", func([]rex.BlockInfo) (string, error) {

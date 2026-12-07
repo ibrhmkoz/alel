@@ -1,19 +1,11 @@
-// Package petek runs programs on throwaway boxd VMs, each program in
-// its own tab of the VM's Rex session, so a laptop or a phone can watch
-// it and type to it, and it keeps working while they are away. A
-// program may be anything that reports its status over OSC 7501 (Rex's
-// Program Status Protocol), even a shell.
+// Package petek runs programs on throwaway boxd VMs. Each program gets a
+// tab in the VM's Rex session. A laptop or phone can watch it and type to
+// it, and it keeps working while they are away. A program reports its
+// status over OSC 7501 (Rex's Program Status Protocol). A shell can too.
 //
-// Up gives a ready VM, made as a repo's Config says; List shows every VM
-// Up made, whatever its repo; Remove takes one away. A VM is a
-// boxd machine (package boxd) and a Rex session named as the machine on
-// the Rex host NAME.petek (package rex), which reaches the machine over
-// ssh. Up and Remove are idempotent: Up on a ready VM and Remove on a
-// missing one succeed and change nothing.
-//
-// Start puts a program in a new tab of a VM. FindTab finds a tab again
-// by its label, from another process, to Send it a message, Wait for it
-// and read its Screen.
+// A VM pairs a boxd machine with a Rex session on host NAME.petek, which
+// reaches the machine over ssh. Up and Remove are idempotent. FindTab
+// finds a tab from any process. Send, Wait and Screen work across runs.
 package petek
 
 import (
@@ -32,10 +24,10 @@ import (
 
 // Config holds the settings Up makes a repo's VMs with.
 type Config struct {
-	Snapshot string // boxd snapshot new VMs start from
-	TTL      string // boxd deletes a VM this long after it was made; DefaultTTL if empty
+	Snapshot string
+	TTL      string // DefaultTTL if empty
 	Dir      string // the repo on the VM
-	Files    []File // copied to each VM by Up
+	Files    []File
 }
 
 // DefaultTTL keeps a forgotten VM a week.
@@ -46,10 +38,9 @@ type File struct {
 	Path, Content string
 }
 
-// A name becomes a hostname and an argument to boxd, rex and ssh. This
-// is boxd's own rule, checked here so a bad name fails before boxd runs:
-// a lowercase first letter, then letters, digits and dashes, no dash
-// last, 2 to 63 characters. boxd also reserves every one-letter name.
+// validName is boxd's own rule. A bad name fails here, before boxd, rex
+// or ssh sees it as a hostname or argument. boxd also reserves every
+// one-letter name.
 var validName = regexp.MustCompile(`^[a-z][a-z0-9-]{0,61}[a-z0-9]$`)
 
 func checkName(name string) error {
@@ -64,22 +55,20 @@ func checkName(name string) error {
 	return errors.New(msg)
 }
 
-// rexHost returns the Rex host label for a VM (e.g. "feat-a" -> "feat-a.petek").
-// The ".petek" suffix marks hosts managed by petek so List ignores other Rex hosts.
+// rexHost returns the Rex host label of a VM, such as "feat-a.petek".
+// The suffix marks petek's hosts. List ignores other Rex hosts.
 func rexHost(name string) string { return name + ".petek" }
 
-// vmName is the VM whose Rex host is label, if label is one of petek's.
 func vmName(label string) (string, bool) { return strings.CutSuffix(label, ".petek") }
 
-// ownLabels marks the boxd machines Up makes, so List leaves out ones
-// made by hand. It is a func, not a var: a shared map could be changed.
+// ownLabels marks the machines Up makes. List skips hand-made ones.
+// It is a func because callers could change a shared map.
 func ownLabels() map[string]string { return map[string]string{"managed-by": "petek"} }
 
-// ErrNoRepo means Up got no snapshot or no repo directory.
 var ErrNoRepo = errors.New("no snapshot or repo dir")
 
-// Up makes VM name ready for programs and returns it: running, with Files
-// copied, the repo synced, and a Rex session in Dir.
+// Up makes VM name ready for programs and returns it. The VM runs, has
+// Files copied, the repo synced, and a Rex session in Dir.
 func Up(ctx context.Context, name string, cfg Config) (*VM, error) {
 	if err := checkName(name); err != nil {
 		return nil, err
@@ -97,14 +86,13 @@ func Up(ctx context.Context, name string, cfg Config) (*VM, error) {
 	}
 	vm := &VM{machine: m, dir: cfg.Dir}
 	// Two Ups at once would race on the repo's git lock and on the
-	// session. So they take turns.
+	// session.
 	unlock, err := m.Lock(ctx, lockFile)
 	if err != nil {
 		return nil, err
 	}
 	defer func() { _ = unlock() }()
-	// Files go over on every Up, not just the first: the laptop's copy
-	// may have changed since.
+	// Files go over on every Up. The laptop's copy may have changed.
 	for _, f := range cfg.Files {
 		if err := m.Write(ctx, f.Path, f.Content); err != nil {
 			return nil, fmt.Errorf("copy %s to %s: %w", f.Path, m.Host(), err)
@@ -117,7 +105,7 @@ func Up(ctx context.Context, name string, cfg Config) (*VM, error) {
 		return nil, fmt.Errorf("add Rex host %s: %w", vm.Host(), err)
 	}
 	// Fix other VMs' hosts too. Then a user who never runs ls keeps no
-	// dead host. A failure is left to the next command.
+	// dead host. The next command retries a failure.
 	var wg sync.WaitGroup
 	wg.Go(func() { _ = tidyHosts(ctx) })
 	defer wg.Wait()
@@ -128,8 +116,8 @@ func Up(ctx context.Context, name string, cfg Config) (*VM, error) {
 	return vm, nil
 }
 
-// ensureSession returns the VM's session, made if missing. Right after a
-// VM boots, ssh answers before Rex does. So it tries for a minute.
+// ensureSession retries for a minute. Right after a VM boots, ssh
+// answers before Rex does.
 func ensureSession(ctx context.Context, host, label, dir string) (*rex.Session, error) {
 	deadline := time.Now().Add(time.Minute)
 	for {
@@ -145,33 +133,28 @@ func ensureSession(ctx context.Context, host, label, dir string) (*rex.Session, 
 	}
 }
 
-// lockFile is the lock Up and Start take on the VM, relative to home.
+// lockFile is relative to the home directory.
 const lockFile = ".petek/lock"
 
-// syncRepo brings a VM made from an older snapshot up to date, so the
-// program doesn't branch off stale code. It moves only a clean default
-// branch that can fast-forward: an earlier program's branch, edits or
-// commits on the same VM stay as they are. A clone without origin/HEAD
-// (git init and remote add) has no default branch to move, so it only
-// fetches.
+// syncRepo keeps a program from branching off stale code. It moves only
+// a clean default branch that can fast-forward. An earlier program's
+// branch, edits and commits stay. A clone without origin/HEAD (git init
+// plus remote add) has no default branch. It only fetches.
 const syncRepo = `git fetch -q origin && if b=$(git symbolic-ref --short refs/remotes/origin/HEAD 2>/dev/null); then b=${b#origin/}; ` +
 	`if [ "$(git branch --show-current)" = "$b" ] && [ -z "$(git status --porcelain)" ]; then git merge -q --ff-only "origin/$b" || true; fi; fi`
 
 // VM is a running boxd machine with a Rex session in its repo, as Up
-// returns it: it can Exec, Write and Start. Info reads what it shows
-// now; List gives the same view of every VM without a VM to drive.
+// returns it.
 type VM struct {
 	machine *boxd.Machine
-	dir     string // the repo
+	dir     string
 	session *rex.Session
 }
 
-// Host is the VM's Rex host label, NAME.petek.
 func (v *VM) Host() string { return rexHost(v.machine.Name()) }
 
-// Endpoint is where the Rex host reaches the VM, such as
-// ssh://feat-a.boxd. Host is only a label in Rex's host list; Endpoint is
-// what Rex's connect box and rex -S take.
+// Endpoint is where Rex reaches the VM, such as ssh://feat-a.boxd.
+// Host is only a label. Rex's connect box and rex -S take the endpoint.
 func (v *VM) Endpoint() string { return endpoint(v.machine.Name()) }
 
 func endpoint(name string) string { return "ssh://" + boxd.Host(name) }
@@ -195,8 +178,8 @@ func (v *VM) Info(ctx context.Context) (VMInfo, error) {
 	return info, nil
 }
 
-// tabs returns the tabs of every session labeled name on VM name. A race
-// can leave two such sessions. Then the user still sees every tab.
+// tabs returns the tabs of every session labeled name. A race can leave
+// two such sessions.
 func tabs(ctx context.Context, name string) ([]rex.BlockInfo, error) {
 	host := rexHost(name)
 	sessions, err := rex.Remote(host).Sessions(ctx, rex.SessionFilter{Label: name})
@@ -223,7 +206,7 @@ func (v *VM) Exec(ctx context.Context, script string) (string, error) {
 	return out, nil
 }
 
-// Write puts content in file, a path relative to the home directory.
+// Write puts content in path, relative to the home directory.
 func (v *VM) Write(ctx context.Context, path, content string) error {
 	if err := v.machine.Write(ctx, path, content); err != nil {
 		return fmt.Errorf("copy %s to %s: %w", path, v.machine.Host(), err)
@@ -234,9 +217,8 @@ func (v *VM) Write(ctx context.Context, path, content string) error {
 // Start runs argv in a new tab in the repo. It returns once the
 // program first reports. A taken label gets a number, like claude-2.
 func (v *VM) Start(ctx context.Context, label string, argv ...string) (*rex.Block, error) {
-	// Two Starts at once would pick the same free label. So they take
-	// turns, until the program first reports. Programs report within a
-	// second.
+	// Two Starts at once would pick the same free label. They take turns
+	// until the program first reports, which takes about a second.
 	unlock, err := v.machine.Lock(ctx, lockFile)
 	if err != nil {
 		return nil, err
@@ -258,8 +240,6 @@ func (v *VM) Start(ctx context.Context, label string, argv ...string) (*rex.Bloc
 	return b, nil
 }
 
-// freeLabel returns label, or the first free of label-2, label-3 and so
-// on.
 func freeLabel(taken []string, label string) string {
 	if !slices.Contains(taken, label) {
 		return label
@@ -272,14 +252,14 @@ func freeLabel(taken []string, label string) string {
 }
 
 // loginShell runs argv in a login shell, where mise puts the toolchain
-// on PATH. argv stays arguments, never shell text, so quotes and $ in a
-// task reach the program untouched.
+// on PATH. argv stays arguments, never shell text. Quotes and $ in a task
+// reach the program untouched.
 func loginShell(argv []string) []string {
 	return append([]string{"bash", "-lc", `exec "$@"`, "petek"}, argv...)
 }
 
-// Remove deletes VM name and its Rex host. A VM boxd already deleted
-// for its TTL leaves the host behind; Remove takes that too.
+// Remove deletes VM name and its Rex host. A VM that boxd already
+// deleted for its TTL leaves the host behind. Remove takes that too.
 func Remove(ctx context.Context, name string) error {
 	if err := checkName(name); err != nil {
 		return err
@@ -293,8 +273,8 @@ func Remove(ctx context.Context, name string) error {
 	return nil
 }
 
-// VMInfo is a VM as List or Info saw it: its status, its tabs, and a
-// Note when its tabs can't be read.
+// VMInfo is a VM as List or Info saw it. Note says why its tabs can't be
+// read.
 type VMInfo struct {
 	Name   string          `json:"name"`
 	Status string          `json:"status"`
@@ -302,7 +282,6 @@ type VMInfo struct {
 	Tabs   []rex.BlockInfo `json:"tabs,omitempty"`
 }
 
-// String prints the VM and its tabs as a listing of VMs does.
 func (i VMInfo) String() string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "%s  %s\n", i.Name, i.Status)
@@ -322,9 +301,9 @@ type Fleet struct {
 
 // List returns petek's VMs and their tabs. It also fixes Rex hosts. It
 // adds a missing one and deletes one whose VM is gone. An unreachable VM
-// gets a Note. A stopped VM is not asked, so it stays asleep.
+// gets a Note. List never asks a stopped VM, which would wake it.
 func List(ctx context.Context) (Fleet, error) {
-	// Read hosts first, as tidyHosts does.
+	// Read hosts before machines. See tidyHosts.
 	hosts, err := rex.Hosts(ctx)
 	if err != nil {
 		return Fleet{}, fmt.Errorf("list Rex hosts: %w", err)
@@ -361,10 +340,9 @@ func List(ctx context.Context) (Fleet, error) {
 	return fleet, nil
 }
 
-// tidyHosts reads Rex hosts and petek's VMs, then fixes the hosts.
 func tidyHosts(ctx context.Context) error {
-	// Read hosts first. Up adds a host only after its VM exists. So a VM
-	// being made never looks gone.
+	// Read hosts first. Up adds a host only after its VM exists. A VM
+	// being made then never looks gone.
 	hosts, err := rex.Hosts(ctx)
 	if err != nil {
 		return err
@@ -377,9 +355,8 @@ func tidyHosts(ctx context.Context) error {
 	return nil
 }
 
-// fixHosts adds the Rex host of each VM that lacks one, and deletes each
-// host whose VM is gone. Read hosts before machines. It returns why a
-// VM's host could not be added.
+// fixHosts adds the Rex host of each VM that lacks one. It deletes each
+// host whose VM is gone. It returns why a host could not be added.
 func fixHosts(ctx context.Context, hosts []string, machines []boxd.Info) map[string]error {
 	failed := map[string]error{}
 	for _, m := range machines {
@@ -394,7 +371,7 @@ func fixHosts(ctx context.Context, hosts []string, machines []boxd.Info) map[str
 	for _, host := range hosts {
 		name, ok := vmName(host)
 		if ok && !slices.ContainsFunc(machines, func(m boxd.Info) bool { return m.Name == name }) {
-			// A failed delete is tried again by the next command.
+			// The next command retries a failed delete.
 			_ = rex.RemoveHost(ctx, host)
 		}
 	}

@@ -23,27 +23,20 @@ import (
 )
 
 // fakeProgram speaks Rex's Program Status Protocol as Claude Code and agy
-// do, so the load costs no model tokens. It reports working, then done,
-// for its task and for each line it reads.
+// do. The load then costs no model tokens.
 var fakeProgram = []string{"sh", "-c", `
 	report() { printf '\033]7501;state=%s:app=fake:msg=%s\033\\' "$1" "$(printf %s "$2" | base64 | tr -d '\n')"; }
 	answer() { report working "$1"; sleep 1; report done "$1"; }
 	answer "$1"
 	while IFS= read -r line; do answer "$line"; done`, "fake", "start"}
 
-// TestLoad runs petek's commands from three workers at once against
-// real VMs load-a and load-b, while a fourth worker injects faults. It
-// writes the history to $PETEK_LOAD_HISTORY (or a temp file) and checks
-// it. It takes about ten minutes and both of boxd's machine slots, so
-// it runs only with PETEK_LOAD=1, as make load sets. PETEK_LOAD_SEED
-// draws the same calls again.
-//
-// To check a saved history again, without VMs, run TestCheckHistory with
-// PETEK_HISTORY=path.
 func TestLoad(t *testing.T) {
 	if os.Getenv("PETEK_LOAD") == "" {
 		t.Skip("set PETEK_LOAD=1 to load real VMs; see make load")
 	}
+	// It takes both of boxd's machine slots and about ten minutes.
+	// PETEK_LOAD_SEED draws the same calls again. PETEK_LOAD_HISTORY says
+	// where to write the history.
 	ctx := t.Context()
 	names := []string{"load-a", "load-b"}
 	cfg := petek.Config{Snapshot: "alel-base", TTL: "1h", Dir: "/home/boxd/alel"}
@@ -175,8 +168,8 @@ func TestLoad(t *testing.T) {
 			})}
 		}},
 	}
-	// In a round, a fault comes at a random time. The wait is in Draw,
-	// so the history doesn't count it. The quiet phase doesn't wait.
+	// In a round, a fault comes at a random time. The wait is in Draw.
+	// The history does not count it. The quiet phase doesn't wait.
 	fault := func(command string, wait bool, run func(ctx context.Context, name string) error) load.Command {
 		return load.Command{Weight: 1, Draw: func(r *rand.Rand) load.Call {
 			if wait {
@@ -239,8 +232,8 @@ func TestLoad(t *testing.T) {
 		if err := g.Wait(); err != nil {
 			t.Fatal(err)
 		}
-		// The quiet phase: calls one at a time, with ls between, so each
-		// call's effect shows. Sometimes two calls run between two ls.
+		// The quiet phase runs calls one at a time with ls between. Each
+		// call's effect then shows. Sometimes two calls run between two ls.
 		r := rand.New(rand.NewPCG(seed+uint64(round), 99))
 		_, _ = record.Do(ctx, 4, ls)
 		_, _ = record.Do(ctx, 4, ls)
@@ -251,9 +244,8 @@ func TestLoad(t *testing.T) {
 				_, _ = record.Do(ctx, 4, ls)
 			}
 		}
-		// Random labels mostly miss. So each round also talks to a tab
-		// it just made, and the answer check has something to check: run,
-		// wait, send, wait.
+		// Random labels mostly miss. Each round also talks to a tab it just
+		// made, for the answer check: run, wait, send, wait.
 		vm := name(r)
 		out, err := record.Do(ctx, 4, load.Call{Command: "run", Args: []string{vm, "echo"}, Run: timed(func(ctx context.Context) (any, error) {
 			v, err := petek.Up(ctx, vm, cfg)
@@ -342,7 +334,6 @@ func rest(ctx context.Context, fleet petek.Fleet, names []string) (history.RestS
 	return state, nil
 }
 
-// TestCheckHistory checks a saved history again: PETEK_HISTORY=path.
 func TestCheckHistory(t *testing.T) {
 	path := os.Getenv("PETEK_HISTORY")
 	if path == "" {
@@ -357,8 +348,8 @@ func checkFile(t *testing.T, path string, names []string) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// Workers run closed loop, so these times hide waits under load.
-	// They show what is slow, not how slow petek gets.
+	// Workers run closed loop. These times hide waits under load. They
+	// show what is slow, not how slow petek gets.
 	t.Logf("%d calls, closed loop:\n%s", len(records), load.Summarize(records))
 	// Checks that pass on a load that tested nothing say nothing.
 	coverage := history.Covers(records)

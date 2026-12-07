@@ -15,8 +15,7 @@ import (
 	"github.com/ibrhmkoz/alel/pkg/petek/history"
 )
 
-// These tests feed the history checks small hand-written histories, to
-// show what each check accepts and what it flags. Times are in ns.
+// Each test feeds the checks a small hand-written history. Times are in ns.
 
 func check(t *testing.T, text string) string {
 	t.Helper()
@@ -43,7 +42,6 @@ func TestCleanHistoryPasses(t *testing.T) {
 `), "")
 }
 
-// ls may see a VM halfway through up: made, but with no session yet.
 func TestLsMaySeeUpHalfway(t *testing.T) {
 	assert.EqualText(t, check(t, `
 {"process":0,"command":"up","args":["a"],"start_ns":0,"end_ns":100}
@@ -52,7 +50,6 @@ func TestLsMaySeeUpHalfway(t *testing.T) {
 `), "")
 }
 
-// A failed run may still have left its tab.
 func TestFailedRunMayLeaveATab(t *testing.T) {
 	assert.EqualText(t, check(t, `
 {"process":0,"command":"up","args":["a"],"start_ns":0,"end_ns":10}
@@ -62,7 +59,6 @@ func TestFailedRunMayLeaveATab(t *testing.T) {
 `), "")
 }
 
-// Two runs at once that both get label claude: neither ran first.
 func TestTwoRunsWithOneLabelFail(t *testing.T) {
 	assert.EqualText(t, check(t, `
 {"process":0,"command":"up","args":["a"],"start_ns":0,"end_ns":10}
@@ -103,8 +99,6 @@ a: not linearizable
 `[1:])
 }
 
-// Faults drop tabs: stop and kill-session. After them, up makes a new
-// session with only a shell.
 func TestFaultsDropTabs(t *testing.T) {
 	assert.EqualText(t, check(t, `
 {"process":0,"command":"run","args":["a","claude"],"start_ns":0,"end_ns":10,"output":"claude"}
@@ -164,8 +158,6 @@ at rest, a has 2 sessions
 `), "final record does not follow an ls")
 }
 
-// Quiet stretches: two ls with calls one after another between them,
-// and nothing beside. Each call's effect follows from the first ls.
 func TestQuietStepsFollow(t *testing.T) {
 	// Every rule holds: run adds the next free label, drop-host heals
 	// unseen, up after kill-session gives a shell, rm and stop.
@@ -233,7 +225,6 @@ b: not linearizable
 `[1:])
 }
 
-// The model rejects what petek can't do, even when no ls shows it.
 func TestModelRejectsTheImpossible(t *testing.T) {
 	// A run must return the next free label.
 	assert.EqualText(t, check(t, `
@@ -263,7 +254,6 @@ func TestModelRejectsTheImpossible(t *testing.T) {
 `), "a: not linearizable")
 }
 
-// A failed call may have done nothing at all.
 func TestFailedRunMayDoNothing(t *testing.T) {
 	assert.EqualText(t, check(t, `
 {"process":0,"command":"up","args":["a"],"start_ns":0,"end_ns":10}
@@ -273,7 +263,6 @@ func TestFailedRunMayDoNothing(t *testing.T) {
 `), "")
 }
 
-// A note means ls could not read the tabs. Then any tabs fit.
 func TestANoteHidesTheTabs(t *testing.T) {
 	assert.EqualText(t, check(t, `
 {"process":0,"command":"up","args":["a"],"start_ns":0,"end_ns":10}
@@ -334,7 +323,6 @@ func TestDrawsAVMThatIsNotLinearizable(t *testing.T) {
 	}
 }
 
-// A history too tangled to check in time is reported, not passed.
 func TestLinearizabilityTimeout(t *testing.T) {
 	var b strings.Builder
 	for i := range 40 {
@@ -354,9 +342,9 @@ func TestLinearizabilityTimeout(t *testing.T) {
 	}
 }
 
-// petek.List returns an empty Fleet with its error. So a failed ls has
-// an output too. The checks must not read it.
 func TestFailedLsIsNotRead(t *testing.T) {
+	// petek.List returns an empty Fleet with its error. A failed ls has an
+	// output too. The checks must not read it.
 	assert.EqualText(t, check(t, `
 {"process":0,"command":"up","args":["a"],"start_ns":0,"end_ns":10}
 {"process":4,"command":"ls","start_ns":20,"end_ns":30,"output":{"vms":null},"error":"boxd: timeout"}
@@ -371,9 +359,8 @@ func TestFailedLsIsNotRead(t *testing.T) {
 `), "")
 }
 
-// Calls that ran at the same time are not a quiet stretch, even with
-// ls on both ends. Here up ran before rm, though rm started first.
 func TestQuietNeedsOneCallAtATime(t *testing.T) {
+	// up ran before rm, though rm started first.
 	assert.EqualText(t, check(t, `
 {"process":4,"command":"ls","start_ns":0,"end_ns":10,"output":{"vms":[]}}
 {"process":1,"command":"rm","args":["a"],"start_ns":20,"end_ns":50}
@@ -382,8 +369,6 @@ func TestQuietNeedsOneCallAtATime(t *testing.T) {
 `), "")
 }
 
-// A VM the first ls saw starting is not checked: what a call does to it
-// is not known.
 func TestQuietSkipsAnUnsettledVM(t *testing.T) {
 	assert.EqualText(t, check(t, `
 {"process":0,"command":"up","args":["a"],"start_ns":0,"end_ns":10}
@@ -400,8 +385,6 @@ func TestQuietSkipsAnUnsettledVM(t *testing.T) {
 `), "quiet ls at 20ns, up a, ls at 60ns: a is running (unreachable: ssh timed out), want running [shell]")
 }
 
-// An ls that saw the VM in a passing state read no tabs. So it can't
-// miss one.
 func TestPassingStateReadsNoTabs(t *testing.T) {
 	assert.EqualText(t, check(t, `
 {"process":0,"command":"run","args":["a","claude"],"start_ns":0,"end_ns":10,"output":"claude"}
@@ -410,7 +393,6 @@ func TestPassingStateReadsNoTabs(t *testing.T) {
 `), "")
 }
 
-// Times of a second or more print rounded to 0.1s.
 func TestLongTimesPrintRounded(t *testing.T) {
 	assert.EqualText(t, check(t, `
 {"process":0,"command":"up","args":["a"],"start_ns":12345678901,"end_ns":12345678902,"error":"git: index.lock exists"}
@@ -434,14 +416,11 @@ func TestCoverage(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// up and run on a overlap. rm is on b. stop lands beside run; the
-	// two faults at 160 land beside nothing, and on each other.
+	// up and run on a overlap. rm is on b. stop lands beside run. The two
+	// faults at 160 land beside nothing, and on each other.
 	assert.Prints(t, history.Covers(records), "1 concurrent pairs, 1 faults beside a call, 2 quiet calls, 0 cut, 0 answers")
 }
 
-// Calls of one run happen in order: create, session, start. So a run
-// that worked beside an rm can't have made its tab before the rm and
-// its VM after.
 func TestRunPartsKeepTheirOrder(t *testing.T) {
 	assert.EqualText(t, check(t, `
 {"process":0,"command":"up","args":["a"],"start_ns":0,"end_ns":10}
@@ -451,8 +430,6 @@ func TestRunPartsKeepTheirOrder(t *testing.T) {
 `), "a: not linearizable")
 }
 
-// ssh does not wake a stopped VM. So a run that a stop cut short leaves
-// no tab to show up after the next up.
 func TestNoTabsWhileStopped(t *testing.T) {
 	assert.EqualText(t, check(t, `
 {"process":0,"command":"up","args":["a"],"start_ns":0,"end_ns":10}
@@ -484,7 +461,6 @@ func TestAtRestHostsInAnyOrder(t *testing.T) {
 	assert.EqualText(t, strings.Join(found, "\n"), "")
 }
 
-// A run whose session was killed midway can't start its tab.
 func TestStartNeedsTheSession(t *testing.T) {
 	assert.EqualText(t, check(t, `
 {"process":0,"command":"up","args":["a"],"start_ns":0,"end_ns":10}
@@ -494,8 +470,6 @@ func TestStartNeedsTheSession(t *testing.T) {
 `), "a: not linearizable")
 }
 
-// A VM on standby keeps its tabs. ls can't read them till a call wakes
-// the VM.
 func TestPausedVMKeepsItsTabs(t *testing.T) {
 	assert.EqualText(t, check(t, `
 {"process":0,"command":"run","args":["a","claude"],"start_ns":0,"end_ns":10,"output":"claude"}
@@ -533,7 +507,6 @@ a: not linearizable
 `), "")
 }
 
-// A call cut short on purpose needs no fault beside it.
 func TestCutCallsNeedNoCause(t *testing.T) {
 	records, err := ndjson.Decode[load.Record](strings.NewReader(`
 {"process":0,"command":"up","args":["a"],"start_ns":0,"end_ns":10,"error":"cut after 3s: context deadline exceeded"}
@@ -550,7 +523,6 @@ func TestCutCallsNeedNoCause(t *testing.T) {
 	assert.Prints(t, history.Covers(records), "0 concurrent pairs, 0 faults beside a call, 0 quiet calls, 1 cut, 0 answers")
 }
 
-// Only a call wakes a VM on standby. ls does not.
 func TestLsDoesNotWakeAPausedVM(t *testing.T) {
 	assert.EqualText(t, check(t, `
 {"process":0,"command":"up","args":["a"],"start_ns":0,"end_ns":10}
@@ -573,9 +545,6 @@ func TestLsDoesNotWakeAPausedVM(t *testing.T) {
 `), "a: not linearizable")
 }
 
-// send and wait talk to a program. In the load it is a fake that reports
-// done with the last line it read. Send returns at once and prints
-// nothing. A wait after it shows the text.
 func TestWaitAfterSendShowsTheAnswer(t *testing.T) {
 	assert.EqualText(t, check(t, `
 {"process":0,"command":"run","args":["a","claude"],"start_ns":0,"end_ns":10,"output":"claude"}
@@ -604,8 +573,6 @@ wait a claude at 80ns returned while working
 `), `wait a claude at 60ns saw "start", want "note 7" or "note 8", the answer to a send at 20ns, 40ns`)
 }
 
-// Rex's status has no turn id. So with send 7 then send 8, a wait may
-// end at the answer to either.
 func TestWaitAfterTwoSendsMaySeeEither(t *testing.T) {
 	assert.EqualText(t, check(t, `
 {"process":0,"command":"run","args":["a","claude"],"start_ns":0,"end_ns":10,"output":"claude"}
@@ -621,8 +588,6 @@ func TestWaitAfterTwoSendsMaySeeEither(t *testing.T) {
 `), "")
 }
 
-// The sends of an earlier round are not candidates: a wait that saw their
-// answer once must not see it again.
 func TestWaitDoesNotSeeAnOlderRound(t *testing.T) {
 	assert.EqualText(t, check(t, `
 {"process":0,"command":"run","args":["a","claude"],"start_ns":0,"end_ns":10,"output":"claude"}
@@ -642,8 +607,6 @@ func TestWaitDoesNotSeeAnOlderRound(t *testing.T) {
 `), "")
 }
 
-// A new program under the label has no answer to the old send. So a
-// wait after something dropped the tabs is not checked.
 func TestWaitAfterTabsWereDroppedIsNotChecked(t *testing.T) {
 	assert.EqualText(t, check(t, `
 {"process":0,"command":"run","args":["a","claude"],"start_ns":0,"end_ns":10,"output":"claude"}
@@ -654,7 +617,6 @@ func TestWaitAfterTabsWereDroppedIsNotChecked(t *testing.T) {
 `), "")
 }
 
-// A wait that failed has no report to check.
 func TestFailedWaitIsNotChecked(t *testing.T) {
 	assert.EqualText(t, check(t, `
 {"process":0,"command":"run","args":["a","claude"],"start_ns":0,"end_ns":10,"output":"claude"}
@@ -664,8 +626,6 @@ func TestFailedWaitIsNotChecked(t *testing.T) {
 `), "")
 }
 
-// A send says nothing about its report, so a lone send is not checked.
-// Even an odd output does not count as a problem.
 func TestSendReportsNothing(t *testing.T) {
 	assert.EqualText(t, check(t, `
 {"process":0,"command":"run","args":["a","claude"],"start_ns":0,"end_ns":10,"output":"claude"}
@@ -673,8 +633,6 @@ func TestSendReportsNothing(t *testing.T) {
 `), "")
 }
 
-// Two sends on one tab at once may take each other's answer. So a wait
-// after both is not checked.
 func TestSendsAtOnceAreNotChecked(t *testing.T) {
 	assert.EqualText(t, check(t, `
 {"process":0,"command":"run","args":["a","claude"],"start_ns":0,"end_ns":10,"output":"claude"}
@@ -684,8 +642,6 @@ func TestSendsAtOnceAreNotChecked(t *testing.T) {
 `), "")
 }
 
-// "no tab" is an answer, not a failure: it needs no fault beside it.
-// But it must be true.
 func TestNoTabMustBeTrue(t *testing.T) {
 	assert.EqualText(t, check(t, `
 {"process":0,"command":"run","args":["a","claude"],"start_ns":0,"end_ns":10,"output":"claude"}
@@ -703,7 +659,6 @@ func TestNoTabMustBeTrue(t *testing.T) {
 `), "a: not linearizable")
 }
 
-// send and wait reach the VM over ssh. So they wake one on standby.
 func TestSendWakesAPausedVM(t *testing.T) {
 	assert.EqualText(t, check(t, `
 {"process":4,"command":"run","args":["a","claude"],"start_ns":0,"end_ns":10,"output":"claude"}
@@ -730,8 +685,6 @@ a: not linearizable
 `[1:])
 }
 
-// A load whose sends all ran beside each other checked no answer. The
-// load test fails on that. Only waits count.
 func TestAnswersCount(t *testing.T) {
 	records, err := ndjson.Decode[load.Record](strings.NewReader(`
 {"process":0,"command":"run","args":["a","claude"],"start_ns":0,"end_ns":10,"output":"claude"}

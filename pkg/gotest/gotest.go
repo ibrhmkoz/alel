@@ -17,9 +17,9 @@ import (
 	"time"
 )
 
-// Build compiles the test binary of the package in dir into bin. A non-empty
-// overlay is a go build -overlay file. Vet is off. It rejects code that
-// compiles, such as c != 'a' || c != 'b'. The output is go's, for a failed build.
+// Build compiles dir's test binary into bin, with an optional -overlay
+// file. Vet is off because it rejects valid mutants like c != 'a' || c != 'b'.
+// The returned bytes are go's output.
 func Build(ctx context.Context, dir, bin, overlay string) ([]byte, error) {
 	cmd := exec.CommandContext(ctx, "go", buildArgs(bin, overlay)...)
 	cmd.Dir = dir
@@ -115,7 +115,8 @@ type Report struct {
 	order   []string
 }
 
-// Passed reports whether the run reported name, and whether it passed.
+// Passed reports whether the run reported name and whether it passed.
+// A skipped test counts as passed.
 func (r Report) Passed(name string) (passed, reported bool) {
 	passed, reported = r.passed[name]
 	return passed, reported

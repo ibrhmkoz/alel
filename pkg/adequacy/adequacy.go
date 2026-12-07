@@ -110,7 +110,7 @@ func (m *Matrix) Tests() int { return m.tests }
 // mutant order.
 func (m *Matrix) Dominators() []int { return slices.Clone(m.dominators) }
 
-// Mutants with one kill set form a class. A class is minimal when no other
+// Mutants sharing a kill set form a class. A class is minimal when no other
 // kill set is a strict subset of its own. It is quadratic in classes, which
 // stay in the low thousands.
 func (m *Matrix) findDominators() []int {
@@ -132,7 +132,7 @@ func (m *Matrix) findDominators() []int {
 	return dominators
 }
 
-// Score returns the share of dominators that tests kill. 0 means none exist.
+// Score returns the share of dominators killed by tests, or 0 if none exist.
 func (m *Matrix) Score(tests Set) float64 {
 	if len(m.dominators) == 0 {
 		return 0

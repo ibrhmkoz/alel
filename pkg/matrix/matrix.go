@@ -41,7 +41,7 @@ type Mutant struct {
 	File string `json:"file"`
 	Line int    `json:"line"`
 	Col  int    `json:"col"`
-	// Operator is a string. Reading the tables then needs no mutant package.
+	// Operator is a string so reading tables needs no import of pkg/mutant.
 	Operator   string `json:"operator"`
 	Node       string `json:"node"`
 	Original   string `json:"original"`
@@ -53,8 +53,7 @@ type Mutant struct {
 	Repaired  bool   `json:"repaired"`
 	Arid      string `json:"arid"`
 	Compiled  bool   `json:"compiled"`
-	// Schema is set when the mutant ran in the schema binary. BuildMS is then
-	// its share of that build.
+	// Schema marks mutants run in a schema binary, sharing its BuildMS.
 	Schema  bool    `json:"schema"`
 	BuildMS float64 `json:"build_ms"`
 	// Path is absolute. It stays out of the tables, which are shared.

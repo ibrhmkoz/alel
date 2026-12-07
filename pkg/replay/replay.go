@@ -1,12 +1,12 @@
-// Package replay keeps the verdicts of a package's mutants between runs.
-// A Plan says which of them still hold. All do when nothing changed. Only the
-// kills whose test did not change do when only tests changed.
+// Package replay caches mutant verdicts per package between runs.
+// A Plan says which verdicts still hold: all when nothing changed, or kills
+// from unchanged tests when only tests changed.
 //
-// A replayed mutant has a verdict (matrix.Mutant.Verdict) and no result.
+// Replayed mutants carry matrix.Mutant.Verdict with no per-test results.
 //
-// A missing, torn or foreign file is a miss, and the next Save replaces it.
-// A Store with no directory misses and saves nothing. So does a Snapshot of
-// an empty fingerprint. An entry saved under it would hit any later code.
+// Missing, corrupt or foreign files are misses replaced on the next Save.
+// An empty Store.Dir or empty Snapshot fingerprint always misses and saves
+// nothing. An unkeyed entry would otherwise match later code.
 package replay
 
 import (
@@ -117,9 +117,9 @@ func (s Store) Plan(pkg string, snap Snapshot) *Plan {
 
 func (p *Plan) Exact() bool { return p != nil && p.exact }
 
-// Replay returns mu with the entry's verdict, or false and mu as it was.
-// With Pick, the entry holds only the mutants it kept. A candidate may be
-// missing.
+// Replay returns mu with the entry's verdict on an exact hit, or false and
+// mu unchanged. With Pick, the entry holds only kept mutants. A candidate
+// may be missing.
 func (p *Plan) Replay(mu matrix.Mutant) (matrix.Mutant, bool) {
 	if !p.Exact() {
 		return mu, false
@@ -135,7 +135,8 @@ func (p *Plan) Replay(mu matrix.Mutant) (matrix.Mutant, bool) {
 	return mu, true
 }
 
-// Reuse reports whether a test that has not changed killed mu.
+// Reuse reports whether an unchanged test killed mu when only tests changed.
+// If so, it returns mu marked compiled and killed.
 func (p *Plan) Reuse(mu matrix.Mutant) (matrix.Mutant, bool) {
 	if p == nil || !p.partial {
 		return mu, false

@@ -1,7 +1,7 @@
-// Package alel runs mutation testing with alel's choices. Package mutate
-// offers every strategy. This one picks one mutant per line by what the
-// baseline saw, skips equivalent and arid mutants, and confirms each kill.
-// It caches verdicts in the user's cache directory and can limit a run to a diff.
+// Package alel runs mutation testing with alel's defaults. Where mutate
+// offers every strategy, alel picks one mutant per line from baseline
+// reach, skips equivalent and arid mutants, and confirms kills. It caches
+// verdicts in the user cache directory and can filter by diff.
 package alel
 
 import (
@@ -152,11 +152,12 @@ func choose(o Options, path string, ms []mutant.Mutant) (keep, ignored []int) {
 }
 
 // pick keeps one of a line's mutants by what the baseline saw.
-// Real faults hide where no test looks (measurements section 21, R2b).
+// Real faults hide where no test looks (measurements §21, R2b).
 func pick(cs []mutate.Candidate) int {
 	// A hash of file and line breaks ties. Reruns pick the same.
 	h := fnv.New32a()
-	_, _ = fmt.Fprintf(h, "%s:%d", filepath.Base(cs[0].Path), cs[0].Line) // a hash never fails to write
+	// hash.Hash writes never fail.
+	_, _ = fmt.Fprintf(h, "%s:%d", filepath.Base(cs[0].Path), cs[0].Line)
 	hashed := int(h.Sum32() % uint32(len(cs)))
 	if slices.ContainsFunc(cs, func(c mutate.Candidate) bool { return c.Reached < 0 }) {
 		return hashed

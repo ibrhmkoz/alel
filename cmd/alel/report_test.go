@@ -258,7 +258,8 @@ func TestReportOrderingAndFallbacks(t *testing.T) {
 	if reads["/src/a.go"] != 1 {
 		t.Errorf("a.go read %d times, want 1", reads["/src/a.go"])
 	}
-	// Relative root with absolute path makes filepath.Rel fail and fall back to mu.Path.
+	// A relative root with an absolute path makes filepath.Rel fail and fall
+	// back to mu.Path.
 	if relFallback := report(m, "relative", read); !strings.Contains(relFallback, "survived  /src/a.go:1") {
 		t.Errorf("report did not fall back to full path on Rel error:\n%s", relFallback)
 	}

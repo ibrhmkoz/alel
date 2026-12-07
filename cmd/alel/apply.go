@@ -19,10 +19,9 @@ import (
 	"github.com/ibrhmkoz/alel/pkg/mutant"
 )
 
-// apply writes one mutant of target, "file:line[:n]", into the file under dir.
-// It returns what it did and the command that undoes it.
-// A file with uncommitted changes is refused unless force is set.
-// The undo would lose them. A mutant that does not compile is not left in the tree.
+// apply writes one mutant of target ("file:line[:n]") into dir and returns
+// what changed plus the undo command. Uncommitted files fail unless force
+// is set, which backs up the file first. Uncompilable mutants are reverted.
 func apply(ctx context.Context, dir, target string, force bool) (string, error) {
 	file, line, n, err := parseTarget(target)
 	if err != nil {

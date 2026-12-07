@@ -98,10 +98,9 @@ func survivorNote(survivor matrix.Mutant, before, after string) string {
 	return note
 }
 
-// alwaysNote says a survivor made a comparison constant. It speaks of the
-// comparison, which may be one part of a larger condition.
-// The constant takes one case away, and no test needed it. That does not
-// mean redundant code. Most such survivors in the corpus lack tests (ROADMAP).
+// alwaysNote explains that a survivor made a comparison constant, which
+// may be part of a larger condition. Dropping that case went unnoticed,
+// usually a missing test rather than redundant code (ROADMAP).
 func alwaysNote(always, before, after string) string {
 	if always == "" {
 		return ""

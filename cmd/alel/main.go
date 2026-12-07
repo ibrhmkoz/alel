@@ -153,10 +153,9 @@ func run(ctx context.Context, o alel.Options, base string, verbose bool, out out
 	return alel.Passed(m), nil
 }
 
-// changed returns the lines of .go files changed since base in the
-// repository holding dir, and its root. The diff's paths are relative to
-// the root. A file git neither tracks nor ignores counts as changed on every
-// line, as after git add -N. A new file most needs tests.
+// changed returns .go lines changed since base in dir's repository and the
+// repo root (diff paths are relative to it). Untracked non-ignored files
+// count on every line so -strict cannot pass on untested new files.
 func changed(ctx context.Context, dir, base string) (unidiff.Diff, string, error) {
 	top, err := git(ctx, dir, "rev-parse", "--show-toplevel")
 	if err != nil {

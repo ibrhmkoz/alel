@@ -116,7 +116,7 @@ func gitIn(dir string) run {
 }
 
 func plan(git run) (string, bool, error) {
-	// With no tag yet, describe fails and prints nothing. Then last is "".
+	// With no tag yet, describe fails and prints nothing, leaving last "".
 	last, _ := git("describe", "--tags", "--abbrev=0", "--match", "v[0-9]*")
 	rng := "HEAD"
 	if last != "" {

@@ -68,6 +68,7 @@ jobs:
             internal/mutant/**
             internal/mutate/**
             internal/overlay/**
+            internal/pkgmutate/**
             internal/schemabuild/**
             internal/schemata/**
             internal/unused/**

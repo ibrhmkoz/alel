@@ -238,8 +238,8 @@ func BadErr(n int) code { return code(strconv.Itoa(n)) }
 			switch filepath.Base(filepath.Dir(file)) {
 			case "apkg":
 				for i, m := range ms {
-					// Line 3 (package-var Closure): x >= 0 survives TestB so TestA must also run.
-					// Line 4 (Live): all 5 ROR mutants so apkg has 6 schema mutants for BuildMS sharing.
+					// Line 3 (Closure): x >= 0 survives TestB. TestA must also run.
+					// Line 4 (Live): keep all 5 ROR mutants to test BuildMS sharing.
 					if (m.Pos.Line == 3 && m.Mutated == "x >= 0") ||
 						(m.Pos.Line == 4 && m.Operator == mutant.ROR) {
 						keep = append(keep, i)
@@ -267,8 +267,9 @@ func BadErr(n int) code { return code(strconv.Itoa(n)) }
 		var logBuf bytes.Buffer
 		start := time.Now()
 		r := mutate.Runner{
-			Workers:      6,
-			BaselineRuns: 3, // median keeps fast tests <50ms so TestA/TestC always batch into runBatch
+			Workers: 6,
+			// Median keeps fast tests under 50ms for runBatch.
+			BaselineRuns: 3,
 			Schema:       &mutate.Schema{Select: true},
 			Log:          &logBuf,
 			Filter:       mutate.Filter{Choose: choose},
@@ -352,7 +353,8 @@ func BadErr(n int) code { return code(strconv.Itoa(n)) }
 				if m.Tests[res.TestID-1].Name == "TestB" {
 					t.Errorf("Select=true FailFast=true ran unreached TestB on Live's survivor")
 				}
-				// Wrong cmd.Dir in runBatch would fail TestA/TestC in batch and turn them into FlakyKill.
+				// A wrong cmd.Dir in runBatch fails TestA/TestC and marks
+				// them FlakyKill.
 				if res.Status != matrix.Survived {
 					t.Errorf("apkg survivor M%d %s = %s, want survived", liveSurvID, m.Tests[res.TestID-1].Name, res.Status)
 				}

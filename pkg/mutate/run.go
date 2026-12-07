@@ -1,11 +1,10 @@
 // Package mutate computes the kill matrix of Go packages by mutation testing:
 // which test kills which mutant.
 //
-// By default it is the slow, simple reference that faster mutation testing
-// is checked against. Each mutant gets its own build, each test runs alone,
-// and nothing is skipped. The Runner's settings turn on the cheaper
-// strategies, such as one build for all mutants and stopping at the first
-// kill.
+// By default Runner is the slow reference that faster strategies are checked
+// against. Each mutant gets its own build, each test runs alone, and nothing
+// is skipped. Its fields enable faster modes, such as schemata and fail-fast.
+// Runner.Run handles a module, and Runner.Package runs one loaded package.
 package mutate
 
 import (
@@ -31,10 +30,9 @@ import (
 
 // Schema is how a package's mutants are embedded in one build.
 type Schema struct {
-	// Select runs a top-level test against a mutant only if the test
-	// reached the function that holds it in the baseline. It tracks the
-	// function, not the site. A branch that runs only when two calls share
-	// a clock tick may run in one run and not in the next.
+	// Select runs a top-level test against a mutant only if it reached the
+	// mutant's function in the baseline. It tracks functions, not sites.
+	// A branch tied to a clock tick may run in one run and not the next.
 	Select bool
 	// Env names the variables the schema binary reads. The zero Env takes
 	// the package's defaults.
@@ -47,16 +45,15 @@ type Filter struct {
 	// mutants reach Choose with Arid set to Ignore and IgnoreReason set to
 	// the text after it (mutant.MarkIgnored). Arid also holds other tags.
 	Ignore string
-	// Choose, if set, returns the indices of a file's mutants to run.
-	// Path is the file's absolute path. The rest are left out. It also returns the indices of mutants left
-	// out because their line holds Ignore, which Run lists in
-	// Matrix.Ignored. It must be safe for concurrent use.
+	// Choose, if set, picks which mutants of a file to run by index.
+	// path is the file's absolute path. It also returns indices skipped due
+	// to Ignore, which Run lists in Matrix.Ignored. Choose must be safe for
+	// concurrent use.
 	Choose func(path string, ms []mutant.Mutant) (keep, ignored []int)
-	// Pick, if set, keeps one mutant of each line among those Choose
-	// returned. It runs after the baseline and gets the line's candidates
-	// in source order. The rest never run and stay out of the matrix. Picking
-	// late lets it prefer a mutant no test exercises, where faults hide
-	// (measurements §21).
+	// Pick, if set, keeps one mutant per line from those Choose returned.
+	// It runs after the baseline with candidates in source order. Unpicked
+	// mutants stay out of the matrix. Picking late lets it prefer untested
+	// mutants, where faults hide (measurements §21).
 	Pick func(cs []Candidate) int
 }
 
@@ -65,27 +62,26 @@ type Runner struct {
 	// BaselineRuns is how often each test runs on the unmutated package.
 	// Disagreement marks a test flaky. Default 3.
 	BaselineRuns int
-	// Kill is how the tests run against each mutant. The timeout of a run
-	// is baseline*TimeoutFactor + TimeoutPad. Zero values mean 3 and 1s.
+	// Kill configures how tests run against each mutant. Per-run timeout is
+	// baseline*TimeoutFactor + TimeoutPad. Zero values default to 3 and 1s.
 	Kill kill.Policy
-	// TimeoutBudget caps the wall time spent on timed-out test runs. Past
-	// it, a timeout is not run again at 3x the limit. 0 means no cap.
+	// TimeoutBudget caps wall time spent on timed-out runs. Past it,
+	// timeouts are not rechecked at 3x the limit. 0 means no cap.
 	TimeoutBudget time.Duration
-	// Workers is how many mutants build and run at once. Default 1, which
-	// keeps the times in the matrix free of contention.
+	// Workers caps concurrent builds and test runs. Default 1, keeping
+	// recorded times free of contention.
 	Workers int
-	// Log, if set, receives a line per package and per mutant. Writes are
+	// Log, if set, gets one line per package and mutant. Writes are
 	// serialized. Log need not be safe for concurrent use.
 	Log io.Writer
-	// Schema, if set, builds each package once with every mutant it can
-	// embed. The rest build on their own. Nil builds every mutant on its
-	// own.
+	// Schema, if set, embeds a package's mutants into one test binary.
+	// Mutants that cannot embed build alone. Nil builds every mutant alone.
 	Schema *Schema
 	Filter Filter
-	// CacheDir, with Kill.FailFast, keeps verdicts per package. Keys are
-	// content hashes of code, dependencies, testdata and tests. An exact
-	// hit skips all work. A change to tests only reuses the kills of
-	// unchanged tests and runs the survivors again.
+	// CacheDir, with Kill.FailFast, caches verdicts per package by content
+	// hash of code, dependencies, testdata and tests. Exact hits skip all
+	// work. Test-only changes reuse kills from unchanged tests and rerun
+	// survivors.
 	CacheDir string
 }
 
@@ -136,8 +132,8 @@ func newRunner(r Runner, work string, prints map[string]fingerprint.Print) *runn
 	}
 }
 
-// pending runs the pipeline for pkg. Cleanup runs when nothing needs the
-// work directory any more.
+// pending runs the pipeline for pkg. Cleanup runs once nothing needs the
+// work directory.
 func (r *runner) pending(ctx context.Context, pkg *packages.Package, cleanup func()) (*Pending, error) {
 	p := &Pending{matrix: &matrix.Matrix{}, save: func() {}, cleanup: cleanup, budget: r.budget, timeoutBudget: r.TimeoutBudget}
 	if err := r.runPackage(ctx, p, pkg, r.work); err != nil {
@@ -150,9 +146,9 @@ func (r *runner) pending(ctx context.Context, pkg *packages.Package, cleanup fun
 	return p, nil
 }
 
-// Package runs the pipeline for one loaded package. Workers, the timeout
-// budget and the work directory are its own. The returned Pending holds the
-// matrix once Settle has run.
+// Package runs the pipeline for one loaded package with its own workers,
+// timeout budget and work directory. The returned Pending holds the matrix
+// once Settle runs. With a cache, Package also loads the fingerprint.
 func (r Runner) Package(ctx context.Context, pkg *packages.Package) (*Pending, error) {
 	r = r.withDefaults()
 	work, err := os.MkdirTemp("", "killmatrix")
@@ -170,9 +166,9 @@ func (r Runner) Package(ctx context.Context, pkg *packages.Package) (*Pending, e
 	return newRunner(r, work, prints).pending(ctx, pkg, cleanup)
 }
 
-// Run loads the packages that patterns match in dir and runs the pipeline on
-// each. Packages share one throttle and one timeout budget. Run settles the
-// open kills once all packages are done and returns the merged matrix.
+// Run loads packages matching patterns in dir and runs the pipeline on each.
+// Packages share one throttle and one timeout budget. Run settles open kills
+// once all packages finish and returns the merged matrix.
 func (r Runner) Run(ctx context.Context, dir string, patterns ...string) (*matrix.Matrix, error) {
 	r = r.withDefaults()
 	cfg := &packages.Config{

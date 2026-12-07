@@ -55,7 +55,6 @@ func TestVIPUnder100(t *testing.T) {
 }
 `
 
-// module writes files under a new directory with a go.mod and returns it.
 func module(t *testing.T, files map[string]string) string {
 	t.Helper()
 	dir := t.TempDir()
@@ -68,7 +67,6 @@ func module(t *testing.T, files map[string]string) string {
 	return dir
 }
 
-// load keeps the package of dir loaded the way Run wants it.
 func load(t *testing.T, dir string) *packages.Package {
 	t.Helper()
 	pkgs, err := packages.Load(&packages.Config{
@@ -261,7 +259,8 @@ func TestAnOpenKillKeepsTheDirectoryUntilSettle(t *testing.T) {
 	}
 	dir := module(t, map[string]string{"load.go": string(loadGo), "load_test.go": string(loadTestGo)})
 	opts := fast
-	opts.Schema = &mutate.Schema{Env: schemata.Env{Active: "ALEL"}} // the fixture reads ALEL
+	// The fixture reads ALEL.
+	opts.Schema = &mutate.Schema{Env: schemata.Env{Active: "ALEL"}}
 	opts.Workers = 1
 	opts.Kill = kill.Policy{Confirm: true, TimeoutPad: 500 * time.Millisecond}
 	pending, err := opts.Package(t.Context(), load(t, dir))

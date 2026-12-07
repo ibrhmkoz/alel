@@ -10,7 +10,8 @@ import (
 )
 
 func TestCgoGeneratedFilesAreNotReported(t *testing.T) {
-	// cgo output is in the loaded files but not in GoFiles. Plain .go files are still mutated.
+	// cgo output is in the loaded files, not in GoFiles. Plain .go files are
+	// still mutated.
 	t.Parallel()
 	if out, err := exec.Command("go", "env", "CGO_ENABLED").Output(); err != nil || strings.TrimSpace(string(out)) != "1" {
 		t.Skip("cgo disabled")

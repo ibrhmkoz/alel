@@ -39,7 +39,8 @@ func TestTransient(t *testing.T) {
 }
 `,
 	})
-	// Pick x >= 0 on F (skipping index 0, which would kill TestF if s.find[0] != -1).
+	// Pick x >= 0 on F. Skipping index 0 checks s.find[0] == -1, or index 0
+	// would kill TestF.
 	r := mutate.Runner{
 		Schema: &mutate.Schema{},
 		Filter: mutate.Filter{Choose: func(_ string, ms []mutant.Mutant) ([]int, []int) {

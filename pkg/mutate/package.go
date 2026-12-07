@@ -95,7 +95,7 @@ type source struct {
 	src     []byte
 	file    *ast.File
 	mutants []int // indices into the package's mutants
-	find    []int // for each of Find's mutants, its index among them, -1 if not chosen
+	find    []int // mutant.Find index to package mutant index, -1 if dropped
 }
 
 func (r *runner) runPackage(ctx context.Context, p *Pending, pkg *packages.Package, tmp string) error {
@@ -241,8 +241,8 @@ func (r *runner) runPackage(ctx context.Context, p *Pending, pkg *packages.Packa
 	if err != nil {
 		return err
 	}
-	var reached map[string]map[int]bool       // top-level test to functions it reached
-	var reachedSite map[string]schemata.Reach // top-level test to its recorded sites
+	var reached map[string]map[int]bool       // top-level test to reached functions
+	var reachedSite map[string]schemata.Reach // top-level test to recorded sites
 	if reachDir != "" {
 		reached = map[string]map[int]bool{}
 		reachedSite = base.Reach

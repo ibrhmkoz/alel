@@ -25,7 +25,7 @@ func (w *overlapWriter) Write(p []byte) (int, error) {
 }
 
 func TestRunWritesLogOneLineAtATime(t *testing.T) {
-	// Log is often a bytes.Buffer or a file, which is not safe for concurrent writes.
+	// Log is often a bytes.Buffer or file, not safe for concurrent writes.
 	t.Parallel()
 	w := &overlapWriter{}
 	r := mutate.Runner{Workers: 4, BaselineRuns: 1, Schema: &mutate.Schema{}, Log: w}

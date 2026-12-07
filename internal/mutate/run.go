@@ -1,9 +1,12 @@
 // Package mutate computes the kill matrix of Go packages by mutation testing:
 // which test kills which mutant.
 //
-// It loads the packages and runs package pipeline on each, sharing one
-// throttle, one timeout budget and one work directory, then settles the kills
-// that need a quiet machine and merges the matrices.
+// Runner.Package runs the whole pipeline for one loaded package: it finds
+// its mutants, chooses, reuses cached verdicts, builds, measures the
+// baseline, picks and kills, and returns the matrix once the kills that need
+// a quiet machine are settled. Runner.Run loads many packages and runs
+// Package on each, sharing one throttle, one timeout budget and one work
+// directory, then settles all kills and merges the matrices.
 //
 // By default it is the slow, simple reference that faster mutation testing
 // is checked against: each mutant gets its own build, each test runs alone,
@@ -19,24 +22,19 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"path/filepath"
 	"slices"
 	"sync"
 	"time"
 
 	"golang.org/x/tools/go/packages"
 
-	"github.com/ibrhmkoz/alel/internal/mutate/pipeline"
 	"github.com/ibrhmkoz/alel/pkg/fingerprint"
 	"github.com/ibrhmkoz/alel/pkg/kill"
 	"github.com/ibrhmkoz/alel/pkg/matrix"
 	"github.com/ibrhmkoz/alel/pkg/mutant"
-	"github.com/ibrhmkoz/alel/pkg/replay"
 	"github.com/ibrhmkoz/alel/pkg/schemata"
 )
-
-// Candidate is a mutant on offer to Runner.Pick with what the baseline
-// saw of it.
-type Candidate = pipeline.Candidate
 
 // Runner computes kill matrices. The zero value is ready to use.
 type Runner struct {
@@ -94,15 +92,93 @@ type Runner struct {
 	CacheDir string
 }
 
-func (r Runner) Run(ctx context.Context, dir string, patterns ...string) (*matrix.Matrix, error) {
+func (r Runner) withDefaults() Runner {
+	r.BaselineRuns = cmp.Or(r.BaselineRuns, 3)
+	r.Kill.TimeoutFactor = cmp.Or(r.Kill.TimeoutFactor, 3) //alel:ignore a smaller factor times out a run that the recheck at three times the limit then passes: cost, not verdicts
+	r.Kill.TimeoutPad = cmp.Or(r.Kill.TimeoutPad, time.Second)
 	r.Workers = cmp.Or(r.Workers, 1)
 	if r.Log == nil {
 		r.Log = io.Discard
 	}
-	// Packages run side by side and each logs.
+	// Mutants and packages run side by side and each logs.
 	r.Log = &lockedWriter{w: r.Log}
-	// Cost-only skip when CacheDir is empty (an empty Store misses and saves nothing).
-	useCache := r.CacheDir != "" && r.Kill.FailFast //alel:ignore
+	return r
+}
+
+// cacheOn reports whether verdicts are kept between runs. Without FailFast
+// a run has no verdicts to keep, only the full matrix.
+func (r Runner) cacheOn() bool { return r.CacheDir != "" && r.Kill.FailFast }
+
+// runner is a Runner after defaults, with what the packages of one run share:
+// the throttle on build and test processes, the timeout budget, the
+// directory for builds and the fingerprints for the cache. It has the
+// methods of the pipeline.
+type runner struct {
+	Runner
+	gate   func() (release func())
+	budget *kill.Budget
+	work   string
+	prints map[string]fingerprint.Print
+}
+
+func newRunner(r Runner, work string, prints map[string]fingerprint.Print) *runner {
+	sem := make(chan struct{}, r.Workers)
+	return &runner{
+		Runner: r,
+		gate: func() func() {
+			sem <- struct{}{}
+			return func() { <-sem }
+		},
+		budget: kill.NewBudget(r.TimeoutBudget),
+		work:   work,
+		prints: prints,
+	}
+}
+
+// pending runs the pipeline for pkg. Cleanup runs when nothing needs the
+// work directory any more: at once if every kill is settled, else at the
+// end of Settle, or when the run fails.
+func (r *runner) pending(ctx context.Context, pkg *packages.Package, cleanup func()) (*Pending, error) {
+	p := &Pending{matrix: &matrix.Matrix{}, save: func() {}, cleanup: cleanup, budget: r.budget, timeoutBudget: r.TimeoutBudget}
+	if err := r.runPackage(ctx, p, pkg, r.work); err != nil {
+		cleanup()
+		return nil, err
+	}
+	if p.Settled() {
+		// Settle runs nothing now, so no binary is needed any more.
+		cleanup()
+	}
+	return p, nil
+}
+
+// Package runs the whole pipeline for one loaded package, with the
+// settings of r. Workers, the timeout budget and the work directory are
+// its own. The returned Pending holds the matrix once Settle has run.
+//
+// With a cache it also loads the package's fingerprint.
+func (r Runner) Package(ctx context.Context, pkg *packages.Package) (*Pending, error) {
+	r = r.withDefaults()
+	work, err := os.MkdirTemp("", "killmatrix")
+	if err != nil {
+		return nil, err
+	}
+	cleanup := func() { _ = os.RemoveAll(work) }
+	var prints map[string]fingerprint.Print
+	if r.cacheOn() && len(pkg.GoFiles) > 0 {
+		if prints, err = fingerprint.Load(ctx, filepath.Dir(pkg.GoFiles[0]), pkg.PkgPath); err != nil {
+			cleanup()
+			return nil, err
+		}
+	}
+	return newRunner(r, work, prints).pending(ctx, pkg, cleanup)
+}
+
+// Run loads the packages that patterns match in dir and runs Package on
+// each, up to Workers at a time. Their build and test processes share one
+// throttle and one timeout budget. Run settles the kills that need a quiet
+// machine once all packages are done, and returns the merged matrix.
+func (r Runner) Run(ctx context.Context, dir string, patterns ...string) (*matrix.Matrix, error) {
+	r = r.withDefaults()
 	cfg := &packages.Config{
 		Context: ctx,
 		Dir:     dir,
@@ -115,7 +191,7 @@ func (r Runner) Run(ctx context.Context, dir string, patterns ...string) (*matri
 	slices.SortFunc(pkgs, func(a, b *packages.Package) int { return cmp.Compare(a.PkgPath, b.PkgPath) })
 
 	var prints map[string]fingerprint.Print
-	if useCache { //alel:ignore loading prints the cache does not use costs time, not verdicts
+	if r.cacheOn() { //alel:ignore loading prints the cache does not use costs time, not verdicts
 		// The packages loaded above already failed on what fails here.
 		if prints, err = fingerprint.Load(ctx, dir, patterns...); err != nil { //alel:ignore
 			return nil, err //alel:ignore
@@ -134,38 +210,16 @@ func (r Runner) Run(ctx context.Context, dir string, patterns ...string) (*matri
 		}
 	}
 
-	// Throttle total concurrent build/test subprocesses across packages.
-	sem := make(chan struct{}, r.Workers) //alel:ignore
-	gate := func() func() {
-		sem <- struct{}{}
-		return func() { <-sem }
-	}
-	budget := kill.NewBudget(r.TimeoutBudget)
+	shared := newRunner(r, work, prints)
 	pkgWorkers := min(len(pkgs), r.Workers) //alel:ignore
-	pending := make([]*pipeline.Pending, len(pkgs))
+	pending := make([]*Pending, len(pkgs))
 	errs := make([]error, len(pkgs))
 	pkgJobs := make(chan int)
 	var wg sync.WaitGroup
 	for range max(pkgWorkers, 1) {
 		wg.Go(func() {
 			for i := range pkgJobs {
-				pending[i], errs[i] = pipeline.Run(ctx, pkgs[i], pipeline.Options{
-					BaselineRuns: r.BaselineRuns,
-					Schemata:     r.Schemata,
-					Select:       r.Select,
-					Kill:         r.Kill,
-					Choose:       r.Choose,
-					Ignore:       r.Ignore,
-					Env:          r.Env,
-					Pick:         r.Pick,
-					Cache:        replay.Store{Dir: r.CacheDir},
-					Print:        prints[pkgs[i].PkgPath],
-					Workers:      r.Workers,
-					Gate:         gate,
-					Budget:       budget,
-					Work:         work,
-					Log:          r.Log,
-				})
+				pending[i], errs[i] = shared.pending(ctx, pkgs[i], func() {})
 				if errs[i] != nil {
 					errs[i] = fmt.Errorf("%s: %w", pkgs[i].PkgPath, errs[i])
 				}
@@ -189,7 +243,7 @@ func (r Runner) Run(ctx context.Context, dir string, patterns ...string) (*matri
 		}
 		m.Append(sub)
 	}
-	m.Unrechecked = budget.Unrechecked()
+	m.Unrechecked = shared.budget.Unrechecked()
 	return m, nil
 }
 

@@ -52,9 +52,8 @@ func TestAPackageThatFailsNamesItself(t *testing.T) {
 	}
 }
 
-// The last mutant is done, then the context ends: settling the open kills fails.
 func TestRunFailsWhenTheContextEndsWhileSettling(t *testing.T) {
-	// testdata/load keys its marker files by the process; leave none behind.
+	// testdata/load keys its marker files by the process. Leave none behind.
 	t.Cleanup(func() {
 		markers, _ := filepath.Glob(filepath.Join(os.TempDir(), fmt.Sprintf("killmatrix-load-%d*", os.Getpid())))
 		for _, m := range markers {

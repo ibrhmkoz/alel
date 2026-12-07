@@ -18,16 +18,13 @@ import (
 	"github.com/ibrhmkoz/alel/pkg/schemata"
 )
 
-// TestRun computes the fixture's matrix with a build per mutant and with
-// schemata. Both must print the same: a schema binary that switches a
-// mutant on by its id must behave as the mutant built on its own.
 func TestRun(t *testing.T) {
 	for _, mode := range []struct{ schemata, sel bool }{{false, false}, {true, false}, {true, true}} {
 		schemata := mode.schemata
 		t.Run(fmt.Sprintf("schemata=%v,select=%v", mode.schemata, mode.sel), func(t *testing.T) {
 			t.Parallel()
-			// 500 ms pad is 100× the 5 ms fixture tests; BaselineRuns=1 skips
-			// redundant baseline repeats on these deterministic fixtures.
+			// A 500 ms pad is 100x the 5 ms fixture tests. The fixtures are
+			// deterministic. One baseline run is enough.
 			r := mutate.Runner{Workers: min(4, runtime.NumCPU()), BaselineRuns: 1, Kill: kill.Policy{TimeoutPad: 500 * time.Millisecond}}
 			if schemata {
 				r.Schema = &mutate.Schema{Select: mode.sel}
@@ -37,7 +34,7 @@ func TestRun(t *testing.T) {
 			if !schemata {
 				return
 			}
-			// M22 returns nil as a concrete type; _mutErr returns error.
+			// M22 returns nil as a concrete type. _mutErr returns error.
 			var own []string
 			for _, mu := range m.Mutants {
 				if !mu.Schema {
@@ -49,8 +46,8 @@ func TestRun(t *testing.T) {
 				return
 			}
 			// TestCount never calls Last and TestLast never calls Count.
-			// Every discount test calls Discount, so all run against its
-			// mutants, even where a branch such as price - 20 does not run.
+			// Every discount test calls Discount. All run against its mutants,
+			// even where a branch such as price - 20 does not run.
 			skipped := map[string]int{}
 			for _, res := range m.Results {
 				if res.Skipped {
@@ -62,11 +59,10 @@ func TestRun(t *testing.T) {
 	}
 }
 
-// M5 is the boundary test the suite lacks (price == 100), M18 is
-// equivalent for n >= 0 and M14 loops forever. M21 would leave x unused,
-// so it keeps it used with _ = x; M22 returns nil as a concrete type.
-// Each subtest of TestAbs is a column; where index panics, the subtests
-// it hides count as killed too (M24, M26-M28).
+// M5 is the boundary test the suite lacks (price == 100). M18 is equivalent
+// for n >= 0. M14 loops forever. M21 keeps x used with _ = x.
+// Each subtest of TestAbs is a column. Where index panics, the subtests it
+// hides count as killed too (M24, M26-M28).
 const fixtureMatrix = `
 		fixture/discount
 		  T1 TestVIPOver100
@@ -120,7 +116,6 @@ const fixtureMatrix = `
 		  M29 .  .  K  .    table.go:6:7 ROR x < 0 → x != 0
 `
 
-// FailFast leaves flaky tests out too: a mutant they fail on says nothing.
 func TestFailFastLeavesFlakyTestsOut(t *testing.T) {
 	t.Parallel()
 	r := mutate.Runner{Workers: runtime.NumCPU(), Kill: kill.Policy{TimeoutPad: time.Second, FailFast: true}}
@@ -331,11 +326,9 @@ func TestConfirm(t *testing.T) {
 	}
 }
 
-// TestConfirmUnderLoad runs a test that, once a mutant breaks it, also
-// fails against the original code until the original runs: a loaded
-// machine. Confirm cannot tell, so it checks those kills again at the
-// end, alone, and finds them real.
 func TestConfirmUnderLoad(t *testing.T) {
+	// A loaded machine makes a test fail against the original too.
+	// Confirm cannot tell. It checks those kills again at the end, alone.
 	t.Parallel()
 	clean := func() {
 		markers, _ := filepath.Glob(filepath.Join(os.TempDir(), fmt.Sprintf("killmatrix-load-%d*", os.Getpid())))
@@ -367,10 +360,8 @@ func TestConfirmUnderLoad(t *testing.T) {
 	}
 }
 
-// TestFailFastBatches checks that batched runs match the full matrix on
-// panics, hangs, and parallel failures, except that a mutant one test kills
-// and another hangs on may read as a timeout under FailFast.
 func TestFailFastBatches(t *testing.T) {
+	// A mutant that one test kills and another hangs on may read as a timeout.
 	t.Parallel()
 	full := mutate.Runner{Workers: min(4, runtime.NumCPU()), BaselineRuns: 1, Schema: &mutate.Schema{}, Kill: kill.Policy{TimeoutPad: 500 * time.Millisecond}}
 	ref := run(t, full, "testdata", "./batch")
@@ -395,10 +386,10 @@ func TestFailFastBatches(t *testing.T) {
 	}
 }
 
-// M15 hangs TestStepsZero, which runs before TestStepsThree kills it. M11
-// crashes the process from Async's goroutine in TestAsyncEnd, alone; M6
-// does in TestParallelBelow while TestParallelEnd runs. M3, M12 and M16
-// are equivalent for these inputs.
+// M15 hangs TestStepsZero, which runs before TestStepsThree kills it.
+// M11 crashes the process from Async's goroutine in TestAsyncEnd, alone.
+// M6 does it in TestParallelBelow while TestParallelEnd runs.
+// M3, M12 and M16 are equivalent for these inputs.
 const batchMatrix = `
 		fixture/batch
 		  T1 TestAtInside
@@ -432,9 +423,8 @@ const batchMatrix = `
 		  M20 .  .  .  .  .  .  K   batch.go:28:3 SDL steps++ → (deleted)
 `
 
-// TestBatchLimit checks that six 20 ms tests batched into one process do not
-// time out even with a 1 ms pad, because their baselines sum to cover the batch.
 func TestBatchLimit(t *testing.T) {
+	// Batch baselines sum to cover the batch. A 1 ms pad does not time out.
 	t.Parallel()
 	r := mutate.Runner{Workers: 2, BaselineRuns: 1, Schema: &mutate.Schema{Select: true}, Kill: kill.Policy{TimeoutPad: time.Millisecond, FailFast: true}}
 	m := run(t, r, "testdata", "./slowbatch")
@@ -466,8 +456,8 @@ func TestInfect(t *testing.T) {
 	patterns := []string{"./discount", "./loop", "./table", "./batch"}
 	want := run(t, base, "testdata", patterns...)
 	got := run(t, infect, "testdata", patterns...)
-	// Which test runs first decides whether batch's M15 reads as killed
-	// or as a timeout (TestFailFastBatches); neither is a gap.
+	// Test order decides whether batch's M15 reads as killed or as a
+	// timeout (TestFailFastBatches). Neither is a gap.
 	detected := func(m *matrix.Matrix) string { return strings.ReplaceAll(formatVerdicts(m), " timeout", " killed") }
 	assert.EqualText(t, detected(got), detected(want))
 	ran := func(m *matrix.Matrix, id int) (n int) {
@@ -498,9 +488,6 @@ func TestInfect(t *testing.T) {
 	}
 }
 
-// TestSchemataSideEffects checks that mutating `return t, t.fill(s)` to
-// `return t, nil` skips fill's side effect in a schema binary just as in an
-// individual build.
 func TestSchemataSideEffects(t *testing.T) {
 	t.Parallel()
 	own := mutate.Runner{Workers: 2, BaselineRuns: 1, Kill: kill.Policy{TimeoutPad: 500 * time.Millisecond}}
@@ -513,9 +500,6 @@ func TestSchemataSideEffects(t *testing.T) {
 	}
 }
 
-// TestTimeoutBudget runs the loop fixture, whose M14 never ends. Without a
-// budget the timeout is run again at 3x the limit. With a spent budget it
-// is not.
 func TestTimeoutBudget(t *testing.T) {
 	t.Parallel()
 	base := mutate.Runner{Workers: 2, BaselineRuns: 1, Schema: &mutate.Schema{Select: true}, Kill: kill.Policy{TimeoutPad: 50 * time.Millisecond, FailFast: true, Confirm: true}}
@@ -556,8 +540,8 @@ func TestIgnoredIsDedupedAndSorted(t *testing.T) {
 	dir := t.TempDir()
 	files := map[string]string{
 		"go.mod": "module example.com/ign\n\ngo 1.21\n",
-		// Both files ignore line 4. a.go also ignores line 8, so sorting by
-		// line alone would put b.go:4 before a.go:8. Each ignored line holds
+		// Both files ignore line 4. a.go also ignores line 8. Sorting by line
+		// alone would put b.go:4 before a.go:8. Each ignored line holds
 		// several mutants, which count once.
 		"a.go":        "package ign\n\nfunc A(x int) bool {\n\treturn x > 0 //tool:ignore first reason\n}\n\nfunc B(x int) bool {\n\treturn x < 0 && x > -9 //tool:ignore second reason\n}\n",
 		"b.go":        "package ign\n\nfunc C(x int) bool {\n\treturn x > 1 //tool:ignore third reason\n}\n",
@@ -568,7 +552,7 @@ func TestIgnoredIsDedupedAndSorted(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	// Choose lists the ignored mutants last to first, so lines come back unsorted.
+	// Choose lists the ignored mutants last to first. Lines come back unsorted.
 	ignoreMarked := func(_ string, ms []mutant.Mutant) (keep, ignored []int) {
 		for i := range slices.Backward(ms) {
 			if ms[i].Arid == "tool:ignore" {
@@ -625,8 +609,6 @@ func TestIgnoredSurvivesCacheHit(t *testing.T) {
 	assert.EqualText(t, fmt.Sprint(warm.Ignored), fmt.Sprint(cold.Ignored))
 }
 
-// A mutant that makes a comparison constant keeps the tag the mutant
-// package gave it, so the report can say so.
 func TestRunKeepsAlways(t *testing.T) {
 	t.Parallel()
 	r := mutate.Runner{Workers: 2, BaselineRuns: 1, Kill: kill.Policy{TimeoutPad: 500 * time.Millisecond}}
@@ -646,8 +628,6 @@ func TestRunKeepsAlways(t *testing.T) {
 	`)
 }
 
-// A mutant in an error path keeps the tag the mutant package gave it, so
-// the report can say so.
 func TestRunKeepsErrorPath(t *testing.T) {
 	t.Parallel()
 	r := mutate.Runner{Workers: 2, BaselineRuns: 1, Kill: kill.Policy{TimeoutPad: 500 * time.Millisecond}}

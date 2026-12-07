@@ -9,9 +9,6 @@ import (
 	"github.com/ibrhmkoz/alel/pkg/mutant"
 )
 
-// A matrix row is drawn as mutant.Mutant.String draws the mutant, so a
-// report read from tables on disk looks like one made in the run. A tag
-// added to one and not to the other fails here.
 func TestLineIsMutantString(t *testing.T) {
 	t.Parallel()
 	found := mutant.Mutant{

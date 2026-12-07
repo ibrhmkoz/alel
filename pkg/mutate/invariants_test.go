@@ -9,10 +9,10 @@ import (
 	"github.com/ibrhmkoz/alel/pkg/mutate"
 )
 
-// checkMatrix fails t where m breaks a rule every matrix keeps, however
-// the runner computed it: rows refer to rows that exist, only built mutants
-// and tests in the matrix have results, a skipped run never kills, and
-// each verdict follows from the results alone.
+// checkMatrix fails t where m breaks a rule every matrix keeps.
+// Rows refer to rows that exist. Only built mutants and tests in the matrix
+// have results. A skipped run never kills. Each verdict follows from the
+// results alone.
 func checkMatrix(t *testing.T, m *matrix.Matrix) {
 	t.Helper()
 	for _, err := range matrixErrors(m) {
@@ -24,7 +24,7 @@ func matrixErrors(m *matrix.Matrix) []error {
 	var errs []error
 	fail := func(format string, args ...any) { errs = append(errs, fmt.Errorf(format, args...)) }
 	mutants := map[int]matrix.Mutant{}
-	// Ids increase; with Pick they skip the candidates left out.
+	// Ids increase. With Pick they skip the candidates left out.
 	for i, mu := range m.Mutants {
 		if mu.ID < 1 || i > 0 && mu.ID <= m.Mutants[i-1].ID {
 			fail("mutant %d has id %d", i+1, mu.ID)

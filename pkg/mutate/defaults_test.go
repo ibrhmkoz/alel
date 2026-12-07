@@ -68,9 +68,6 @@ func TestTransient(t *testing.T) {
 	}
 }
 
-// TestConfirmRecheckAndBatchPaths packs baseline edge cases (parallel recheck,
-// median sort, crash before reporting, subtest exit 0) and all eight FailFast/
-// Confirm/recheck/batch scenarios into ONE package isolated per function via Select=true.
 func TestConfirmRecheckAndBatchPaths(t *testing.T) {
 	t.Parallel()
 	dir := writeModule(t, map[string]string{

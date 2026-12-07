@@ -152,7 +152,8 @@ func Find(fset *token.FileSet, file *ast.File, src []byte, info *types.Info) []M
 	return f.found
 }
 
-// markErrorPaths sets ErrorPath on each mutant inside an error path's body.
+// markErrorPaths sets ErrorPath on each mutant inside an error path's body,
+// and on the one that turns its condition to false.
 // An if with an else is not an error path. Both branches are normal flow.
 func (f *finder) markErrorPaths(file *ast.File) {
 	ast.Inspect(file, func(n ast.Node) bool {
@@ -198,7 +199,8 @@ func (f *finder) markArid(file *ast.File) {
 // MarkIgnored tags each mutant whose line carries a comment holding directive.
 // The mutants must be as Find returned them for file and src.
 // Arid becomes directive and IgnoreReason the text after it, replacing any
-// Arid tag Find gave. An empty directive marks nothing.
+// Arid tag Find gave. A comment alone on its line marks the line after it.
+// An empty directive marks nothing.
 func MarkIgnored(fset *token.FileSet, file *ast.File, src []byte, mutants []Mutant, directive string) {
 	if directive == "" {
 		return
@@ -354,8 +356,8 @@ func (f *finder) visit(n ast.Node) bool {
 			m := f.add(ERR, n, n, last.Pos(), last.End(), text)
 			m.Repaired, m.alt = repaired, "nil"
 		}
-	// Statements are deleted only from statement lists: deleting a for
-	// loop's post statement or a select case's receive breaks the syntax.
+	// Statements are deleted only from statement lists.
+	// Deleting a for loop's post statement or a select case's receive breaks the syntax.
 	case *ast.BlockStmt:
 		f.deleteEach(n.List)
 	case *ast.CaseClause:
@@ -405,6 +407,7 @@ func (f *finder) swap(o Operator, n *ast.BinaryExpr, alt token.Token) *Mutant {
 	if b, ok := n.Y.(*ast.BinaryExpr); ok && b.Op.Precedence() <= alt.Precedence() {
 		y = "(" + y + ")"
 	}
+	// Keep original whitespace between operands so no line moves.
 	before := string(f.src[f.offset(n.X.End()):f.offset(n.OpPos)])
 	after := string(f.src[f.offset(n.OpPos)+len(n.Op.String()) : f.offset(n.Y.Pos())])
 	text := x + before + alt.String() + after + y

@@ -13,6 +13,7 @@ import (
 	"github.com/ibrhmkoz/alel/internal/mutant"
 	"github.com/ibrhmkoz/alel/internal/mutate"
 	"github.com/ibrhmkoz/alel/internal/mutate/kill"
+	"github.com/ibrhmkoz/alel/internal/schemata"
 	"github.com/ibrhmkoz/alel/pkg/assert"
 	"github.com/ibrhmkoz/alel/pkg/matrix"
 )
@@ -304,7 +305,7 @@ func TestConfirm(t *testing.T) {
 	// Sequential subtests: testdata/flaky keys its marker files by ppid.
 	for _, failFast := range []bool{false, true} {
 		t.Run(fmt.Sprintf("failfast=%v", failFast), func(t *testing.T) {
-			r := mutate.Runner{Workers: runtime.NumCPU(), BaselineRuns: 1, Schemata: true, Select: failFast, Kill: kill.Policy{TimeoutPad: 500 * time.Millisecond, FailFast: failFast, Confirm: true}}
+			r := mutate.Runner{Workers: runtime.NumCPU(), BaselineRuns: 1, Schemata: true, Select: failFast, Env: schemata.Env{Active: "ALEL"}, Kill: kill.Policy{TimeoutPad: 500 * time.Millisecond, FailFast: failFast, Confirm: true}}
 			m := run(t, r, "testdata", "./flaky")
 			assert.Prints(t, m, `
 				fixture/flaky
@@ -345,7 +346,7 @@ func TestConfirmUnderLoad(t *testing.T) {
 	for _, failFast := range []bool{false, true} {
 		t.Run(fmt.Sprintf("failfast=%v", failFast), func(t *testing.T) {
 			clean()
-			r := mutate.Runner{Workers: 1, BaselineRuns: 1, Schemata: true, Select: failFast, Kill: kill.Policy{TimeoutPad: 500 * time.Millisecond, FailFast: failFast, Confirm: true}}
+			r := mutate.Runner{Workers: 1, BaselineRuns: 1, Schemata: true, Select: failFast, Env: schemata.Env{Active: "ALEL"}, Kill: kill.Policy{TimeoutPad: 500 * time.Millisecond, FailFast: failFast, Confirm: true}}
 			m := run(t, r, "testdata", "./load")
 			assert.Prints(t, m, `
 				fixture/load
@@ -445,7 +446,7 @@ func TestBatchLimit(t *testing.T) {
 
 func TestConfirmStall(t *testing.T) {
 	t.Parallel()
-	r := mutate.Runner{Workers: 2, BaselineRuns: 1, Schemata: true, Select: true, Kill: kill.Policy{TimeoutPad: 50 * time.Millisecond, FailFast: true, Confirm: true}}
+	r := mutate.Runner{Workers: 2, BaselineRuns: 1, Schemata: true, Select: true, Env: schemata.Env{Active: "ALEL"}, Kill: kill.Policy{TimeoutPad: 50 * time.Millisecond, FailFast: true, Confirm: true}}
 	m := run(t, r, "testdata", "./stall")
 	assert.EqualText(t, formatVerdicts(m), `
 		M1 survived

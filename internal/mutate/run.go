@@ -29,6 +29,7 @@ import (
 	"github.com/ibrhmkoz/alel/internal/mutate/cache"
 	"github.com/ibrhmkoz/alel/internal/mutate/kill"
 	"github.com/ibrhmkoz/alel/internal/mutate/pipeline"
+	"github.com/ibrhmkoz/alel/internal/schemata"
 	"github.com/ibrhmkoz/alel/pkg/fingerprint"
 	"github.com/ibrhmkoz/alel/pkg/matrix"
 )
@@ -76,6 +77,9 @@ type Runner struct {
 	// mutants reach Choose with Arid set to it and IgnoreReason set to the
 	// text after it (mutant.MarkIgnored).
 	Ignore string
+	// Env names the variables the schema binary reads (see schemata.Env). The
+	// zero Env takes the package's defaults.
+	Env schemata.Env
 	// Pick, if set, keeps one mutant of each line among those Choose
 	// returned, once the baseline has run: it is given the line's
 	// candidates, in source order, and returns the index of the one to
@@ -152,6 +156,7 @@ func (r Runner) Run(ctx context.Context, dir string, patterns ...string) (*matri
 					Kill:         r.Kill,
 					Choose:       r.Choose,
 					Ignore:       r.Ignore,
+					Env:          r.Env,
 					Pick:         r.Pick,
 					Cache:        cache.Store{Dir: r.CacheDir},
 					Print:        prints[pkgs[i].PkgPath],

@@ -20,12 +20,16 @@ import (
 	"github.com/ibrhmkoz/alel/internal/mutant"
 	"github.com/ibrhmkoz/alel/internal/mutate"
 	"github.com/ibrhmkoz/alel/internal/mutate/kill"
+	"github.com/ibrhmkoz/alel/internal/schemata"
 	"github.com/ibrhmkoz/alel/pkg/matrix"
 	"github.com/ibrhmkoz/alel/pkg/unidiff"
 )
 
 // IgnoreDirective is the comment that marks a line for alel to leave out.
 const IgnoreDirective = "alel:ignore"
+
+// schemaEnv names the variables alel's schema binaries read.
+var schemaEnv = schemata.Env{Active: "ALEL", Reach: "ALEL_REACH"}
 
 // Options are what a caller may choose. The zero value is alel's default run.
 type Options struct {
@@ -115,6 +119,7 @@ func runner(o Options) mutate.Runner {
 		TimeoutBudget: o.TimeoutBudget,
 		CacheDir:      cacheDir,
 		Ignore:        IgnoreDirective,
+		Env:           schemaEnv,
 		Choose:        func(path string, ms []mutant.Mutant) ([]int, []int) { return choose(o, path, ms) },
 	}
 	if r.Workers <= 0 {

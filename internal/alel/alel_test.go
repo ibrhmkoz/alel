@@ -98,6 +98,10 @@ func TestRunLeavesOutTheLinesMarkedAlelIgnore(t *testing.T) {
 	assert.EqualText(t, fmt.Sprint(lines), "map[8:true]")
 }
 
+func TestRunnerNamesAlelsVariables(t *testing.T) {
+	assert.EqualText(t, runner(Options{}).Env.String(), "active=ALEL reach=ALEL_REACH")
+}
+
 func TestPick(t *testing.T) {
 	c := func(op string, original, mutated string, reached, infected int) mutate.Candidate {
 		return mutate.Candidate{Path: "/src/p.go", Line: 7, Operator: op, Original: original, Mutated: mutated, Reached: reached, Infected: infected}

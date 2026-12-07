@@ -18,6 +18,7 @@ import (
 	"github.com/ibrhmkoz/alel/internal/mutate/cache"
 	"github.com/ibrhmkoz/alel/internal/mutate/kill"
 	"github.com/ibrhmkoz/alel/internal/mutate/pipeline"
+	"github.com/ibrhmkoz/alel/internal/schemata"
 	"github.com/ibrhmkoz/alel/pkg/assert"
 	"github.com/ibrhmkoz/alel/pkg/fingerprint"
 	"github.com/ibrhmkoz/alel/pkg/matrix"
@@ -88,6 +89,8 @@ var fast = pipeline.Options{
 	Select:       true,
 	Kill:         kill.Policy{FailFast: true, TimeoutPad: 500 * time.Millisecond},
 	Workers:      2,
+	// The fixtures under testdata read ALEL.
+	Env: schemata.Env{Active: "ALEL"},
 }
 
 func TestRunOfOnePackageGivesItsMatrix(t *testing.T) {
@@ -380,7 +383,7 @@ func F(x int) bool { return x > 0 }
 		"p_test.go": `package disc
 import ("os"; "testing"; "time")
 func TestF(t *testing.T) {
-	if id := os.Getenv("ALEL"); id != "" && id != "0" {
+	if id := os.Getenv("SCHEMATA_ACTIVE"); id != "" && id != "0" {
 		time.Sleep(80 * time.Millisecond)
 	}
 	if !F(2) { t.Fatal() }
@@ -417,6 +420,42 @@ func TestTransient(t *testing.T) {
 	}
 	if m.Tests[1].State != matrix.Flaky {
 		t.Errorf("TestTransient state = %s, want flaky: three baseline runs, one fails", m.Tests[1].State)
+	}
+}
+
+// The tests see the mutant that Env.Active names.
+func TestEnvNamesTheVariableThatSwitchesAMutantOn(t *testing.T) {
+	dir := module(t, map[string]string{
+		"p.go": `package disc
+func F(x int) bool { return x > 0 }
+`,
+		"p_test.go": `package disc
+import "testing"
+func TestF(t *testing.T) {
+	if F(0) { t.Fatal("F(0) is true") }
+}
+`,
+	})
+	opts := fast
+	opts.Env = schemata.Env{Active: "TOOL_MUTANT", Reach: "TOOL_REACH"}
+	opts.Choose = func(_ string, mutants []mutant.Mutant) ([]int, []int) {
+		for i, m := range mutants {
+			if m.Mutated == "x >= 0" {
+				return []int{i}, nil
+			}
+		}
+		return nil, nil
+	}
+	pending, err := pipeline.Run(t.Context(), load(t, dir), opts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	m, err := pending.Settle(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := m.Verdicts()[1]; got != matrix.VerdictKilled {
+		t.Errorf("verdict = %s, want killed: TOOL_MUTANT=1 did not switch the mutant on", got)
 	}
 }
 

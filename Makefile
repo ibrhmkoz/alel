@@ -1,4 +1,4 @@
-.PHONY: aa ci check lint vet golangci test mutate bench e2e load measurements next-version snapshot vm vm-agent vm-rm vm-ls vm-refresh
+.PHONY: aa ci check samecode lint vet golangci test mutate bench e2e load measurements next-version snapshot vm vm-agent vm-rm vm-ls vm-refresh
 
 # Make 4 keeps each parallel job's output together; macOS ships 3.81.
 SYNC := $(if $(filter 4.% 5.%,$(MAKE_VERSION)),--output-sync=target)
@@ -12,6 +12,11 @@ ci:
 	@$(MAKE) --no-print-directory mutate
 
 check: vet golangci test
+
+# After a comment-only change: fails if code, a //go: line, a build tag or
+# the place of an //alel:ignore differs from BASE.
+samecode:
+	go run ./scripts/samecode $(BASE)
 
 lint:
 	@$(PAR) vet golangci

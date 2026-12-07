@@ -6,8 +6,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/ibrhmkoz/alel/internal/matrix"
 	"github.com/ibrhmkoz/alel/pkg/gotest"
+	"github.com/ibrhmkoz/alel/pkg/matrix"
 )
 
 func out(names ...string) []byte {

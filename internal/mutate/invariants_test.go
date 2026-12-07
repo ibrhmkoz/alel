@@ -5,8 +5,8 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/ibrhmkoz/alel/internal/matrix"
 	"github.com/ibrhmkoz/alel/internal/mutate"
+	"github.com/ibrhmkoz/alel/pkg/matrix"
 )
 
 // checkMatrix fails t where m breaks a rule every matrix keeps, however

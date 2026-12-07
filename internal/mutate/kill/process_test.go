@@ -13,8 +13,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/ibrhmkoz/alel/internal/matrix"
 	"github.com/ibrhmkoz/alel/pkg/gotest"
+	"github.com/ibrhmkoz/alel/pkg/matrix"
 )
 
 // TestCancelHelpers builds one tiny test binary and exercises the OS-process

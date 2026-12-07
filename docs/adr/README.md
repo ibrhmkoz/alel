@@ -16,3 +16,5 @@ Each record captures the context and reasoning behind a significant decision. Re
 | [0010](0010-send-never-waits.md) | Send never waits, Wait reads the last send from the VM | Accepted |
 | [0011](0011-backlog-flow.md) | Backlog items run one flow, and M gates mutant changes | Accepted |
 | [0012](0012-split-killmatrix-and-mutant.md) | Split killmatrix and mutant into small packages | Accepted |
+| [0013](0013-layer-by-decisions.md) | Layer mutation testing by decisions | Accepted |
+| [0014](0014-pkg-over-internal.md) | Move standalone packages from internal/ to pkg/ | Accepted |

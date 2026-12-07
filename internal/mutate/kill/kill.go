@@ -21,9 +21,9 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/ibrhmkoz/alel/internal/matrix"
 	"github.com/ibrhmkoz/alel/internal/schemata"
 	"github.com/ibrhmkoz/alel/pkg/gotest"
+	"github.com/ibrhmkoz/alel/pkg/matrix"
 )
 
 // recheck marks a kill that Confirm could not tell from load, until Settle

@@ -16,10 +16,10 @@ import (
 
 	"golang.org/x/tools/go/packages"
 
-	"github.com/ibrhmkoz/alel/internal/matrix"
 	"github.com/ibrhmkoz/alel/internal/mutant"
 	"github.com/ibrhmkoz/alel/internal/schemata"
 	"github.com/ibrhmkoz/alel/pkg/gotest"
+	"github.com/ibrhmkoz/alel/pkg/matrix"
 )
 
 // infections returns, for each mutant of the package in dir, keyed by

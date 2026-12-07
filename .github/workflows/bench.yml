@@ -62,22 +62,22 @@ jobs:
             mise.lock
             mise.toml
             internal/alel/**
-            internal/matrix/**
             internal/mutant/**
-            internal/mutant/arid/**
-            internal/mutant/orphan/**
             internal/mutate/**
             internal/mutate/baseline/**
             internal/mutate/cache/**
             internal/mutate/kill/**
             internal/mutate/pipeline/**
-            internal/overlay/**
             internal/schemata/**
             internal/schemata/build/**
             pkg/adequacy/**
+            pkg/arid/**
             pkg/fingerprint/**
             pkg/gotest/**
+            pkg/matrix/**
             pkg/ndjson/**
+            pkg/orphan/**
+            pkg/overlay/**
             pkg/unidiff/**
             scripts/bench
         run: |

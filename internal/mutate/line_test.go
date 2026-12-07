@@ -5,8 +5,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/ibrhmkoz/alel/internal/matrix"
 	"github.com/ibrhmkoz/alel/internal/mutant"
+	"github.com/ibrhmkoz/alel/pkg/matrix"
 )
 
 // A matrix row is drawn as mutant.Mutant.String draws the mutant, so a

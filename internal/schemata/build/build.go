@@ -1,12 +1,12 @@
-// Package schemabuild builds a Go package's test binary with many mutants
+// Package build compiles a Go package's test binary with many mutants
 // embedded (package schemata), whatever the compiler thinks of them.
 //
 // Some mutants cannot be embedded in a way that compiles: a name that the
 // runtime also declares, a type that a helper cannot take. The compiler
-// says which lines. Build leaves the mutants on those lines out and tries
+// says which lines. Schema leaves the mutants on those lines out and tries
 // again, a few times. When that stops helping it gives up and builds no
 // binary, and the caller builds each mutant on its own.
-package schemabuild
+package build
 
 import (
 	"context"
@@ -21,7 +21,7 @@ import (
 	"github.com/ibrhmkoz/alel/internal/schemata"
 )
 
-// maxAttempts is how many builds Build makes before it gives up.
+// maxAttempts is how many builds Schema makes before it gives up.
 const maxAttempts = 5
 
 // File is a source file of the package and where its mutants sit in the
@@ -35,7 +35,7 @@ type File struct {
 	Find []int
 }
 
-// Mutant is what Build needs to know of one mutant: the id its helpers are
+// Mutant is what Schema needs to know of one mutant: the id its helpers are
 // switched on by, the base name (not the path) and line of the file it is in,
 // as the compiler names them, and Skip to
 // leave it out of the binary (it may still be in a file that is embedded).
@@ -52,7 +52,7 @@ type Input struct {
 	Info    *types.Info
 	Package string // the package's name, for the runtime file
 	Dir     string // the package's directory
-	Work    string // a directory for the files Build writes
+	Work    string // a directory for the files Schema writes
 	// OldGo is set for a module that declares a Go version older than 1.21:
 	// the generic helpers need a build constraint to be callable.
 	OldGo   bool
@@ -63,7 +63,7 @@ type Input struct {
 	Build func(ctx context.Context, dir, bin, overlayFile string) ([]byte, error)
 }
 
-// Result is the outcome of Build.
+// Result is the outcome of Schema.
 type Result struct {
 	// Bin is the test binary, or "" when no attempt compiled.
 	Bin string
@@ -86,9 +86,9 @@ func (r Result) Count() int {
 	return n
 }
 
-// Build embeds the mutants and builds the binary. It returns an error only
+// Schema embeds the mutants and builds the binary. It returns an error only
 // when a file cannot be written or ctx ends.
-func Build(ctx context.Context, in Input) (Result, error) {
+func Schema(ctx context.Context, in Input) (Result, error) {
 	dropped := map[int]bool{}
 	embedded := make([]bool, len(in.Mutants))
 	for attempt := 1; ; attempt++ {

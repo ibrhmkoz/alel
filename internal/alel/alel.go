@@ -17,10 +17,10 @@ import (
 	"strings"
 	"time"
 
-	"github.com/ibrhmkoz/alel/internal/kill"
-	"github.com/ibrhmkoz/alel/internal/killmatrix"
+	"github.com/ibrhmkoz/alel/internal/matrix"
 	"github.com/ibrhmkoz/alel/internal/mutant"
 	"github.com/ibrhmkoz/alel/internal/mutate"
+	"github.com/ibrhmkoz/alel/internal/mutate/kill"
 	"github.com/ibrhmkoz/alel/pkg/unidiff"
 )
 
@@ -48,7 +48,7 @@ type Options struct {
 }
 
 // Run runs mutation testing on patterns, in the module at dir.
-func Run(ctx context.Context, dir string, opts Options, patterns ...string) (*killmatrix.Matrix, error) {
+func Run(ctx context.Context, dir string, opts Options, patterns ...string) (*matrix.Matrix, error) {
 	m, err := runner(opts).Run(ctx, dir, patterns...)
 	if err != nil {
 		return nil, err
@@ -60,7 +60,7 @@ func Run(ctx context.Context, dir string, opts Options, patterns ...string) (*ki
 // Explain runs every mutant of file:line against every test, in the module at
 // dir, and returns the matrix of that line. A relative file is taken from dir. Without
 // patterns it builds only the package of file. The working tree is not touched.
-func Explain(ctx context.Context, dir, file string, line int, opts Options, patterns ...string) (*killmatrix.Matrix, error) {
+func Explain(ctx context.Context, dir, file string, line int, opts Options, patterns ...string) (*matrix.Matrix, error) {
 	if !filepath.IsAbs(file) {
 		file = filepath.Join(dir, file)
 	}
@@ -76,9 +76,9 @@ func Explain(ctx context.Context, dir, file string, line int, opts Options, patt
 
 // Passed reports whether no mutant survived and none was left uncovered.
 // Timeouts and mutants that did not build pass.
-func Passed(m *killmatrix.Matrix) bool {
+func Passed(m *matrix.Matrix) bool {
 	for _, v := range m.Verdicts() {
-		if v == killmatrix.VerdictSurvived || v == killmatrix.VerdictNotCovered {
+		if v == matrix.VerdictSurvived || v == matrix.VerdictNotCovered {
 			return false
 		}
 	}
@@ -187,7 +187,7 @@ func pick(cs []mutate.Candidate) int {
 	return best
 }
 
-func untakenBranch(mu killmatrix.Mutant) bool {
+func untakenBranch(mu matrix.Mutant) bool {
 	forced := mu.Mutated == "true" || mu.Mutated == "false" || strings.HasSuffix(mu.Mutated, "return true }()") || strings.HasSuffix(mu.Mutated, "return false }()")
 	return mu.Operator == string(mutant.COR) && forced && !strings.Contains(mu.Original, "nil")
 }

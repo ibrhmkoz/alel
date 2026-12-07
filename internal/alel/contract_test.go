@@ -4,7 +4,7 @@ import (
 	"fmt"
 	"testing"
 
-	"github.com/ibrhmkoz/alel/internal/killmatrix"
+	"github.com/ibrhmkoz/alel/internal/matrix"
 	"github.com/ibrhmkoz/alel/internal/mutant"
 	"github.com/ibrhmkoz/alel/pkg/assert"
 )
@@ -31,7 +31,7 @@ func TestRunnerConfirmsKillsSoAFlakyTestKillsNothing(t *testing.T) {
 	}
 	flaky := 0
 	for _, res := range m.Results {
-		if res.Status == killmatrix.FlakyKill {
+		if res.Status == matrix.FlakyKill {
 			flaky++
 		}
 	}
@@ -39,7 +39,7 @@ func TestRunnerConfirmsKillsSoAFlakyTestKillsNothing(t *testing.T) {
 		t.Error("no test failed a mutant once and passed it again: Confirm did not run")
 	}
 	for id, v := range m.Verdicts() {
-		if v == killmatrix.VerdictKilled {
+		if v == matrix.VerdictKilled {
 			t.Errorf("M%d: a test that fails once in two runs counted as a kill", id)
 		}
 	}

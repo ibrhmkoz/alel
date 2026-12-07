@@ -1,7 +1,7 @@
 // Package mutate computes the kill matrix of Go packages by mutation testing:
 // which test kills which mutant.
 //
-// It loads the packages and runs package pkgmutate on each, sharing one
+// It loads the packages and runs package pipeline on each, sharing one
 // throttle, one timeout budget and one work directory, then settles the kills
 // that need a quiet machine and merges the matrices.
 //
@@ -25,17 +25,17 @@ import (
 
 	"golang.org/x/tools/go/packages"
 
-	"github.com/ibrhmkoz/alel/internal/kill"
-	"github.com/ibrhmkoz/alel/internal/killmatrix"
+	"github.com/ibrhmkoz/alel/internal/matrix"
 	"github.com/ibrhmkoz/alel/internal/mutant"
-	"github.com/ibrhmkoz/alel/internal/pkgmutate"
-	"github.com/ibrhmkoz/alel/internal/verdictcache"
+	"github.com/ibrhmkoz/alel/internal/mutate/cache"
+	"github.com/ibrhmkoz/alel/internal/mutate/kill"
+	"github.com/ibrhmkoz/alel/internal/mutate/pipeline"
 	"github.com/ibrhmkoz/alel/pkg/fingerprint"
 )
 
 // Candidate is a mutant on offer to Runner.Pick with what the baseline
 // saw of it.
-type Candidate = pkgmutate.Candidate
+type Candidate = pipeline.Candidate
 
 // Runner computes kill matrices. The zero value is ready to use.
 type Runner struct {
@@ -86,7 +86,7 @@ type Runner struct {
 	CacheDir string
 }
 
-func (r Runner) Run(ctx context.Context, dir string, patterns ...string) (*killmatrix.Matrix, error) {
+func (r Runner) Run(ctx context.Context, dir string, patterns ...string) (*matrix.Matrix, error) {
 	r.Workers = cmp.Or(r.Workers, 1)
 	if r.Log == nil {
 		r.Log = io.Discard
@@ -134,21 +134,21 @@ func (r Runner) Run(ctx context.Context, dir string, patterns ...string) (*killm
 	}
 	budget := kill.NewBudget(r.TimeoutBudget)
 	pkgWorkers := min(len(pkgs), r.Workers) //alel:ignore
-	pending := make([]*pkgmutate.Pending, len(pkgs))
+	pending := make([]*pipeline.Pending, len(pkgs))
 	errs := make([]error, len(pkgs))
 	pkgJobs := make(chan int)
 	var wg sync.WaitGroup
 	for range max(pkgWorkers, 1) {
 		wg.Go(func() {
 			for i := range pkgJobs {
-				pending[i], errs[i] = pkgmutate.Run(ctx, pkgs[i], pkgmutate.Options{
+				pending[i], errs[i] = pipeline.Run(ctx, pkgs[i], pipeline.Options{
 					BaselineRuns: r.BaselineRuns,
 					Schemata:     r.Schemata,
 					Select:       r.Select,
 					Kill:         r.Kill,
 					Choose:       r.Choose,
 					Pick:         r.Pick,
-					Cache:        verdictcache.Store{Dir: r.CacheDir},
+					Cache:        cache.Store{Dir: r.CacheDir},
 					Print:        prints[pkgs[i].PkgPath],
 					Workers:      r.Workers,
 					Gate:         gate,
@@ -171,7 +171,7 @@ func (r Runner) Run(ctx context.Context, dir string, patterns ...string) (*killm
 		return nil, err
 	}
 	// Settling runs after all packages finish so nothing else competes for CPU.
-	m := &killmatrix.Matrix{TimeoutBudget: r.TimeoutBudget}
+	m := &matrix.Matrix{TimeoutBudget: r.TimeoutBudget}
 	for _, p := range pending {
 		sub, err := p.Settle(ctx)
 		if err != nil {

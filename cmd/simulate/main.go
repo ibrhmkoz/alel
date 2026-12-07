@@ -20,7 +20,7 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/ibrhmkoz/alel/internal/killmatrix"
+	"github.com/ibrhmkoz/alel/internal/matrix"
 	"github.com/ibrhmkoz/alel/internal/mutant"
 	"github.com/ibrhmkoz/alel/pkg/adequacy"
 	"github.com/ibrhmkoz/alel/pkg/ndjson"
@@ -87,7 +87,7 @@ func run(out string, seeds int, dirs []string) error {
 // compile left out: a mutation tool would report nothing for them.
 type repo struct {
 	name     string
-	mutants  []killmatrix.Mutant // compiled only; index i is mutant i of matrix
+	mutants  []matrix.Mutant // compiled only; index i is mutant i of matrix
 	all      int
 	cost     []float64 // build plus test time of mutant i
 	killable int
@@ -96,7 +96,7 @@ type repo struct {
 }
 
 func load(dir string) (*repo, error) {
-	m, err := killmatrix.Read(dir)
+	m, err := matrix.Read(dir)
 	if err != nil {
 		return nil, err
 	}
@@ -106,7 +106,7 @@ func load(dir string) (*repo, error) {
 	top := map[int]string{}
 	for _, t := range ts {
 		top[t.ID], _, _ = strings.Cut(t.Name, "/")
-		if t.State == killmatrix.OK {
+		if t.State == matrix.OK {
 			testIndex[t.ID] = len(testIndex)
 		}
 	}
@@ -131,7 +131,7 @@ func load(dir string) (*repo, error) {
 			timed[run] = true
 			rp.cost[i] += r.MS
 		}
-		if t, ok := testIndex[r.TestID]; ok && r.Status == killmatrix.Killed {
+		if t, ok := testIndex[r.TestID]; ok && r.Status == matrix.Killed {
 			kills[i] = kills[i].With(t)
 		}
 	}
@@ -181,7 +181,7 @@ type strategy struct {
 
 func (rp *repo) strategies() []strategy {
 	ops := []mutant.Operator{mutant.ROR, mutant.COR, mutant.AOR, mutant.SDL, mutant.ERR}
-	where := func(keep func(killmatrix.Mutant) bool) func(*rand.Rand) []int {
+	where := func(keep func(matrix.Mutant) bool) func(*rand.Rand) []int {
 		return func(*rand.Rand) []int {
 			var picked []int
 			for i, m := range rp.mutants {
@@ -192,16 +192,16 @@ func (rp *repo) strategies() []strategy {
 			return picked
 		}
 	}
-	ss := []strategy{{name: "all", pick: where(func(killmatrix.Mutant) bool { return true })}}
+	ss := []strategy{{name: "all", pick: where(func(matrix.Mutant) bool { return true })}}
 	for _, op := range ops {
-		ss = append(ss, strategy{name: string(op) + " only", pick: where(func(m killmatrix.Mutant) bool { return m.Operator == string(op) })})
+		ss = append(ss, strategy{name: string(op) + " only", pick: where(func(m matrix.Mutant) bool { return m.Operator == string(op) })})
 	}
 	for _, op := range ops {
-		ss = append(ss, strategy{name: "all but " + string(op), pick: where(func(m killmatrix.Mutant) bool { return m.Operator != string(op) })})
+		ss = append(ss, strategy{name: "all but " + string(op), pick: where(func(m matrix.Mutant) bool { return m.Operator != string(op) })})
 	}
 	ss = append(ss,
-		strategy{name: "all but repaired", pick: where(func(m killmatrix.Mutant) bool { return !m.Repaired })},
-		strategy{name: "all but equivalent", pick: where(func(m killmatrix.Mutant) bool { return m.Equivalent == "" })},
+		strategy{name: "all but repaired", pick: where(func(m matrix.Mutant) bool { return !m.Repaired })},
+		strategy{name: "all but equivalent", pick: where(func(m matrix.Mutant) bool { return m.Equivalent == "" })},
 	)
 	return append(ss, strategy{name: "one per line", pick: rp.onePerLine, random: true})
 }

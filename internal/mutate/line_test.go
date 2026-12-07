@@ -5,7 +5,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/ibrhmkoz/alel/internal/killmatrix"
+	"github.com/ibrhmkoz/alel/internal/matrix"
 	"github.com/ibrhmkoz/alel/internal/mutant"
 )
 
@@ -19,12 +19,12 @@ func TestLineIsMutantString(t *testing.T) {
 		Original: "if a {\n\tb()\n}", Mutated: "true\nfalse", Equivalent: "rule", ErrorPath: true, Always: "true", Arid: "logging",
 	}
 	deleted := mutant.Mutant{Pos: token.Position{Filename: "/src/p/p.go", Line: 7, Column: 2}, Operator: mutant.SDL, Original: "n++"}
-	m := &killmatrix.Matrix{
-		Mutants: []killmatrix.Mutant{
+	m := &matrix.Matrix{
+		Mutants: []matrix.Mutant{
 			{ID: 1, Pkg: "p", File: "p.go", Line: 9, Col: 1, Operator: "COR", Original: found.Original, Mutated: found.Mutated, Equivalent: "rule", ErrorPath: true, Always: "true", Arid: "logging", Compiled: true},
 			{ID: 2, Pkg: "p", File: "p.go", Line: 7, Col: 2, Operator: "SDL", Original: "n++", Compiled: true},
 		},
-		Tests: []killmatrix.Test{{ID: 1, Pkg: "p", Name: "TestP", State: killmatrix.OK}},
+		Tests: []matrix.Test{{ID: 1, Pkg: "p", Name: "TestP", State: matrix.OK}},
 	}
 	got := m.String()
 	if !strings.Contains(got, "  "+found.String()+"\n") {

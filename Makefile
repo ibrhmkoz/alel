@@ -91,9 +91,9 @@ measurements:
 papers:
 	docs/papers/fetch.sh
 
-# The tag the next release takes, or nothing; see internal/nextversion.
+# The tag the next release takes, or nothing; see internal/release.
 next-version:
-	@go run ./internal/nextversion
+	@go run ./internal/release
 
 # The release archives and Homebrew cask, built into dist/, not published.
 snapshot:

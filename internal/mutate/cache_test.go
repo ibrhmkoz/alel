@@ -9,10 +9,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/ibrhmkoz/alel/internal/kill"
-	"github.com/ibrhmkoz/alel/internal/killmatrix"
+	"github.com/ibrhmkoz/alel/internal/matrix"
 	"github.com/ibrhmkoz/alel/internal/mutant"
 	"github.com/ibrhmkoz/alel/internal/mutate"
+	"github.com/ibrhmkoz/alel/internal/mutate/kill"
 	"github.com/ibrhmkoz/alel/pkg/assert"
 )
 
@@ -60,7 +60,7 @@ func TestVIPUnder100(t *testing.T) {
 	return dir
 }
 
-func formatVerdicts(m *killmatrix.Matrix) string {
+func formatVerdicts(m *matrix.Matrix) string {
 	v := m.Verdicts()
 	var b strings.Builder
 	for _, mu := range m.Mutants {
@@ -127,7 +127,7 @@ func TestVIPAt100(t *testing.T) {
 		if !mu.Compiled {
 			t.Errorf("M%d: Compiled = false, want true", mu.ID)
 		}
-		if v := m3.Verdicts()[mu.ID]; v != killmatrix.VerdictKilled {
+		if v := m3.Verdicts()[mu.ID]; v != matrix.VerdictKilled {
 			t.Errorf("M%d: got %s after adding TestVIPAt100, want killed", mu.ID, v)
 		}
 		if mu.ID != 5 && mu.BuildMS != 0 {
@@ -147,7 +147,7 @@ func TestVIPAt100(t *testing.T) {
 		t.Errorf("all-reused L2 hit: Candidates = %d, want 12", m3b.Candidates)
 	}
 	for _, mu := range m3b.Mutants {
-		if v := m3b.Verdicts()[mu.ID]; v != killmatrix.VerdictKilled {
+		if v := m3b.Verdicts()[mu.ID]; v != matrix.VerdictKilled {
 			t.Errorf("M%d: got %s on all-reused L2 hit, want killed", mu.ID, v)
 		}
 		if mu.BuildMS != 0 {
@@ -171,7 +171,7 @@ func TestVIPAt100(t *testing.T) {
 		t.Fatal(err)
 	}
 	m4 := run(t, r, dir, ".")
-	if v := m4.Verdicts()[9]; v != killmatrix.VerdictSurvived {
+	if v := m4.Verdicts()[9]; v != matrix.VerdictSurvived {
 		t.Fatalf("M9 (price - 20 → price + 20): got %s after weakening TestVIPOver100, want survived", v)
 	}
 	if m4.Mutants[0].BuildMS != 0 {
@@ -275,11 +275,11 @@ func TestCacheKeepsVerdicts(t *testing.T) {
 	}
 }
 
-func formatPassed(m *killmatrix.Matrix) string {
+func formatPassed(m *matrix.Matrix) string {
 	v, passed, by := m.Verdicts(), m.Passed(), m.PassedBy()
 	var b strings.Builder
 	for _, mu := range m.Mutants {
-		if v[mu.ID] == killmatrix.VerdictSurvived {
+		if v[mu.ID] == matrix.VerdictSurvived {
 			fmt.Fprintf(&b, "M%d survived, %d pass %v\n", mu.ID, passed[mu.ID], by[mu.ID])
 		}
 	}

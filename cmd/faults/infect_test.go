@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/ibrhmkoz/alel/internal/killmatrix"
+	"github.com/ibrhmkoz/alel/internal/matrix"
 	"github.com/ibrhmkoz/alel/pkg/assert"
 )
 
@@ -77,7 +77,7 @@ func TestOldSuite(t *testing.T) {
 }
 
 func TestCountOf(t *testing.T) {
-	mu := killmatrix.Mutant{File: "p.go", Line: 3, Col: 5, Operator: "ROR", Original: "a > b", Mutated: "a >= b"}
+	mu := matrix.Mutant{File: "p.go", Line: 3, Col: 5, Operator: "ROR", Original: "a > b", Mutated: "a >= b"}
 	counts := map[string][2]int{mutantKey("p.go", 3, 5, "ROR", "a > b", "a >= b"): {4, 1}}
 	other := mu
 	other.Mutated = "a < b"

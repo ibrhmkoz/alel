@@ -10,8 +10,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/ibrhmkoz/alel/internal/baseline"
-	"github.com/ibrhmkoz/alel/internal/killmatrix"
+	"github.com/ibrhmkoz/alel/internal/matrix"
+	"github.com/ibrhmkoz/alel/internal/mutate/baseline"
 	"github.com/ibrhmkoz/alel/pkg/assert"
 	"github.com/ibrhmkoz/alel/pkg/gotest"
 )
@@ -28,7 +28,7 @@ func out(names ...string) []byte {
 	return []byte(b.String())
 }
 
-func showStates(tests []killmatrix.Test) string {
+func showStates(tests []matrix.Test) string {
 	var b strings.Builder
 	for _, t := range tests {
 		fmt.Fprintf(&b, "%s %s\n", t.Name, t.State)
@@ -136,7 +136,7 @@ func TestMeasureKeepsTheStatesOfStates(t *testing.T) {
 	assert.EqualText(t, showTimes(tests), "p TestA/x ok 1\np TestA/y flaky 1\n")
 }
 
-func showTimes(tests []killmatrix.Test) string {
+func showTimes(tests []matrix.Test) string {
 	var b strings.Builder
 	for _, t := range tests {
 		fmt.Fprintf(&b, "%s %s %s %g\n", t.Pkg, t.Name, t.State, t.BaselineMS)

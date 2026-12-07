@@ -1,4 +1,4 @@
-package killmatrix
+package matrix
 
 import (
 	"errors"

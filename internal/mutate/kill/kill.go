@@ -21,14 +21,14 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/ibrhmkoz/alel/internal/killmatrix"
+	"github.com/ibrhmkoz/alel/internal/matrix"
 	"github.com/ibrhmkoz/alel/internal/schemata"
 	"github.com/ibrhmkoz/alel/pkg/gotest"
 )
 
 // recheck marks a kill that Confirm could not tell from load, until Settle
 // runs it alone. It never leaves this package: Outcome.Settle rewrites it.
-const recheck killmatrix.Status = "recheck"
+const recheck matrix.Status = "recheck"
 
 // Policy is how a Runner treats a mutant's tests.
 type Policy struct {
@@ -68,8 +68,8 @@ type Runner struct {
 type Target struct {
 	// Mutant is built into the binary alone, or into a schema binary that
 	// switches it on by its id (Mutant.Schema).
-	Mutant killmatrix.Mutant
-	Tests  []killmatrix.Test
+	Mutant matrix.Mutant
+	Tests  []matrix.Test
 	// Reached holds the top-level tests that ran Mutant's function in the
 	// baseline. Nil is no filter: every test runs. Empty and not nil is a
 	// function no test reached: its leaves survive, since code that never
@@ -84,8 +84,8 @@ type Target struct {
 // tell from load stays open until Settle.
 type Outcome struct {
 	runner  Runner
-	tests   []killmatrix.Test
-	results []killmatrix.Result
+	tests   []matrix.Test
+	results []matrix.Result
 }
 
 // Settled reports whether every result is final.
@@ -93,7 +93,7 @@ func (o *Outcome) Settled() bool {
 	if o == nil {
 		return true
 	}
-	return !slices.ContainsFunc(o.results, func(res killmatrix.Result) bool { return res.Status == recheck })
+	return !slices.ContainsFunc(o.results, func(res matrix.Result) bool { return res.Status == recheck })
 }
 
 // Settle decides, one at a time with nothing else running, the kills Confirm
@@ -101,11 +101,11 @@ func (o *Outcome) Settled() bool {
 // fail. Both run once per top-level test. A settled outcome runs nothing, so
 // calling Settle again is free. When ctx ends midway, the results decided so
 // far stay decided, and the next call runs only the rest.
-func (o *Outcome) Settle(ctx context.Context) ([]killmatrix.Result, error) {
+func (o *Outcome) Settle(ctx context.Context) ([]matrix.Result, error) {
 	if o == nil {
 		return nil, nil
 	}
-	byID := map[int]killmatrix.Test{}
+	byID := map[int]matrix.Test{}
 	for _, t := range o.tests {
 		byID[t.ID] = t
 	}
@@ -128,9 +128,9 @@ func (o *Outcome) Settle(ctx context.Context) ([]killmatrix.Result, error) {
 			}
 			ran[top] = p //alel:ignore caching recheck per top-level test changes cost, not verdicts
 		}
-		res.Status = killmatrix.FlakyKill
-		if statusOf(p.original, t.Name) == killmatrix.Survived && statusOf(p.mutant, t.Name) == killmatrix.Killed { //alel:ignore <= is the same: statusOf gives killed, survived or timeout, and "killed" sorts first
-			res.Status = killmatrix.Killed
+		res.Status = matrix.FlakyKill
+		if statusOf(p.original, t.Name) == matrix.Survived && statusOf(p.mutant, t.Name) == matrix.Killed { //alel:ignore <= is the same: statusOf gives killed, survived or timeout, and "killed" sorts first
+			res.Status = matrix.Killed
 		}
 	}
 	return slices.Clone(o.results), nil
@@ -138,7 +138,7 @@ func (o *Outcome) Settle(ctx context.Context) ([]killmatrix.Result, error) {
 
 // Tests runs every test against the target.
 func (r Runner) Tests(ctx context.Context, target Target) (*Outcome, error) {
-	var results []killmatrix.Result
+	var results []matrix.Result
 	var err error
 	if r.FailFast {
 		results, err = r.testsFailFast(ctx, target)
@@ -151,17 +151,17 @@ func (r Runner) Tests(ctx context.Context, target Target) (*Outcome, error) {
 	return &Outcome{runner: r, tests: target.Tests, results: results}, nil
 }
 
-func (r Runner) testsAll(ctx context.Context, target Target) ([]killmatrix.Result, error) {
+func (r Runner) testsAll(ctx context.Context, target Target) ([]matrix.Result, error) {
 	mu, tests := target.Mutant, target.Tests
-	var results []killmatrix.Result
+	var results []matrix.Result
 	var rep, again, original gotest.Report
 	ran, ranAgain := "", "" // the top-level tests rep, and again and original, are from
 	for _, t := range tests {
-		if t.State != killmatrix.OK { //alel:ignore < is the same: no other state sorts at or after "ok"
+		if t.State != matrix.OK { //alel:ignore < is the same: no other state sorts at or after "ok"
 			continue
 		}
 		if target.Reached != nil && !target.Reached[gotest.Top(t.Name)] {
-			results = append(results, killmatrix.Result{MutantID: mu.ID, TestID: t.ID, Status: killmatrix.Survived, Skipped: true})
+			results = append(results, matrix.Result{MutantID: mu.ID, TestID: t.ID, Status: matrix.Survived, Skipped: true})
 			continue
 		}
 		if top := gotest.Top(t.Name); top != ran { //alel:ignore caching top-level runs across subtests changes cost, not verdicts
@@ -172,7 +172,7 @@ func (r Runner) testsAll(ctx context.Context, target Target) ([]killmatrix.Resul
 			}
 		}
 		status := statusOf(rep, t.Name)
-		if status == killmatrix.Killed && r.Confirm { //alel:ignore <= is the same: statusOf gives killed, survived or timeout, and "killed" sorts first
+		if status == matrix.Killed && r.Confirm { //alel:ignore <= is the same: statusOf gives killed, survived or timeout, and "killed" sorts first
 			if ranAgain != ran { //alel:ignore caching confirm runs across subtests changes cost, not verdicts
 				limit := r.limit(t.BaselineMS)
 				again, ranAgain = r.Run(ctx, ran, limit, mu.ID), ran
@@ -187,15 +187,15 @@ func (r Runner) testsAll(ctx context.Context, target Target) ([]killmatrix.Resul
 				}
 			}
 			switch {
-			case statusOf(again, t.Name) != killmatrix.Killed: //alel:ignore > is the same: statusOf gives killed, survived or timeout, and "killed" sorts first
-				status = killmatrix.FlakyKill
-			case statusOf(original, t.Name) != killmatrix.Survived: //alel:ignore not checked before the move either: no test has the original time out in a recheck
+			case statusOf(again, t.Name) != matrix.Killed: //alel:ignore > is the same: statusOf gives killed, survived or timeout, and "killed" sorts first
+				status = matrix.FlakyKill
+			case statusOf(original, t.Name) != matrix.Survived: //alel:ignore not checked before the move either: no test has the original time out in a recheck
 				// The original fails too: the machine may be too loaded
 				// to tell. Decided after every mutant has run, alone.
 				status = recheck
 			}
 		}
-		results = append(results, killmatrix.Result{MutantID: mu.ID, TestID: t.ID, Status: status, MS: ms(rep.Elapsed)})
+		results = append(results, matrix.Result{MutantID: mu.ID, TestID: t.ID, Status: status, MS: ms(rep.Elapsed)})
 	}
 	r.logf("M%d done\n", mu.ID)
 	return results, nil
@@ -211,16 +211,16 @@ const (
 type topGroup struct {
 	name   string
 	baseMS float64
-	leaves []killmatrix.Test
+	leaves []matrix.Test
 }
 
-func (r Runner) testsFailFast(ctx context.Context, target Target) ([]killmatrix.Result, error) {
+func (r Runner) testsFailFast(ctx context.Context, target Target) ([]matrix.Result, error) {
 	mu, tests, reachedSite := target.Mutant, target.Tests, target.Site
 	byTop := map[string]int{}
 	var groups []topGroup
-	var uninfected []killmatrix.Result
+	var uninfected []matrix.Result
 	for _, t := range tests {
-		if t.State != killmatrix.OK { //alel:ignore < is the same: no other state sorts at or after "ok"
+		if t.State != matrix.OK { //alel:ignore < is the same: no other state sorts at or after "ok"
 			continue
 		}
 		top := gotest.Top(t.Name)
@@ -230,7 +230,7 @@ func (r Runner) testsFailFast(ctx context.Context, target Target) ([]killmatrix.
 		// A test that ran the mutant's site and never saw its value differ
 		// cannot kill it: it survives without running.
 		if r.Infect && reachedSite != nil && reachedSite[top].Reached(mu.ID) && !reachedSite[top].Infected(mu.ID) {
-			uninfected = append(uninfected, killmatrix.Result{MutantID: mu.ID, TestID: t.ID, Status: killmatrix.Survived})
+			uninfected = append(uninfected, matrix.Result{MutantID: mu.ID, TestID: t.ID, Status: matrix.Survived})
 			continue
 		}
 		idx, ok := byTop[top]
@@ -280,7 +280,7 @@ func (r Runner) testsFailFast(ctx context.Context, target Target) ([]killmatrix.
 		if rep.OK { //alel:ignore the failed-batch path below records the same survivors, test by test
 			for _, g := range batch {
 				for _, t := range g.leaves {
-					results = append(results, killmatrix.Result{MutantID: mu.ID, TestID: t.ID, Status: killmatrix.Survived, MS: ms(rep.Elapsed)})
+					results = append(results, matrix.Result{MutantID: mu.ID, TestID: t.ID, Status: matrix.Survived, MS: ms(rep.Elapsed)})
 				}
 			}
 			continue
@@ -299,7 +299,7 @@ func (r Runner) testsFailFast(ctx context.Context, target Target) ([]killmatrix.
 			}
 			if passed, done := rep.Passed(g.name); done && passed {
 				for _, t := range g.leaves {
-					results = append(results, killmatrix.Result{MutantID: mu.ID, TestID: t.ID, Status: killmatrix.Survived, MS: ms(rep.Elapsed)})
+					results = append(results, matrix.Result{MutantID: mu.ID, TestID: t.ID, Status: matrix.Survived, MS: ms(rep.Elapsed)})
 				}
 				continue
 			}
@@ -356,7 +356,7 @@ func (r Runner) testsFailFast(ctx context.Context, target Target) ([]killmatrix.
 					}
 				}
 				for _, t := range g.leaves {
-					results = append(results, killmatrix.Result{MutantID: mu.ID, TestID: t.ID, Status: killmatrix.Timeout, MS: ms(rep.Elapsed)})
+					results = append(results, matrix.Result{MutantID: mu.ID, TestID: t.ID, Status: matrix.Timeout, MS: ms(rep.Elapsed)})
 				}
 				// A timed-out mutant cannot survive; stop FailFast rather
 				// than waiting out repeated timeouts on the same loop.
@@ -434,7 +434,7 @@ func topFailed(g topGroup, rep gotest.Report) bool {
 	return false
 }
 
-func (r Runner) recordSingle(ctx context.Context, mu killmatrix.Mutant, g topGroup, rep gotest.Report, results *[]killmatrix.Result) (bool, error) {
+func (r Runner) recordSingle(ctx context.Context, mu matrix.Mutant, g topGroup, rep gotest.Report, results *[]matrix.Result) (bool, error) {
 	if rep.TimedOut && r.Confirm && r.Budget.allowRecheck(rep.Elapsed) {
 		limit := r.recheckLimit(g.baseMS)
 		again := r.Run(ctx, g.name, limit, mu.ID)
@@ -449,7 +449,7 @@ func (r Runner) recordSingle(ctx context.Context, mu killmatrix.Mutant, g topGro
 	timedOut := false
 	for _, t := range g.leaves {
 		status := statusOf(rep, t.Name)
-		if status == killmatrix.Killed && r.Confirm { //alel:ignore <= is the same: statusOf gives killed, survived or timeout, and "killed" sorts first
+		if status == matrix.Killed && r.Confirm { //alel:ignore <= is the same: statusOf gives killed, survived or timeout, and "killed" sorts first
 			if !confirmed { //alel:ignore caching confirm runs across subtests changes cost, not verdicts
 				limit := r.limit(g.baseMS)
 				again = r.Run(ctx, g.name, limit, mu.ID)
@@ -465,31 +465,31 @@ func (r Runner) recordSingle(ctx context.Context, mu killmatrix.Mutant, g topGro
 				confirmed = true //alel:ignore caching confirm runs across subtests changes cost, not verdicts
 			}
 			switch {
-			case statusOf(again, t.Name) != killmatrix.Killed: //alel:ignore > is the same: statusOf gives killed, survived or timeout, and "killed" sorts first
-				status = killmatrix.FlakyKill
-			case statusOf(original, t.Name) != killmatrix.Survived: //alel:ignore not checked before the move either: no test has the original time out here
+			case statusOf(again, t.Name) != matrix.Killed: //alel:ignore > is the same: statusOf gives killed, survived or timeout, and "killed" sorts first
+				status = matrix.FlakyKill
+			case statusOf(original, t.Name) != matrix.Survived: //alel:ignore not checked before the move either: no test has the original time out here
 				status = recheck
 			}
 		}
-		if status == killmatrix.Killed {
+		if status == matrix.Killed {
 			killed = true
 		}
-		if status == killmatrix.Timeout { //alel:ignore >= is the same: "timeout" sorts last of the three statusOf gives
+		if status == matrix.Timeout { //alel:ignore >= is the same: "timeout" sorts last of the three statusOf gives
 			timedOut = true
 		}
-		*results = append(*results, killmatrix.Result{MutantID: mu.ID, TestID: t.ID, Status: status, MS: ms(rep.Elapsed)})
+		*results = append(*results, matrix.Result{MutantID: mu.ID, TestID: t.ID, Status: status, MS: ms(rep.Elapsed)})
 	}
 	return killed || timedOut, nil
 }
 
-func statusOf(rep gotest.Report, leaf string) killmatrix.Status {
+func statusOf(rep gotest.Report, leaf string) matrix.Status {
 	switch rep.Outcome(leaf) {
 	case gotest.Pass:
-		return killmatrix.Survived
+		return matrix.Survived
 	case gotest.Timeout:
-		return killmatrix.Timeout
+		return matrix.Timeout
 	}
-	return killmatrix.Killed
+	return matrix.Killed
 }
 
 // Budget adds up the wall time of timed-out runs across workers.

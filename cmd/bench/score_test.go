@@ -9,7 +9,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/ibrhmkoz/alel/internal/killmatrix"
+	"github.com/ibrhmkoz/alel/internal/matrix"
 	"github.com/ibrhmkoz/alel/pkg/assert"
 )
 
@@ -18,28 +18,28 @@ import (
 // M7 and M8 share a key; M9 and M10 sit in two packages whose directories
 // end alike. In the rerun M3 survives, so it
 // is not stable.
-func refMatrix(rerun bool) *killmatrix.Matrix {
-	mu := func(id int, pkg, file string, line int, compiled bool) killmatrix.Mutant {
-		return killmatrix.Mutant{ID: id, Pkg: pkg, File: file, Line: line, Col: 1, Operator: "ROR", Original: "a > b", Mutated: "a >= b", Compiled: compiled}
+func refMatrix(rerun bool) *matrix.Matrix {
+	mu := func(id int, pkg, file string, line int, compiled bool) matrix.Mutant {
+		return matrix.Mutant{ID: id, Pkg: pkg, File: file, Line: line, Col: 1, Operator: "ROR", Original: "a > b", Mutated: "a >= b", Compiled: compiled}
 	}
-	m := &killmatrix.Matrix{
-		Mutants: []killmatrix.Mutant{mu(1, "example.com/m", "p.go", 1, true), mu(2, "example.com/m", "p.go", 2, true), mu(3, "example.com/m/sub", "s.go", 3, true), mu(4, "example.com/m/sub", "s.go", 4, true), mu(5, "example.com/m", "p.go", 5, true), mu(6, "example.com/m", "p.go", 6, false), mu(7, "example.com/m", "p.go", 7, true), mu(8, "example.com/m", "p.go", 7, true), mu(9, "example.com/m/a/util", "u.go", 9, true), mu(10, "example.com/m/b/util", "u.go", 9, true)},
-		Tests:   []killmatrix.Test{{ID: 1, Name: "T1", State: killmatrix.OK}, {ID: 2, Name: "T2", State: killmatrix.OK}, {ID: 3, Name: "T3", State: killmatrix.OK}},
+	m := &matrix.Matrix{
+		Mutants: []matrix.Mutant{mu(1, "example.com/m", "p.go", 1, true), mu(2, "example.com/m", "p.go", 2, true), mu(3, "example.com/m/sub", "s.go", 3, true), mu(4, "example.com/m/sub", "s.go", 4, true), mu(5, "example.com/m", "p.go", 5, true), mu(6, "example.com/m", "p.go", 6, false), mu(7, "example.com/m", "p.go", 7, true), mu(8, "example.com/m", "p.go", 7, true), mu(9, "example.com/m/a/util", "u.go", 9, true), mu(10, "example.com/m/b/util", "u.go", 9, true)},
+		Tests:   []matrix.Test{{ID: 1, Name: "T1", State: matrix.OK}, {ID: 2, Name: "T2", State: matrix.OK}, {ID: 3, Name: "T3", State: matrix.OK}},
 	}
-	res := func(mid, tid int, s killmatrix.Status) {
-		m.Results = append(m.Results, killmatrix.Result{MutantID: mid, TestID: tid, Status: s})
+	res := func(mid, tid int, s matrix.Status) {
+		m.Results = append(m.Results, matrix.Result{MutantID: mid, TestID: tid, Status: s})
 	}
-	res(1, 1, killmatrix.Killed)
-	res(1, 2, killmatrix.Survived)
-	res(2, 2, killmatrix.Killed)
-	res(3, 2, killmatrix.Killed)
-	res(4, 1, killmatrix.Survived)
-	res(4, 3, killmatrix.Survived)
-	res(5, 1, killmatrix.Timeout)
-	res(9, 1, killmatrix.Killed)
-	res(10, 1, killmatrix.Survived)
+	res(1, 1, matrix.Killed)
+	res(1, 2, matrix.Survived)
+	res(2, 2, matrix.Killed)
+	res(3, 2, matrix.Killed)
+	res(4, 1, matrix.Survived)
+	res(4, 3, matrix.Survived)
+	res(5, 1, matrix.Timeout)
+	res(9, 1, matrix.Killed)
+	res(10, 1, matrix.Survived)
 	if rerun {
-		m.Results[3].Status = killmatrix.Survived
+		m.Results[3].Status = matrix.Survived
 	}
 	return m
 }
@@ -85,16 +85,16 @@ func TestGrade(t *testing.T) {
 
 func TestGradeOrder(t *testing.T) {
 	r := rand.New(rand.NewPCG(1, 2))
-	m := &killmatrix.Matrix{}
+	m := &matrix.Matrix{}
 	for id := 1; id <= 8; id++ {
-		m.Tests = append(m.Tests, killmatrix.Test{ID: id, Name: fmt.Sprint("T", id), State: killmatrix.OK})
+		m.Tests = append(m.Tests, matrix.Test{ID: id, Name: fmt.Sprint("T", id), State: matrix.OK})
 	}
 	var vs []verdict
 	for id := 1; id <= 40; id++ {
-		m.Mutants = append(m.Mutants, killmatrix.Mutant{ID: id, Pkg: "example.com/m", File: "p.go", Line: id, Col: 1, Operator: "ROR", Original: "a > b", Mutated: "a >= b", Compiled: true})
+		m.Mutants = append(m.Mutants, matrix.Mutant{ID: id, Pkg: "example.com/m", File: "p.go", Line: id, Col: 1, Operator: "ROR", Original: "a > b", Mutated: "a >= b", Compiled: true})
 		for test := 1; test <= 8; test++ {
 			if r.IntN(4) == 0 {
-				m.Results = append(m.Results, killmatrix.Result{MutantID: id, TestID: test, Status: killmatrix.Killed})
+				m.Results = append(m.Results, matrix.Result{MutantID: id, TestID: test, Status: matrix.Killed})
 			}
 		}
 		if id%2 == 0 {
@@ -193,5 +193,27 @@ func TestCombineKeepsUnknownMutantsByRepository(t *testing.T) {
 	m := combine("x", []score{{Repo: "glob", Unknown: 2, D: 1}, {Repo: "sjson", D: 1}, {Repo: "decimal", Unknown: 1, D: 1}}, 10)
 	if m.Unknown != 3 || m.UnknownIn["glob"] != 2 || m.UnknownIn["sjson"] != 0 || m.UnknownIn["decimal"] != 1 {
 		t.Errorf("Unknown %d, UnknownIn %v, want 3 and glob 2, sjson 0, decimal 1", m.Unknown, m.UnknownIn)
+	}
+}
+
+func TestReferenceCountsOnlyKillsTowardD(t *testing.T) {
+	m := &matrix.Matrix{
+		Mutants: []matrix.Mutant{
+			{ID: 1, Pkg: "example.com/m", File: "p.go", Line: 1, Col: 1, Operator: "ROR", Original: "a > b", Mutated: "a >= b", Compiled: true},
+			{ID: 2, Pkg: "example.com/m", File: "p.go", Line: 2, Col: 1, Operator: "ROR", Original: "a > b", Mutated: "a >= b", Compiled: true},
+		},
+		Tests: []matrix.Test{
+			{ID: 1, Name: "T1", State: matrix.OK},
+			{ID: 2, Name: "T2", State: matrix.OK},
+		},
+		Results: []matrix.Result{
+			{MutantID: 1, TestID: 1, Status: matrix.Killed},
+			{MutantID: 1, TestID: 2, Status: matrix.Survived},
+			{MutantID: 2, TestID: 2, Status: matrix.Killed},
+		},
+	}
+	ref := newReference("example.com/m", m, nil)
+	if got := ref.grade("m", []verdict{reported(1, "p.go", "killed")}, 5).D; math.Abs(got-0.5) > 1e-12 {
+		t.Errorf("D = %v, want 0.5 (only T1 kills M1, leaving M2 alive)", got)
 	}
 }

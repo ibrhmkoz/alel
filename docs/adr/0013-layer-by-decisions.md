@@ -569,3 +569,24 @@ findings hold. These points change how the steps are done:
 
 agy (the reviewer) agreed with all seven notes. Where a step above says
 `internal/mutate/mutate.go` for the thin file, read `internal/mutate/run.go`.
+
+## Names
+
+Following Go's standard library (`go.dev/blog/package-names`), every package under `internal/` takes a short, lowercase, one-word name for what it gives, with related packages grouped in a parent directory (`mutant/`, `schemata/`, `mutate/`):
+
+| Old | New | Gives | Sample call | Why |
+| --- | --- | --- | --- | --- |
+| `internal/alel` | `internal/alel` | Alel's opinionated run, explain, and pass/fail rule | `alel.Run(ctx, dir, opts, "./...")` | Short, one word, names the product policy; no stutter. |
+| `internal/arid` | `internal/mutant/arid` | Source spans no one writes tests for | `arid.Find(fset, file, info)` | Keeps short domain word; grouped under `mutant`, its only importer. |
+| `internal/baseline` | `internal/mutate/baseline` | Test stability, median duration, and reach | `baseline.Measure(ctx, run, pkg, top, runs, reach)` | Keeps clear one-word name; grouped under `mutate`, the runner stack. |
+| `internal/kill` | `internal/mutate/kill` | Per-mutant test execution, confirmation, and settling | `kill.Runner{...}.Tests(ctx, target)` | Keeps short, clear name (`kill.Policy`, `kill.Runner`); grouped under `mutate`. |
+| `internal/killmatrix` | `internal/matrix` | Kill-matrix tables, verdicts, merging, and NDJSON I/O | `matrix.Read(dir)` | Drops two-word `killmatrix` for one-word `matrix` (`matrix.Mutant`, `matrix.Test`, `matrix.Matrix` like `list.List`). |
+| `internal/mutant` | `internal/mutant` | Mutant discovery, equivalence/arid tagging, and source edits | `mutant.Find(fset, file, src, info)` | Already short, one word, domain noun (`mutant.Find`, `mutant.Operator`, `mutant.Readable`). |
+| `internal/mutate` | `internal/mutate` | Multi-package loading, shared worker gate, settling, and merge | `mutate.Runner{...}.Run(ctx, dir, "./...")` | Already short, one word; parent directory for the runner stack. |
+| `internal/nextversion` | `internal/release` | Next semantic release tag from git history (CLI) | `go run ./internal/release` | Replaces two-word `nextversion` with one word matching `.github/workflows/release.yml`. |
+| `internal/overlay` | `internal/overlay` | `go build -overlay` replacement files and `overlay.json` | `overlay.Write(work, replace)` | Matches Go's `-overlay` term; stays top-level because both `schemata/build` and `mutate/pipeline` use it. |
+| `internal/pkgmutate` | `internal/mutate/pipeline` | Single-package mutation pipeline from loaded package to matrix | `pipeline.Run(ctx, pkg, opts)` | Replaces two-word working name `pkgmutate`; avoids `pkg` local-var clash; grouped under `mutate`. |
+| `internal/schemabuild` | `internal/schemata/build` | Schema test binary compilation with compiler-error retry | `build.Schema(ctx, in)` | Replaces two-word `schemabuild`; grouped under `schemata`; renames `Build` to `Schema` to drop `build.Build` stutter. |
+| `internal/schemata` | `internal/schemata` | Multi-mutant source embedding, generated runtime, and reach codec | `schemata.Embed(fset, file, src, info, ids)` | Keeps domain word `schemata` (callers use `schema` as a local var); parent of `schemata/build`. |
+| `internal/unused` | `internal/mutant/unused` | Locals and imports left unused when removing an AST node | `unused.Of(file, info).Orphans(node)` | Keeps short, clear name (`unused.Of`); grouped under `mutant`, its only importer. |
+| `internal/verdictcache` | `internal/mutate/cache` | On-disk per-package verdict persistence and replay planning | `cache.Store{Dir: dir}.Plan(pkg, snap)` | Replaces two-word `verdictcache` with one-word `cache`; no local-var clash; grouped under `mutate`. |

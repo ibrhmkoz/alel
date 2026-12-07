@@ -10,7 +10,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/ibrhmkoz/alel/internal/killmatrix"
+	"github.com/ibrhmkoz/alel/internal/matrix"
 	"github.com/ibrhmkoz/alel/internal/mutant"
 	"github.com/ibrhmkoz/alel/pkg/ndjson"
 )
@@ -18,10 +18,10 @@ import (
 // listed returns the mutants a report lists, survived first, then not
 // covered, then timed out, each by path and line, and how many mutants
 // got each verdict.
-func listed(m *killmatrix.Matrix, verdicts map[int]killmatrix.Verdict) ([]killmatrix.Mutant, map[killmatrix.Verdict]int) {
-	rank := map[killmatrix.Verdict]int{killmatrix.VerdictSurvived: 0, killmatrix.VerdictNotCovered: 1, killmatrix.VerdictTimeout: 2}
-	var out []killmatrix.Mutant
-	count := map[killmatrix.Verdict]int{}
+func listed(m *matrix.Matrix, verdicts map[int]matrix.Verdict) ([]matrix.Mutant, map[matrix.Verdict]int) {
+	rank := map[matrix.Verdict]int{matrix.VerdictSurvived: 0, matrix.VerdictNotCovered: 1, matrix.VerdictTimeout: 2}
+	var out []matrix.Mutant
+	count := map[matrix.Verdict]int{}
 	for _, mu := range m.Mutants {
 		v := verdicts[mu.ID]
 		count[v]++
@@ -29,13 +29,13 @@ func listed(m *killmatrix.Matrix, verdicts map[int]killmatrix.Verdict) ([]killma
 			out = append(out, mu)
 		}
 	}
-	slices.SortStableFunc(out, func(a, b killmatrix.Mutant) int {
+	slices.SortStableFunc(out, func(a, b matrix.Mutant) int {
 		return cmp.Or(rank[verdicts[a.ID]]-rank[verdicts[b.ID]], cmp.Compare(a.Path, b.Path), a.Line-b.Line)
 	})
 	return out, count
 }
 
-func report(m *killmatrix.Matrix, root string, read func(path string) ([]byte, error)) string {
+func report(m *matrix.Matrix, root string, read func(path string) ([]byte, error)) string {
 	verdicts := m.Verdicts()
 	shown, count := listed(m, verdicts)
 	passed, passedBy := m.Passed(), m.PassedBy()
@@ -56,7 +56,7 @@ func report(m *killmatrix.Matrix, root string, read func(path string) ([]byte, e
 		}
 		v := verdicts[mu.ID]
 		fmt.Fprintf(&b, "%s  %s:%d  %s", v, rel, mu.Line, mu.Operator)
-		if v == killmatrix.VerdictSurvived {
+		if v == matrix.VerdictSurvived {
 			b.WriteString(survivorNote(mu, "  (", ")"))
 		}
 		n, tests := passed[mu.ID], "tests pass"
@@ -64,11 +64,11 @@ func report(m *killmatrix.Matrix, root string, read func(path string) ([]byte, e
 			tests = "test passes"
 		}
 		switch v {
-		case killmatrix.VerdictNotCovered:
+		case matrix.VerdictNotCovered:
 			b.WriteString("  (no test runs this function)")
-		case killmatrix.VerdictSurvived:
+		case matrix.VerdictSurvived:
 			fmt.Fprintf(&b, "  (%d %s with it%s)", n, tests, reachingNames(passedBy[mu.ID]))
-		case killmatrix.VerdictTimeout:
+		case matrix.VerdictTimeout:
 			b.WriteString("  (no test failed in time; -strict passes it)")
 		}
 		before, after := lineChange(lines, mu)
@@ -79,8 +79,8 @@ func report(m *killmatrix.Matrix, root string, read func(path string) ([]byte, e
 		of = fmt.Sprintf(" (of %d candidates; use -all for all)", m.Candidates)
 	}
 	fmt.Fprintf(&b, "%d mutants%s: %d killed, %d survived, %d not covered, %d timed out, %d did not build\n",
-		len(m.Mutants), of, count[killmatrix.VerdictKilled], count[killmatrix.VerdictSurvived], count[killmatrix.VerdictNotCovered],
-		count[killmatrix.VerdictTimeout], count[killmatrix.VerdictNoBuild])
+		len(m.Mutants), of, count[matrix.VerdictKilled], count[matrix.VerdictSurvived], count[matrix.VerdictNotCovered],
+		count[matrix.VerdictTimeout], count[matrix.VerdictNoBuild])
 	switch m.Unrechecked {
 	case 0:
 	case 1:
@@ -92,7 +92,7 @@ func report(m *killmatrix.Matrix, root string, read func(path string) ([]byte, e
 }
 
 // survivorNote joins the notes a survivor gets, each in before and after.
-func survivorNote(survivor killmatrix.Mutant, before, after string) string {
+func survivorNote(survivor matrix.Mutant, before, after string) string {
 	note := alwaysNote(survivor.Always, before, after)
 	if survivor.ErrorPath {
 		note += before + "error path: needs a test where the call fails" + after
@@ -112,7 +112,7 @@ func alwaysNote(always, before, after string) string {
 	return before + "comparison always " + always + after
 }
 
-func skippedLine(m *killmatrix.Matrix) string {
+func skippedLine(m *matrix.Matrix) string {
 	switch len(m.Skipped) {
 	case 0:
 		return ""
@@ -124,7 +124,7 @@ func skippedLine(m *killmatrix.Matrix) string {
 
 // ignoredLines prints each ignored line with its reason, by path and
 // line.
-func ignoredLines(m *killmatrix.Matrix, root string) string {
+func ignoredLines(m *matrix.Matrix, root string) string {
 	var b strings.Builder
 	for _, ig := range m.Ignored {
 		rel, err := filepath.Rel(root, ig.Path)
@@ -137,7 +137,7 @@ func ignoredLines(m *killmatrix.Matrix, root string) string {
 }
 
 // fileLines prints each mutated file's killed and total mutants, by path.
-func fileLines(m *killmatrix.Matrix, root string) string {
+func fileLines(m *matrix.Matrix, root string) string {
 	verdicts := m.Verdicts()
 	type tally struct{ killed, total int }
 	files := map[string]*tally{}
@@ -152,7 +152,7 @@ func fileLines(m *killmatrix.Matrix, root string) string {
 			files[rel] = t
 		}
 		t.total++
-		if verdicts[mu.ID] == killmatrix.VerdictKilled {
+		if verdicts[mu.ID] == matrix.VerdictKilled {
 			t.killed++
 		}
 	}
@@ -164,16 +164,16 @@ func fileLines(m *killmatrix.Matrix, root string) string {
 }
 
 type jsonMutant struct {
-	File     string             `json:"file"`
-	Line     int                `json:"line"`
-	Col      int                `json:"col"`
-	Operator string             `json:"operator"`
-	Original string             `json:"original"`
-	Mutated  string             `json:"mutated"`
-	Verdict  killmatrix.Verdict `json:"verdict"`
+	File     string         `json:"file"`
+	Line     int            `json:"line"`
+	Col      int            `json:"col"`
+	Operator string         `json:"operator"`
+	Original string         `json:"original"`
+	Mutated  string         `json:"mutated"`
+	Verdict  matrix.Verdict `json:"verdict"`
 }
 
-func reportJSON(m *killmatrix.Matrix, root string) string {
+func reportJSON(m *matrix.Matrix, root string) string {
 	verdicts := m.Verdicts()
 	rows := make([]jsonMutant, len(m.Mutants))
 	for i, mu := range m.Mutants {
@@ -213,7 +213,7 @@ func outputOf(asJSON, asGitHub bool) (output, error) {
 }
 
 // render prints the run's result as out asks.
-func render(out output, m *killmatrix.Matrix, root string, read func(path string) ([]byte, error), took time.Duration, verbose bool) string {
+func render(out output, m *matrix.Matrix, root string, read func(path string) ([]byte, error), took time.Duration, verbose bool) string {
 	if out == outputJSON {
 		return reportJSON(m, root)
 	}
@@ -245,7 +245,7 @@ func render(out output, m *killmatrix.Matrix, root string, read func(path string
 // reportGitHub prints a GitHub Actions warning for each mutant report
 // lists, in its order, so a workflow shows them on the pull request's
 // lines.
-func reportGitHub(m *killmatrix.Matrix, root string) string {
+func reportGitHub(m *matrix.Matrix, root string) string {
 	verdicts := m.Verdicts()
 	shown, _ := listed(m, verdicts)
 	var b strings.Builder
@@ -261,11 +261,11 @@ func reportGitHub(m *killmatrix.Matrix, root string) string {
 		}
 		msg := mu.Original + " -> " + mutated
 		switch v {
-		case killmatrix.VerdictSurvived:
+		case matrix.VerdictSurvived:
 			msg += survivorNote(mu, " (", ")")
-		case killmatrix.VerdictNotCovered:
+		case matrix.VerdictNotCovered:
 			msg += " (no test runs this function)"
-		case killmatrix.VerdictTimeout:
+		case matrix.VerdictTimeout:
 			msg += " (no test failed in time; -strict passes it)"
 		}
 		fmt.Fprintf(&b, "::warning file=%s,line=%d,col=%d,title=%s::%s\n",
@@ -286,7 +286,7 @@ var (
 // closures that only keep variables used (mutant.Readable). When the
 // change spans lines or cannot be placed, it falls back to the expression
 // before and after.
-func lineChange(lines []string, mu killmatrix.Mutant) (before, after string) {
+func lineChange(lines []string, mu matrix.Mutant) (before, after string) {
 	mutated := mutant.Readable(mu.Mutated)
 	if mutated == "" {
 		mutated = "(deleted)"

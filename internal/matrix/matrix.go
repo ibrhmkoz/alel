@@ -1,10 +1,10 @@
-// Package killmatrix holds the kill matrix of Go packages as data: which
+// Package matrix holds the kill matrix of Go packages as data: which
 // test kills which mutant. It has three tables, mutants, tests and results,
 // ready for SQL, and reads and writes them as ndjson.
 //
 // It computes nothing. The matrix is made by package mutate, and read by
 // the tools that score it.
-package killmatrix
+package matrix
 
 import (
 	"cmp"

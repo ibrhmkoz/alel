@@ -10,10 +10,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/ibrhmkoz/alel/internal/kill"
-	"github.com/ibrhmkoz/alel/internal/killmatrix"
+	"github.com/ibrhmkoz/alel/internal/matrix"
 	"github.com/ibrhmkoz/alel/internal/mutant"
 	"github.com/ibrhmkoz/alel/internal/mutate"
+	"github.com/ibrhmkoz/alel/internal/mutate/kill"
 	"github.com/ibrhmkoz/alel/pkg/assert"
 )
 
@@ -126,7 +126,7 @@ func TestFailFastLeavesFlakyTestsOut(t *testing.T) {
 	}
 	ok := map[int]bool{}
 	for _, tt := range m.Tests {
-		ok[tt.ID] = tt.State == killmatrix.OK
+		ok[tt.ID] = tt.State == matrix.OK
 	}
 	if len(m.Results) == 0 {
 		t.Fatal("no results")
@@ -150,7 +150,7 @@ func TestUnstableNames(t *testing.T) {
 			name = "TestClockName/<clock>"
 		}
 		got = append(got, fmt.Sprintf("%s %s", name, tt.State))
-		ok[tt.ID] = tt.State == killmatrix.OK
+		ok[tt.ID] = tt.State == matrix.OK
 	}
 	assert.EqualText(t, strings.Join(got, "\n"), `
 		TestClockName/<clock> flaky
@@ -320,7 +320,7 @@ func TestConfirm(t *testing.T) {
 				  M7 .   flaky.go:7:7 ROR n > 0 → n != 0
 			`)
 			for id, v := range m.Verdicts() {
-				if v == killmatrix.VerdictKilled {
+				if v == matrix.VerdictKilled {
 					t.Errorf("M%d: a flaky kill counted as killed", id)
 				}
 			}
@@ -375,7 +375,7 @@ func TestFailFastBatches(t *testing.T) {
 	want := ref.Verdicts()
 	hangs := map[int]bool{}
 	for _, res := range ref.Results {
-		if res.Status == killmatrix.Timeout {
+		if res.Status == matrix.Timeout {
 			hangs[res.MutantID] = true
 		}
 	}
@@ -384,7 +384,7 @@ func TestFailFastBatches(t *testing.T) {
 		fast.Select, fast.Kill.FailFast, fast.Kill.Confirm = true, true, confirm
 		got := run(t, fast, "testdata", "./batch").Verdicts()
 		for id, v := range want {
-			drift := v == killmatrix.VerdictKilled && got[id] == killmatrix.VerdictTimeout && hangs[id]
+			drift := v == matrix.VerdictKilled && got[id] == matrix.VerdictTimeout && hangs[id]
 			if got[id] != v && !drift {
 				t.Errorf("confirm=%v: M%d is %s, the full matrix says %s", confirm, id, got[id], v)
 			}
@@ -465,9 +465,9 @@ func TestInfect(t *testing.T) {
 	got := run(t, infect, "testdata", patterns...)
 	// Which test runs first decides whether batch's M15 reads as killed
 	// or as a timeout (TestFailFastBatches); neither is a gap.
-	detected := func(m *killmatrix.Matrix) string { return strings.ReplaceAll(formatVerdicts(m), " timeout", " killed") }
+	detected := func(m *matrix.Matrix) string { return strings.ReplaceAll(formatVerdicts(m), " timeout", " killed") }
 	assert.EqualText(t, detected(got), detected(want))
-	ran := func(m *killmatrix.Matrix, id int) (n int) {
+	ran := func(m *matrix.Matrix, id int) (n int) {
 		for _, res := range m.Results {
 			if (id == 0 || res.MutantID == id) && res.MS > 0 {
 				n++
@@ -477,7 +477,7 @@ func TestInfect(t *testing.T) {
 	}
 	uninfected := 0
 	for _, res := range got.Results {
-		if res.MS == 0 && !res.Skipped && res.Status == killmatrix.Survived {
+		if res.MS == 0 && !res.Skipped && res.Status == matrix.Survived {
 			uninfected++
 		}
 	}
@@ -490,7 +490,7 @@ func TestInfect(t *testing.T) {
 			boundary = mu.ID
 		}
 	}
-	if n := ran(got, boundary); boundary == 0 || n != 0 || got.Verdicts()[boundary] != killmatrix.VerdictSurvived {
+	if n := ran(got, boundary); boundary == 0 || n != 0 || got.Verdicts()[boundary] != matrix.VerdictSurvived {
 		t.Errorf("price >= 100 (M%d): %d runs, %s; want none, survived", boundary, n, got.Verdicts()[boundary])
 	}
 }

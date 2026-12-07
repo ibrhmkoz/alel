@@ -9,7 +9,7 @@ import (
 	"strings"
 
 	"github.com/ibrhmkoz/alel/internal/alel"
-	"github.com/ibrhmkoz/alel/internal/killmatrix"
+	"github.com/ibrhmkoz/alel/internal/matrix"
 )
 
 // parseExplainTarget splits "file:line" into the file's absolute path, relative
@@ -34,12 +34,12 @@ func parseExplainTarget(dir, s string) (file string, line int, err error) {
 // each fared against every mutant on the line. A mutant built on its own
 // (not Schema) runs every test whether it reaches the line or not, so
 // only schema mutants say who reaches it.
-func explain(m *killmatrix.Matrix, root string, read func(path string) ([]byte, error), file string, line int) string {
+func explain(m *matrix.Matrix, root string, read func(path string) ([]byte, error), file string, line int) string {
 	rel, err := filepath.Rel(root, file)
 	if err != nil { //alel:ignore root and file are both absolute
 		rel = file //alel:ignore
 	}
-	var on []killmatrix.Mutant
+	var on []matrix.Mutant
 	for _, mu := range m.Mutants {
 		if mu.Path == file && mu.Line == line {
 			on = append(on, mu)
@@ -48,7 +48,7 @@ func explain(m *killmatrix.Matrix, root string, read func(path string) ([]byte, 
 	if len(on) == 0 {
 		return fmt.Sprintf("%s:%d  no mutants\n", rel, line)
 	}
-	ran := map[[2]int]killmatrix.Status{}
+	ran := map[[2]int]matrix.Status{}
 	for _, r := range m.Results {
 		if !r.Skipped {
 			ran[[2]int{r.MutantID, r.TestID}] = r.Status

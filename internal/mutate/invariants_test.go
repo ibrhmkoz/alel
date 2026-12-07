@@ -5,7 +5,7 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/ibrhmkoz/alel/internal/killmatrix"
+	"github.com/ibrhmkoz/alel/internal/matrix"
 	"github.com/ibrhmkoz/alel/internal/mutate"
 )
 
@@ -13,17 +13,17 @@ import (
 // the runner computed it: rows refer to rows that exist, only built mutants
 // and tests in the matrix have results, a skipped run never kills, and
 // each verdict follows from the results alone.
-func checkMatrix(t *testing.T, m *killmatrix.Matrix) {
+func checkMatrix(t *testing.T, m *matrix.Matrix) {
 	t.Helper()
 	for _, err := range matrixErrors(m) {
 		t.Error(err)
 	}
 }
 
-func matrixErrors(m *killmatrix.Matrix) []error {
+func matrixErrors(m *matrix.Matrix) []error {
 	var errs []error
 	fail := func(format string, args ...any) { errs = append(errs, fmt.Errorf(format, args...)) }
-	mutants := map[int]killmatrix.Mutant{}
+	mutants := map[int]matrix.Mutant{}
 	// Ids increase; with Pick they skip the candidates left out.
 	for i, mu := range m.Mutants {
 		if mu.ID < 1 || i > 0 && mu.ID <= m.Mutants[i-1].ID {
@@ -37,7 +37,7 @@ func matrixErrors(m *killmatrix.Matrix) []error {
 		}
 		mutants[mu.ID] = mu
 	}
-	tests := map[int]killmatrix.Test{}
+	tests := map[int]matrix.Test{}
 	for i, tt := range m.Tests {
 		if tt.ID != i+1 {
 			fail("test %d has id %d", i+1, tt.ID)
@@ -47,15 +47,15 @@ func matrixErrors(m *killmatrix.Matrix) []error {
 	type pair struct{ mutant, test int }
 	seen := map[pair]bool{}
 	cached, ran := map[int]bool{}, map[int]bool{}
-	want := map[int]killmatrix.Verdict{}
+	want := map[int]matrix.Verdict{}
 	for _, mu := range m.Mutants {
-		want[mu.ID] = killmatrix.VerdictNotCovered
+		want[mu.ID] = matrix.VerdictNotCovered
 		if !mu.Compiled {
-			want[mu.ID] = killmatrix.VerdictNoBuild
+			want[mu.ID] = matrix.VerdictNoBuild
 		}
 	}
-	rank := map[killmatrix.Verdict]int{killmatrix.VerdictNotCovered: 0, killmatrix.VerdictSurvived: 1, killmatrix.VerdictTimeout: 2, killmatrix.VerdictKilled: 3}
-	raise := func(id int, v killmatrix.Verdict) {
+	rank := map[matrix.Verdict]int{matrix.VerdictNotCovered: 0, matrix.VerdictSurvived: 1, matrix.VerdictTimeout: 2, matrix.VerdictKilled: 3}
+	raise := func(id int, v matrix.Verdict) {
 		if rank[v] > rank[want[id]] {
 			want[id] = v
 		}
@@ -85,11 +85,11 @@ func matrixErrors(m *killmatrix.Matrix) []error {
 		switch {
 		case !mu.Compiled:
 			fail("%s: result for a mutant that did not build", at)
-		case tt.State != killmatrix.OK:
+		case tt.State != matrix.OK:
 			fail("%s: result for a %s test", at, tt.State)
 		case mu.Pkg != tt.Pkg:
 			fail("%s: mutant of %s, test of %s", at, mu.Pkg, tt.Pkg)
-		case res.Skipped && res.Status != killmatrix.Survived:
+		case res.Skipped && res.Status != matrix.Survived:
 			fail("%s: skipped run is %s", at, res.Status)
 		case res.MS < 0:
 			fail("%s: ms %v", at, res.MS)
@@ -109,7 +109,7 @@ func matrixErrors(m *killmatrix.Matrix) []error {
 	}
 	for _, mu := range m.Mutants {
 		if !mu.Compiled {
-			want[mu.ID] = killmatrix.VerdictNoBuild
+			want[mu.ID] = matrix.VerdictNoBuild
 		}
 		if got[mu.ID] != want[mu.ID] {
 			fail("M%d: verdict %s, results say %s", mu.ID, got[mu.ID], want[mu.ID])
@@ -118,12 +118,12 @@ func matrixErrors(m *killmatrix.Matrix) []error {
 	return errs
 }
 
-func verdictOf(s killmatrix.Status) killmatrix.Verdict {
-	return map[killmatrix.Status]killmatrix.Verdict{
-		killmatrix.Killed:    killmatrix.VerdictKilled,
-		killmatrix.Timeout:   killmatrix.VerdictTimeout,
-		killmatrix.Survived:  killmatrix.VerdictSurvived,
-		killmatrix.FlakyKill: killmatrix.VerdictSurvived,
+func verdictOf(s matrix.Status) matrix.Verdict {
+	return map[matrix.Status]matrix.Verdict{
+		matrix.Killed:    matrix.VerdictKilled,
+		matrix.Timeout:   matrix.VerdictTimeout,
+		matrix.Survived:  matrix.VerdictSurvived,
+		matrix.FlakyKill: matrix.VerdictSurvived,
 	}[s]
 }
 
@@ -140,7 +140,7 @@ func TestStoredMatrices(t *testing.T) {
 		dir := filepath.Dir(f)
 		t.Run(filepath.ToSlash(dir[len("../../docs/"):]), func(t *testing.T) {
 			t.Parallel()
-			m, err := killmatrix.Read(dir)
+			m, err := matrix.Read(dir)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -149,7 +149,7 @@ func TestStoredMatrices(t *testing.T) {
 	}
 }
 
-func run(t *testing.T, r mutate.Runner, dir string, patterns ...string) *killmatrix.Matrix {
+func run(t *testing.T, r mutate.Runner, dir string, patterns ...string) *matrix.Matrix {
 	t.Helper()
 	m, err := r.Run(t.Context(), dir, patterns...)
 	if err != nil {

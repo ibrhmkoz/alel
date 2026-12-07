@@ -171,6 +171,7 @@ func TestVerdictOfAMutantNeedsNoResult(t *testing.T) {
 			{ID: 3, Compiled: true, Verdict: matrix.VerdictTimeout},
 			{ID: 4, Compiled: true, Verdict: matrix.VerdictNotCovered},
 			{ID: 5, Verdict: matrix.VerdictNoBuild},
+			{ID: 6, Verdict: matrix.VerdictKilled}, // the Verdict wins over Compiled
 		},
 	}
 	assert.Prints(t, printer(show(m)), `
@@ -179,6 +180,7 @@ func TestVerdictOfAMutantNeedsNoResult(t *testing.T) {
 		M3 timeout, 0 pass []
 		M4 not covered, 0 pass []
 		M5 build error, 0 pass []
+		M6 killed, 0 pass []
 	`)
 }
 

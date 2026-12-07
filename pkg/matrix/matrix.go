@@ -141,9 +141,13 @@ const (
 func (m *Matrix) Verdicts() map[int]Verdict {
 	v := map[int]Verdict{}
 	for _, mu := range m.Mutants {
-		v[mu.ID] = cmp.Or(mu.Verdict, VerdictNotCovered)
-		if !mu.Compiled && mu.Verdict == "" {
+		switch {
+		case mu.Verdict != "":
+			v[mu.ID] = mu.Verdict
+		case !mu.Compiled:
 			v[mu.ID] = VerdictNoBuild
+		default:
+			v[mu.ID] = VerdictNotCovered
 		}
 	}
 	for _, r := range m.Results {

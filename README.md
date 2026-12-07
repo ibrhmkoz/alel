@@ -95,15 +95,16 @@ Defaults come from measurements on 10 libraries and 3 services (`make measuremen
 | `pkg/adequacy` | Computes dominator mutants, scores, and bug links over kill matrices |
 | `pkg/arid` | Finds the spans of a Go file no one writes a test for: logging, metrics, tracing, capacity hints |
 | `pkg/baseline` | Finds which tests are stable, how long they take, and what they reach (`Measure`, `MeasureAll`) |
+| `pkg/filecache` | Keeps JSON values on disk, one file per key, written atomically (`Store`) |
 | `pkg/fingerprint` | Hashes a package's files, embeds, `testdata/`, and deps for caching |
 | `pkg/kill` | Finds which tests kill one mutant in one test binary (`Runner.Tests`, `Outcome.Settle`) |
 | `pkg/matrix` | The kill matrix as data: three tables, verdicts, merging, and ndjson I/O (`Read`) |
 | `pkg/mutant` | Finds mutants (`Find`) and tags equivalent and arid ones |
 | `pkg/orphan` | Finds the variables and imports that removing a piece of code would leave unused |
 | `pkg/overlay` | Writes the files `go build -overlay` reads, to build with some files replaced |
+| `pkg/replay` | Keeps a package's mutant verdicts between runs and plans which still hold (`Store`, `Plan`) |
 | `pkg/schemata` | Builds many mutants into one source file (`Embed`), emits the runtime, and reads reach |
 | `pkg/schemata/build` | Compiles a schema test binary, dropping mutants the compiler rejects (`Schema`) |
-| `pkg/verdictcache` | Keeps a package's mutant verdicts between runs and plans what still holds (`Store`, `Plan`) |
 | `pkg/assert` | Text comparison helpers with readable diffs |
 | `internal/alel` | Runs mutation testing with `alel`'s choices (`Run`, `Explain`, `Passed`) |
 | `internal/mutate` | Runs mutation testing on one loaded Go package (`Runner.Package`) or on many, merged into one matrix (`Runner.Run`) |

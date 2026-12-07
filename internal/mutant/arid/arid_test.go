@@ -11,7 +11,7 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/ibrhmkoz/alel/internal/arid"
+	"github.com/ibrhmkoz/alel/internal/mutant/arid"
 )
 
 var (

@@ -38,7 +38,7 @@ import (
 
 	"golang.org/x/mod/modfile"
 
-	"github.com/ibrhmkoz/alel/internal/killmatrix"
+	"github.com/ibrhmkoz/alel/internal/matrix"
 	"github.com/ibrhmkoz/alel/pkg/ndjson"
 )
 
@@ -180,14 +180,14 @@ func (b bench) run(ctx context.Context, bins []bin) error {
 	_, _ = fmt.Fprintf(b.stdout, "contracts checked on: %s\n", cmp.Or(strings.Join(b.contractRepos, ", "), "none"))
 	refs := map[string]*reference{}
 	for _, repo := range b.repos {
-		m, err := killmatrix.Read(filepath.Join(b.ref, repo))
+		m, err := matrix.Read(filepath.Join(b.ref, repo))
 		if err != nil {
 			return err
 		}
 		// Without a rerun every mutant counts as stable.
-		var again *killmatrix.Matrix
+		var again *matrix.Matrix
 		if _, err := os.Stat(filepath.Join(b.rerun, repo)); !errors.Is(err, fs.ErrNotExist) {
-			if again, err = killmatrix.Read(filepath.Join(b.rerun, repo)); err != nil {
+			if again, err = matrix.Read(filepath.Join(b.rerun, repo)); err != nil {
 				return err
 			}
 		}

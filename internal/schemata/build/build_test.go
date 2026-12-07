@@ -1,4 +1,4 @@
-package schemabuild_test
+package build_test
 
 import (
 	"context"
@@ -14,14 +14,14 @@ import (
 	"testing"
 
 	"github.com/ibrhmkoz/alel/internal/mutant"
-	"github.com/ibrhmkoz/alel/internal/schemabuild"
+	"github.com/ibrhmkoz/alel/internal/schemata/build"
 	"github.com/ibrhmkoz/alel/pkg/gotest"
 )
 
-// pkg is a Go package on disk with its mutants found, as schemabuild wants it.
+// pkg is a Go package on disk with its mutants found, as build wants it.
 type pkg struct {
 	dir     string
-	input   schemabuild.Input
+	input   build.Input
 	mutants []mutant.Mutant
 }
 
@@ -51,7 +51,7 @@ func load(t *testing.T, files map[string]string, names []string, keep func(mutan
 		t.Fatal(err)
 	}
 	p := pkg{dir: dir}
-	p.input = schemabuild.Input{
+	p.input = build.Input{
 		Fset: fset, Info: info, Package: "p", Dir: dir, Work: filepath.Join(t.TempDir(), "work"),
 		Build: func(ctx context.Context, dir, bin, overlayFile string) ([]byte, error) {
 			return gotest.Build(ctx, dir, bin, overlayFile)
@@ -59,13 +59,13 @@ func load(t *testing.T, files map[string]string, names []string, keep func(mutan
 	}
 	for i, name := range names {
 		found := mutant.Find(fset, parsed[i], []byte(files[name]), info)
-		file := schemabuild.File{Name: filepath.Join(dir, name), Src: []byte(files[name]), AST: parsed[i], Find: make([]int, len(found))}
+		file := build.File{Name: filepath.Join(dir, name), Src: []byte(files[name]), AST: parsed[i], Find: make([]int, len(found))}
 		for j, m := range found {
 			file.Find[j] = -1
 			if keep == nil || keep(m) {
 				file.Find[j] = len(p.mutants)
 				p.mutants = append(p.mutants, m)
-				p.input.Mutants = append(p.input.Mutants, schemabuild.Mutant{ID: len(p.mutants), File: name, Line: m.Pos.Line})
+				p.input.Mutants = append(p.input.Mutants, build.Mutant{ID: len(p.mutants), File: name, Line: m.Pos.Line})
 			}
 		}
 		p.input.Files = append(p.input.Files, file)
@@ -81,7 +81,7 @@ func TestBuildEmbedsEveryMutantInOneAttempt(t *testing.T) {
 		"a.go": "package p\n\nfunc A(x int) bool { return x > 0 }\n",
 		"b.go": "package p\n\nfunc B(x int) bool { return x < 5 }\n",
 	}, []string{"a.go", "b.go"}, ror)
-	result, err := schemabuild.Build(t.Context(), p.input)
+	result, err := build.Schema(t.Context(), p.input)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -105,7 +105,7 @@ func TestBuildLeavesOutWhatTheCallerSkips(t *testing.T) {
 	t.Parallel()
 	p := load(t, map[string]string{"a.go": "package p\n\nfunc A(x int) bool { return x > 0 }\n"}, []string{"a.go"}, ror)
 	p.input.Mutants[1].Skip = true
-	result, err := schemabuild.Build(t.Context(), p.input)
+	result, err := build.Schema(t.Context(), p.input)
 	if err != nil || result.Bin == "" {
 		t.Fatalf("Build = %+v, %v", result, err)
 	}
@@ -127,7 +127,7 @@ func TestBuildDropsTheMutantsOnTheLinesTheCompilerNames(t *testing.T) {
 	}, []string{"a.go", "b.go"}, func(m mutant.Mutant) bool {
 		return m.Operator == mutant.ROR && m.Mutated == "x > 5" || m.Operator == mutant.ROR && m.Mutated == "x < 0"
 	})
-	result, err := schemabuild.Build(t.Context(), p.input)
+	result, err := build.Schema(t.Context(), p.input)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -146,7 +146,7 @@ func TestBuildGivesUpWhenNoMutantIsToBlame(t *testing.T) {
 	p := load(t, map[string]string{
 		"f.go": "package p\n\nvar _mutActive = 0\n\nfunc F(x int) bool { return x > _mutActive }\n",
 	}, []string{"f.go"}, ror)
-	result, err := schemabuild.Build(t.Context(), p.input)
+	result, err := build.Schema(t.Context(), p.input)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -177,7 +177,7 @@ func TestBuildGivesUpAfterFiveAttempts(t *testing.T) {
 		// every other line after it, so each attempt drops one mutant.
 		return []byte(fmt.Sprintf("./a.go:%d:1: boom\n", 1+2*builds)), os.ErrInvalid
 	}
-	result, err := schemabuild.Build(t.Context(), p.input)
+	result, err := build.Schema(t.Context(), p.input)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -199,7 +199,7 @@ func TestBuildStopsOnceNothingIsLeftToDrop(t *testing.T) {
 		builds++
 		return []byte("./a.go:3:1: boom\n"), os.ErrInvalid
 	}
-	result, err := schemabuild.Build(t.Context(), p.input)
+	result, err := build.Schema(t.Context(), p.input)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -216,7 +216,7 @@ func TestBuildStopsWhenTheContextEnds(t *testing.T) {
 		cancel()
 		return nil, context.Canceled
 	}
-	if _, err := schemabuild.Build(ctx, p.input); err == nil {
+	if _, err := build.Schema(ctx, p.input); err == nil {
 		t.Error("no error after the context ended")
 	}
 }
@@ -234,7 +234,7 @@ func TestBuildFailsWhenTheWorkDirectoryIsAFile(t *testing.T) {
 		t.Error("built although the files could not be written")
 		return nil, nil
 	}
-	if _, err := schemabuild.Build(t.Context(), p.input); err == nil {
+	if _, err := build.Schema(t.Context(), p.input); err == nil {
 		t.Error("no error with a file as work")
 	}
 }
@@ -249,7 +249,7 @@ func TestBuildDropsOnlyTheFileAndLineTheCompilerNames(t *testing.T) {
 	}, []string{"a.go", "b.go"}, func(m mutant.Mutant) bool {
 		return m.Mutated == "x > 5" || m.Mutated == "x > 7" || m.Mutated == "x < 0"
 	})
-	result, err := schemabuild.Build(t.Context(), p.input)
+	result, err := build.Schema(t.Context(), p.input)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -271,7 +271,7 @@ func TestBuildDoesNotRetryForAMutantThatIsNotInTheBinary(t *testing.T) {
 		builds++
 		return []byte("./a.go:3:1: boom\n"), os.ErrInvalid
 	}
-	result, err := schemabuild.Build(t.Context(), p.input)
+	result, err := build.Schema(t.Context(), p.input)
 	if err != nil || builds != 1 || result.Attempts != 1 || len(result.Embedded) != len(p.input.Mutants) {
 		t.Errorf("builds = %d, Attempts = %d, len(Embedded) = %d, err = %v; want 1, 1, %d, nil", builds, result.Attempts, len(result.Embedded), err, len(p.input.Mutants))
 	}
@@ -285,7 +285,7 @@ func TestBuildSwitchesAMutantOnByItsId(t *testing.T) {
 		"a_test.go": "package p\n\nimport \"testing\"\n\nfunc TestA(t *testing.T) {\n\tif !A(1) {\n\t\tt.Fatal(\"A(1) is false\")\n\t}\n}\n",
 	}, []string{"a.go"}, func(m mutant.Mutant) bool { return m.Mutated == "x < 0" })
 	p.input.Mutants[0].ID = 41
-	result, err := schemabuild.Build(t.Context(), p.input)
+	result, err := build.Schema(t.Context(), p.input)
 	if err != nil || result.Bin == "" {
 		t.Fatalf("Build = %+v, %v", result, err)
 	}
@@ -302,7 +302,7 @@ func TestBuildShimsOnlyOldModules(t *testing.T) {
 	for _, old := range []bool{true, false} {
 		p := load(t, map[string]string{"a.go": "package p\n\nfunc A(x int) bool { return x > 0 }\n"}, []string{"a.go"}, ror)
 		p.input.OldGo = old
-		result, err := schemabuild.Build(t.Context(), p.input)
+		result, err := build.Schema(t.Context(), p.input)
 		if err != nil || result.Bin == "" {
 			t.Fatalf("OldGo=%v: Build = %+v, %v", old, result, err)
 		}
@@ -329,7 +329,7 @@ func TestBuildReplacesOnlyTheFilesThatHoldAMutant(t *testing.T) {
 			p.input.Mutants[k].Skip = true
 		}
 	}
-	if _, err := schemabuild.Build(t.Context(), p.input); err != nil {
+	if _, err := build.Schema(t.Context(), p.input); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := os.Stat(filepath.Join(p.input.Work, "a.go")); err != nil {

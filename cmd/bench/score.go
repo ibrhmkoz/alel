@@ -8,7 +8,7 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/ibrhmkoz/alel/internal/killmatrix"
+	"github.com/ibrhmkoz/alel/internal/matrix"
 	"github.com/ibrhmkoz/alel/pkg/adequacy"
 )
 
@@ -55,17 +55,17 @@ func key(dir, file string, line, col int, op, original, mutated string) string {
 type reference struct {
 	keys    map[string]int // key → index into compiled
 	stable  map[int]bool   // compiled index → two exhaustive runs agree
-	verdict []killmatrix.Verdict
+	verdict []matrix.Verdict
 	matrix  *adequacy.Matrix
 }
 
-func newReference(module string, m, rerun *killmatrix.Matrix) *reference {
+func newReference(module string, m, rerun *matrix.Matrix) *reference {
 	ref := &reference{keys: map[string]int{}, stable: map[int]bool{}}
-	refKey := func(mu killmatrix.Mutant) string {
+	refKey := func(mu matrix.Mutant) string {
 		return key(strings.TrimPrefix(mu.Pkg, module), mu.File, mu.Line, mu.Col, mu.Operator, mu.Original, mu.Mutated)
 	}
 	vs := m.Verdicts()
-	again := map[string]killmatrix.Verdict{}
+	again := map[string]matrix.Verdict{}
 	if rerun != nil {
 		rv := rerun.Verdicts()
 		for _, mu := range rerun.Mutants {
@@ -97,7 +97,7 @@ func newReference(module string, m, rerun *killmatrix.Matrix) *reference {
 	kills := make([]adequacy.Set, len(ref.verdict))
 	// A matrix holds results only for built mutants and tests in it.
 	for _, r := range m.Results {
-		if r.Status == killmatrix.Killed {
+		if r.Status == matrix.Killed {
 			kills[index[r.MutantID]] = kills[index[r.MutantID]].With(testIndex[r.TestID])
 		}
 	}
@@ -121,13 +121,13 @@ const (
 	gap  // survived or not covered: write a test
 )
 
-func class(v killmatrix.Verdict) kind {
-	return map[killmatrix.Verdict]kind{
-		killmatrix.VerdictSurvived:   gap,
-		killmatrix.VerdictNotCovered: gap,
-		killmatrix.VerdictKilled:     dead,
-		killmatrix.VerdictTimeout:    hung,
-		killmatrix.VerdictNoBuild:    noBuild,
+func class(v matrix.Verdict) kind {
+	return map[matrix.Verdict]kind{
+		matrix.VerdictSurvived:   gap,
+		matrix.VerdictNotCovered: gap,
+		matrix.VerdictKilled:     dead,
+		matrix.VerdictTimeout:    hung,
+		matrix.VerdictNoBuild:    noBuild,
 	}[v]
 }
 
@@ -189,7 +189,7 @@ func (ref *reference) grade(repo string, vs []verdict, seeds int) score {
 			continue
 		}
 		s.Stable++
-		if c := s.counter(class(ref.verdict[i]), class(killmatrix.Verdict(v.Verdict))); c != nil {
+		if c := s.counter(class(ref.verdict[i]), class(matrix.Verdict(v.Verdict))); c != nil {
 			*c++
 		}
 	}

@@ -14,7 +14,7 @@ import (
 	"slices"
 	"time"
 
-	"github.com/ibrhmkoz/alel/internal/killmatrix"
+	"github.com/ibrhmkoz/alel/internal/matrix"
 	"github.com/ibrhmkoz/alel/internal/schemata"
 	"github.com/ibrhmkoz/alel/pkg/gotest"
 )
@@ -28,7 +28,7 @@ type Run func(ctx context.Context, top, reach string) gotest.Report
 // time of the runs as BaselineMS. With reach, a file for a schema binary to
 // record into, it also returns what the test reached in any run. The file
 // is absent when the test reached no site, or when none is recorded.
-func Measure(ctx context.Context, run Run, pkg, top string, runs int, reach string) ([]killmatrix.Test, schemata.Reach) {
+func Measure(ctx context.Context, run Run, pkg, top string, runs int, reach string) ([]matrix.Test, schemata.Reach) {
 	var times []time.Duration
 	var reports []gotest.Report
 	for range max(runs, 1) {
@@ -37,7 +37,7 @@ func Measure(ctx context.Context, run Run, pkg, top string, runs int, reach stri
 		reports = append(reports, report)
 	}
 	slices.Sort(times)
-	var tests []killmatrix.Test
+	var tests []matrix.Test
 	for _, t := range States(top, reports) {
 		t.Pkg, t.BaselineMS = pkg, float64(times[len(times)/2])/float64(time.Millisecond)
 		tests = append(tests, t)
@@ -48,7 +48,7 @@ func Measure(ctx context.Context, run Run, pkg, top string, runs int, reach stri
 
 // States returns the leaves of top that the reports saw, each with the state
 // the reports give it. Reports are the runs of one top-level test.
-func States(top string, reports []gotest.Report) []killmatrix.Test {
+func States(top string, reports []gotest.Report) []matrix.Test {
 	var names []string
 	for _, report := range reports {
 		for _, name := range report.Reported() {
@@ -61,7 +61,7 @@ func States(top string, reports []gotest.Report) []killmatrix.Test {
 	if len(leaves) == 0 {
 		leaves = []string{top} // the binary crashed before reporting
 	}
-	var tests []killmatrix.Test
+	var tests []matrix.Test
 	for _, leaf := range leaves {
 		passed := 0
 		for _, report := range reports {
@@ -74,15 +74,15 @@ func States(top string, reports []gotest.Report) []killmatrix.Test {
 				passed++
 			}
 		}
-		state := killmatrix.OK
+		state := matrix.OK
 		switch passed {
 		case 0:
-			state = killmatrix.Failing
+			state = matrix.Failing
 		case len(reports):
 		default:
-			state = killmatrix.Flaky
+			state = matrix.Flaky
 		}
-		tests = append(tests, killmatrix.Test{Name: leaf, State: state})
+		tests = append(tests, matrix.Test{Name: leaf, State: state})
 	}
 	return tests
 }

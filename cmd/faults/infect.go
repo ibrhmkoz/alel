@@ -16,7 +16,7 @@ import (
 
 	"golang.org/x/tools/go/packages"
 
-	"github.com/ibrhmkoz/alel/internal/killmatrix"
+	"github.com/ibrhmkoz/alel/internal/matrix"
 	"github.com/ibrhmkoz/alel/internal/mutant"
 	"github.com/ibrhmkoz/alel/internal/schemata"
 	"github.com/ibrhmkoz/alel/pkg/gotest"
@@ -170,7 +170,7 @@ func oldSuite(top string, revealing []string) (run bool, skip string) {
 	return true, "^" + regexp.QuoteMeta(top) + "$/" + strings.Join(subs, "|")
 }
 
-func countOf(counts map[string][2]int, mu killmatrix.Mutant) [2]int {
+func countOf(counts map[string][2]int, mu matrix.Mutant) [2]int {
 	if c, ok := counts[mutantKey(mu.File, mu.Line, mu.Col, mu.Operator, mu.Original, mu.Mutated)]; ok {
 		return c
 	}

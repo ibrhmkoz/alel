@@ -6,7 +6,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/ibrhmkoz/alel/internal/killmatrix"
+	"github.com/ibrhmkoz/alel/internal/matrix"
 	"github.com/ibrhmkoz/alel/pkg/gotest"
 )
 
@@ -23,7 +23,7 @@ func out(names ...string) []byte {
 }
 
 func TestTopFailed(t *testing.T) {
-	g := topGroup{name: "TestA", leaves: []killmatrix.Test{{Name: "TestA/x"}, {Name: "TestA/y"}}}
+	g := topGroup{name: "TestA", leaves: []matrix.Test{{Name: "TestA/x"}, {Name: "TestA/y"}}}
 	for _, c := range []struct {
 		out  []byte
 		want bool

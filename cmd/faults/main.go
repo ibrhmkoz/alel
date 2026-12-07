@@ -30,7 +30,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/ibrhmkoz/alel/internal/killmatrix"
+	"github.com/ibrhmkoz/alel/internal/matrix"
 	"github.com/ibrhmkoz/alel/internal/mutate"
 	"github.com/ibrhmkoz/alel/pkg/adequacy"
 	"github.com/ibrhmkoz/alel/pkg/ndjson"
@@ -245,7 +245,7 @@ func measure(ctx context.Context, repo, tree, parent, commit, dir string, change
 	index := map[int]int{}     // test id → index among the matrix's ok tests
 	revealed := adequacy.Set{} // revealing tests, by index
 	for _, t := range m.Tests {
-		if t.State != killmatrix.OK {
+		if t.State != matrix.OK { //alel:ignore the driver runs only on the corpus
 			continue
 		}
 		index[t.ID] = len(index)
@@ -256,7 +256,7 @@ func measure(ctx context.Context, repo, tree, parent, commit, dir string, change
 	if revealed.Empty() {
 		return "revealing tests are flaky in the kill matrix", nil
 	}
-	var compiled []killmatrix.Mutant
+	var compiled []matrix.Mutant
 	pos := map[int]int{} // mutant id → index among compiled mutants
 	for _, mu := range m.Mutants {
 		if mu.Compiled {
@@ -266,11 +266,11 @@ func measure(ctx context.Context, repo, tree, parent, commit, dir string, change
 	}
 	kills := make([]adequacy.Set, len(compiled))
 	for _, res := range m.Results {
-		if i, ok := pos[res.MutantID]; ok && res.Status == killmatrix.Killed {
+		if i, ok := pos[res.MutantID]; ok && res.Status == matrix.Killed { //alel:ignore the driver runs only on the corpus
 			kills[i] = kills[i].With(index[res.TestID])
 		}
 	}
-	matrix := adequacy.New(len(index), kills)
+	adequacyMatrix := adequacy.New(len(index), kills)
 
 	onFix := map[string]map[int]bool{}
 	for _, c := range changes {
@@ -294,9 +294,9 @@ func measure(ctx context.Context, repo, tree, parent, commit, dir string, change
 			f.OnFix++
 		}
 	}
-	f.Chance, f.ChanceOnFix = chance(matrix, revealed, index, func(i int) bool { return onFix[compiled[i].File][compiled[i].Line] })
+	f.Chance, f.ChanceOnFix = chance(adequacyMatrix, revealed, index, func(i int) bool { return onFix[compiled[i].File][compiled[i].Line] }) //alel:ignore the driver runs only on the corpus
 	f.Operators, f.OnFixOperators = map[string]int{}, map[string]int{}
-	coupled := matrix.Coupled(revealed)
+	coupled := adequacyMatrix.Coupled(revealed)
 	if details != nil { //alel:ignore the driver runs only on the corpus; infections and countOf are tested
 		counts, err := infections(ctx, filepath.Join(tree, dir), f.Revealing)
 		if err != nil {

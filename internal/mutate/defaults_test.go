@@ -6,10 +6,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/ibrhmkoz/alel/internal/kill"
-	"github.com/ibrhmkoz/alel/internal/killmatrix"
+	"github.com/ibrhmkoz/alel/internal/matrix"
 	"github.com/ibrhmkoz/alel/internal/mutant"
 	"github.com/ibrhmkoz/alel/internal/mutate"
+	"github.com/ibrhmkoz/alel/internal/mutate/kill"
 	"github.com/ibrhmkoz/alel/pkg/assert"
 )
 
@@ -55,7 +55,7 @@ func TestTransient(t *testing.T) {
 	if !m.Mutants[0].Schema {
 		t.Fatalf("Schema=false on go 1.17 module, want true")
 	}
-	if got := m.Verdicts()[1]; got != killmatrix.VerdictSurvived {
+	if got := m.Verdicts()[1]; got != matrix.VerdictSurvived {
 		t.Fatalf("verdict=%s, want survived", got)
 	}
 	for _, res := range m.Results {
@@ -63,7 +63,7 @@ func TestTransient(t *testing.T) {
 			t.Errorf("result %+v marked Skipped with Select=false", res)
 		}
 	}
-	if m.Tests[2].State != killmatrix.Flaky {
+	if m.Tests[2].State != matrix.Flaky {
 		t.Fatalf("TestTransient state=%s, want flaky (no baseline recheck at Workers=1)", m.Tests[2].State)
 	}
 }
@@ -219,14 +219,14 @@ func TestRecheck3x(t *testing.T) {
 		mu := m.Mutants[res.MutantID-1]
 		switch mu.Line {
 		case 2:
-			if res.Status == killmatrix.FlakyKill {
+			if res.Status == matrix.FlakyKill {
 				sawFloadFlaky = true
 			}
 		case 4:
 			if sawStopTimeout {
 				runsAfterStopTimeout++
 			}
-			if res.Status == killmatrix.Timeout {
+			if res.Status == matrix.Timeout {
 				sawStopTimeout = true
 			}
 		}
@@ -271,7 +271,7 @@ func TestB(t *testing.T) { if !F(2) { t.Fatal() } }
 		Kill: kill.Policy{TimeoutPad: 500 * time.Millisecond, FailFast: true, Confirm: false},
 	}
 	m := run(t, r, dir, ".")
-	if got := m.Verdicts()[1]; got != killmatrix.VerdictKilled {
+	if got := m.Verdicts()[1]; got != matrix.VerdictKilled {
 		t.Fatalf("verdict=%s, want killed (batch crash should be attributed to started TestA without fallback rerun)", got)
 	}
 }

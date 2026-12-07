@@ -1,5 +1,5 @@
 # Every push to main runs the checks, then releases if the commits since
-# the last tag ask for it (internal/nextversion: a "Release:" trailer, or
+# the last tag ask for it (internal/release: a "Release:" trailer, or
 # patch for any change beyond docs/ and Markdown).
 name: release
 
@@ -37,7 +37,7 @@ jobs:
         with:
           tools: go goreleaser
       - id: next
-        run: echo "tag=$(go run ./internal/nextversion)" >> "$GITHUB_OUTPUT"
+        run: echo "tag=$(go run ./internal/release)" >> "$GITHUB_OUTPUT"
       - if: steps.next.outputs.tag != ''
         env:
           TAG: ${{ steps.next.outputs.tag }}

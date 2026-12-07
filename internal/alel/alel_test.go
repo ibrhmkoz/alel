@@ -11,7 +11,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/ibrhmkoz/alel/internal/killmatrix"
+	"github.com/ibrhmkoz/alel/internal/matrix"
 	"github.com/ibrhmkoz/alel/internal/mutant"
 	"github.com/ibrhmkoz/alel/internal/mutate"
 	"github.com/ibrhmkoz/alel/pkg/assert"
@@ -173,7 +173,7 @@ func TestRunnerConfirmsKills(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, mu := range m.Mutants {
-		if v := m.Verdicts()[mu.ID]; v == killmatrix.VerdictKilled {
+		if v := m.Verdicts()[mu.ID]; v == matrix.VerdictKilled {
 			t.Errorf("%s:%d %s → %s: %s, but TestPick fails against it only once", mu.File, mu.Line, mu.Original, mu.Mutated, v)
 		}
 	}
@@ -182,19 +182,19 @@ func TestRunnerConfirmsKills(t *testing.T) {
 func TestPassed(t *testing.T) {
 	for _, tc := range []struct {
 		name     string
-		verdicts []killmatrix.Status
+		verdicts []matrix.Status
 		want     bool
 	}{
 		{"empty", nil, true},
-		{"killed", []killmatrix.Status{killmatrix.Killed}, true},
-		{"timeout", []killmatrix.Status{killmatrix.Timeout}, true},
-		{"survived", []killmatrix.Status{killmatrix.Killed, killmatrix.Survived}, false},
+		{"killed", []matrix.Status{matrix.Killed}, true},
+		{"timeout", []matrix.Status{matrix.Timeout}, true},
+		{"survived", []matrix.Status{matrix.Killed, matrix.Survived}, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			m := &killmatrix.Matrix{Tests: []killmatrix.Test{{ID: 1, Name: "TestA", State: killmatrix.OK}}}
+			m := &matrix.Matrix{Tests: []matrix.Test{{ID: 1, Name: "TestA", State: matrix.OK}}}
 			for i, status := range tc.verdicts {
-				m.Mutants = append(m.Mutants, killmatrix.Mutant{ID: i + 1, Compiled: true})
-				m.Results = append(m.Results, killmatrix.Result{MutantID: i + 1, TestID: 1, Status: status})
+				m.Mutants = append(m.Mutants, matrix.Mutant{ID: i + 1, Compiled: true})
+				m.Results = append(m.Results, matrix.Result{MutantID: i + 1, TestID: 1, Status: status})
 			}
 			if got := Passed(m); got != tc.want {
 				t.Errorf("Passed = %v, want %v\n%s", got, tc.want, m)
@@ -202,18 +202,18 @@ func TestPassed(t *testing.T) {
 		})
 	}
 	// A mutant that did not build passes.
-	noBuild := &killmatrix.Matrix{
-		Tests:   []killmatrix.Test{{ID: 1, Name: "TestA", State: killmatrix.OK}},
-		Mutants: []killmatrix.Mutant{{ID: 1, Compiled: false}},
+	noBuild := &matrix.Matrix{
+		Tests:   []matrix.Test{{ID: 1, Name: "TestA", State: matrix.OK}},
+		Mutants: []matrix.Mutant{{ID: 1, Compiled: false}},
 	}
 	if !Passed(noBuild) {
 		t.Errorf("Passed fails on a mutant that did not build\n%s", noBuild)
 	}
 	// A mutant no test ran is not covered: strict fails on it.
-	m := &killmatrix.Matrix{
-		Tests:   []killmatrix.Test{{ID: 1, Name: "TestA", State: killmatrix.OK}},
-		Mutants: []killmatrix.Mutant{{ID: 1, Compiled: true}},
-		Results: []killmatrix.Result{{MutantID: 1, TestID: 1, Status: killmatrix.Survived, Skipped: true}},
+	m := &matrix.Matrix{
+		Tests:   []matrix.Test{{ID: 1, Name: "TestA", State: matrix.OK}},
+		Mutants: []matrix.Mutant{{ID: 1, Compiled: true}},
+		Results: []matrix.Result{{MutantID: 1, TestID: 1, Status: matrix.Survived, Skipped: true}},
 	}
 	if Passed(m) {
 		t.Errorf("Passed on a mutant no test ran\n%s", m)

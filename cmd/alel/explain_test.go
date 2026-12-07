@@ -7,28 +7,28 @@ import (
 	"testing"
 
 	"github.com/ibrhmkoz/alel/internal/alel"
-	"github.com/ibrhmkoz/alel/internal/killmatrix"
+	"github.com/ibrhmkoz/alel/internal/matrix"
 	"github.com/ibrhmkoz/alel/pkg/assert"
 )
 
 func TestExplain(t *testing.T) {
 	src := "package p\n\nfunc tooLong(v string) bool {\n\tif len(v) > 128 {\n\t\treturn true\n\t}\n\treturn false\n}\n"
 	read := func(string) ([]byte, error) { return []byte(src), nil }
-	m := &killmatrix.Matrix{
-		Mutants: []killmatrix.Mutant{
+	m := &matrix.Matrix{
+		Mutants: []matrix.Mutant{
 			{ID: 1, Path: "/src/p/version.go", Line: 4, Col: 5, Operator: "ROR", Original: "len(v) > 128", Mutated: "len(v) >= 128", Compiled: true, Schema: true},
 			{ID: 2, Path: "/src/p/version.go", Line: 4, Col: 5, Operator: "ROR", Original: "len(v) > 128", Mutated: "len(v) < 128", Compiled: true, Schema: true},
 			{ID: 3, Path: "/src/p/other.go", Line: 4, Col: 5, Operator: "ROR", Original: "x", Mutated: "y", Compiled: true, Schema: true},
 		},
-		Tests: []killmatrix.Test{{ID: 1, Name: "TestShort"}, {ID: 2, Name: "TestLong"}, {ID: 3, Name: "TestWithAVeryLongName"}},
-		Results: []killmatrix.Result{
-			{MutantID: 1, TestID: 2, Status: killmatrix.Survived},
-			{MutantID: 1, TestID: 1, Status: killmatrix.Survived},
-			{MutantID: 1, TestID: 3, Status: killmatrix.Survived, Skipped: true},
-			{MutantID: 2, TestID: 1, Status: killmatrix.Killed},
-			{MutantID: 2, TestID: 2, Status: killmatrix.Survived, Skipped: true},
-			{MutantID: 2, TestID: 3, Status: killmatrix.Survived, Skipped: true},
-			{MutantID: 3, TestID: 3, Status: killmatrix.Killed},
+		Tests: []matrix.Test{{ID: 1, Name: "TestShort"}, {ID: 2, Name: "TestLong"}, {ID: 3, Name: "TestWithAVeryLongName"}},
+		Results: []matrix.Result{
+			{MutantID: 1, TestID: 2, Status: matrix.Survived},
+			{MutantID: 1, TestID: 1, Status: matrix.Survived},
+			{MutantID: 1, TestID: 3, Status: matrix.Survived, Skipped: true},
+			{MutantID: 2, TestID: 1, Status: matrix.Killed},
+			{MutantID: 2, TestID: 2, Status: matrix.Survived, Skipped: true},
+			{MutantID: 2, TestID: 3, Status: matrix.Survived, Skipped: true},
+			{MutantID: 3, TestID: 3, Status: matrix.Killed},
 		},
 	}
 
@@ -49,14 +49,14 @@ func TestExplain(t *testing.T) {
 }
 
 func TestExplainLineReachedByOneTest(t *testing.T) {
-	m := &killmatrix.Matrix{
-		Mutants: []killmatrix.Mutant{
+	m := &matrix.Matrix{
+		Mutants: []matrix.Mutant{
 			{ID: 1, Path: "/src/p.go", Line: 2, Col: 3, Operator: "SDL", Original: "return true", Compiled: true, Schema: true},
 		},
-		Tests: []killmatrix.Test{{ID: 1, Name: "TestA"}, {ID: 2, Name: "TestB"}},
-		Results: []killmatrix.Result{
-			{MutantID: 1, TestID: 1, Status: killmatrix.Survived, Skipped: true},
-			{MutantID: 1, TestID: 2, Status: killmatrix.Survived},
+		Tests: []matrix.Test{{ID: 1, Name: "TestA"}, {ID: 2, Name: "TestB"}},
+		Results: []matrix.Result{
+			{MutantID: 1, TestID: 1, Status: matrix.Survived, Skipped: true},
+			{MutantID: 1, TestID: 2, Status: matrix.Survived},
 		},
 	}
 	read := func(string) ([]byte, error) { return []byte("package p\n\treturn true\n"), nil }
@@ -71,12 +71,12 @@ func TestExplainLineReachedByOneTest(t *testing.T) {
 }
 
 func TestExplainNoTestReachesLine(t *testing.T) {
-	m := &killmatrix.Matrix{
-		Mutants: []killmatrix.Mutant{
+	m := &matrix.Matrix{
+		Mutants: []matrix.Mutant{
 			{ID: 1, Path: "/src/p.go", Line: 2, Col: 2, Operator: "COR", Original: "false", Mutated: "true", Compiled: true, Schema: true},
 		},
-		Tests:   []killmatrix.Test{{ID: 1, Name: "TestA"}},
-		Results: []killmatrix.Result{{MutantID: 1, TestID: 1, Status: killmatrix.Survived, Skipped: true}},
+		Tests:   []matrix.Test{{ID: 1, Name: "TestA"}},
+		Results: []matrix.Result{{MutantID: 1, TestID: 1, Status: matrix.Survived, Skipped: true}},
 	}
 	read := func(string) ([]byte, error) { return []byte("package p\n\tfalse\n"), nil }
 	assert.EqualText(t, explain(m, "/src", read, "/src/p.go", 2), `
@@ -91,14 +91,14 @@ func TestExplainNoTestReachesLine(t *testing.T) {
 // A mutant built on its own runs every test, so the tests that ran say
 // nothing about who reaches the line.
 func TestExplainMutantBuiltOnItsOwn(t *testing.T) {
-	m := &killmatrix.Matrix{
-		Mutants: []killmatrix.Mutant{
+	m := &matrix.Matrix{
+		Mutants: []matrix.Mutant{
 			{ID: 1, Path: "/src/p.go", Line: 2, Col: 2, Operator: "SDL", Original: "panic(x)", Compiled: true},
 		},
-		Tests: []killmatrix.Test{{ID: 1, Name: "TestA"}, {ID: 2, Name: "TestB"}},
-		Results: []killmatrix.Result{
-			{MutantID: 1, TestID: 1, Status: killmatrix.Survived},
-			{MutantID: 1, TestID: 2, Status: killmatrix.Killed},
+		Tests: []matrix.Test{{ID: 1, Name: "TestA"}, {ID: 2, Name: "TestB"}},
+		Results: []matrix.Result{
+			{MutantID: 1, TestID: 1, Status: matrix.Survived},
+			{MutantID: 1, TestID: 2, Status: matrix.Killed},
 		},
 	}
 	read := func(string) ([]byte, error) { return []byte("package p\n\tpanic(x)\n"), nil }
@@ -114,7 +114,7 @@ func TestExplainMutantBuiltOnItsOwn(t *testing.T) {
 }
 
 func TestExplainLineWithoutMutants(t *testing.T) {
-	m := &killmatrix.Matrix{}
+	m := &matrix.Matrix{}
 	read := func(string) ([]byte, error) { return nil, nil }
 	assert.EqualText(t, explain(m, "/src", read, "/src/p/version.go", 9), `
 		p/version.go:9  no mutants

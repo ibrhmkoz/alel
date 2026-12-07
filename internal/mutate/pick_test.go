@@ -11,9 +11,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/ibrhmkoz/alel/internal/kill"
-	"github.com/ibrhmkoz/alel/internal/killmatrix"
+	"github.com/ibrhmkoz/alel/internal/matrix"
 	"github.com/ibrhmkoz/alel/internal/mutate"
+	"github.com/ibrhmkoz/alel/internal/mutate/kill"
 	"github.com/ibrhmkoz/alel/pkg/assert"
 )
 
@@ -114,7 +114,7 @@ func TestPick(t *testing.T) {
 	}
 }
 
-func listMutants(m *killmatrix.Matrix) string {
+func listMutants(m *matrix.Matrix) string {
 	v := m.Verdicts()
 	var b strings.Builder
 	for _, mu := range m.Mutants {
@@ -136,7 +136,7 @@ func TestPickPackages(t *testing.T) {
 	if got.Candidates != len(every.Mutants) {
 		t.Errorf("Candidates = %d across packages, want %d", got.Candidates, len(every.Mutants))
 	}
-	want := map[string]killmatrix.Verdict{}
+	want := map[string]matrix.Verdict{}
 	v := every.Verdicts()
 	for _, mu := range every.Mutants {
 		want[fmt.Sprintf("%s:%d:%d %s", mu.Pkg, mu.Line, mu.Col, mu.Mutated)] = v[mu.ID]

@@ -16,11 +16,11 @@ import (
 // set environment variables for the bench step. The gate reads them from the base commit. A pull request
 // that changes one cannot be judged by its own change.
 //
-// Packages that cmd/bench reaches only through internal/killmatrix, such as
+// Packages that cmd/bench reaches only through internal/matrix, such as
 // internal/mutant, are what the gate measures, not part of the judge.
 var judge = []string{
 	"cmd/bench/",
-	"internal/killmatrix/",
+	"internal/matrix/",
 	"pkg/adequacy/",
 	"pkg/ndjson/",
 	"docs/data",

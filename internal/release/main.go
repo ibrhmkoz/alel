@@ -1,4 +1,4 @@
-// Command nextversion prints the tag the next release takes, or nothing
+// Command release prints the tag the next release takes, or nothing
 // when the commits since the last tag need none.
 //
 // Each commit since the last v* tag asks for a level: the highest of its
@@ -7,7 +7,7 @@
 // not as a trailer; with none, patch when it touches more than docs/ and
 // Markdown, else none. The release bumps by the highest level asked for.
 //
-//	go run ./internal/nextversion
+//	go run ./internal/release
 package main
 
 import (
@@ -139,7 +139,7 @@ func plan(git run) (string, bool, error) {
 func main() {
 	tag, ok, err := plan(gitIn("."))
 	if err != nil { //alel:ignore main only reports plan's error, which TestPlan covers
-		fmt.Fprintln(os.Stderr, "nextversion:", err)
+		fmt.Fprintln(os.Stderr, "release:", err)
 		os.Exit(1) //alel:ignore as above
 	}
 	if ok {

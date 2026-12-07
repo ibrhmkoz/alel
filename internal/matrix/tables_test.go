@@ -1,4 +1,4 @@
-package killmatrix_test
+package matrix_test
 
 import (
 	"compress/gzip"
@@ -10,24 +10,24 @@ import (
 	"reflect"
 	"testing"
 
-	"github.com/ibrhmkoz/alel/internal/killmatrix"
+	"github.com/ibrhmkoz/alel/internal/matrix"
 )
 
 func TestReadWrite(t *testing.T) {
 	t.Parallel()
-	m := &killmatrix.Matrix{
-		Mutants: []killmatrix.Mutant{
+	m := &matrix.Matrix{
+		Mutants: []matrix.Mutant{
 			{ID: 1, Pkg: "p", File: "p.go", Line: 3, Col: 5, Operator: "ROR", Original: "a > b", Mutated: "a >= b", Always: "true", Compiled: true, Schema: true, BuildMS: 1.5},
 			{ID: 2, Pkg: "p", File: "p.go", Line: 4, Col: 2, Operator: "SDL", Original: "x++", Equivalent: "rule", Arid: "logging"},
 		},
-		Tests:   []killmatrix.Test{{ID: 1, Pkg: "p", Name: "TestP/a", BaselineMS: 2, State: killmatrix.OK}, {ID: 2, Pkg: "p", Name: "TestQ", State: killmatrix.Flaky}},
-		Results: []killmatrix.Result{{MutantID: 1, TestID: 1, Status: killmatrix.Killed, MS: 3}},
+		Tests:   []matrix.Test{{ID: 1, Pkg: "p", Name: "TestP/a", BaselineMS: 2, State: matrix.OK}, {ID: 2, Pkg: "p", Name: "TestQ", State: matrix.Flaky}},
+		Results: []matrix.Result{{MutantID: 1, TestID: 1, Status: matrix.Killed, MS: 3}},
 	}
 	dir := t.TempDir()
 	if err := m.Write(dir); err != nil {
 		t.Fatal(err)
 	}
-	got, err := killmatrix.Read(dir)
+	got, err := matrix.Read(dir)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -38,14 +38,14 @@ func TestReadWrite(t *testing.T) {
 	for _, name := range []string{"mutants.ndjson", "tests.ndjson", "results.ndjson"} {
 		gzipFile(t, filepath.Join(dir, name), filepath.Join(gz, name+".gz"))
 	}
-	if got, err = killmatrix.Read(gz); err != nil || !reflect.DeepEqual(got, m) {
+	if got, err = matrix.Read(gz); err != nil || !reflect.DeepEqual(got, m) {
 		t.Fatalf("read gzipped back %+v, %v", got, err)
 	}
 }
 
 func TestReadWriteErrors(t *testing.T) {
 	t.Parallel()
-	m := &killmatrix.Matrix{Tests: []killmatrix.Test{{ID: 1, Name: "T"}}}
+	m := &matrix.Matrix{Tests: []matrix.Test{{ID: 1, Name: "T"}}}
 	file := filepath.Join(t.TempDir(), "file")
 	write(t, file, "")
 	if err := m.Write(file); err == nil {
@@ -58,7 +58,7 @@ func TestReadWriteErrors(t *testing.T) {
 	if err := m.Write(taken); err == nil {
 		t.Error("no error writing over a directory")
 	}
-	nan := &killmatrix.Matrix{Tests: []killmatrix.Test{{ID: 1, BaselineMS: math.NaN()}}}
+	nan := &matrix.Matrix{Tests: []matrix.Test{{ID: 1, BaselineMS: math.NaN()}}}
 	if err := nan.Write(t.TempDir()); err == nil {
 		t.Error("no error writing a time JSON cannot hold")
 	}
@@ -72,7 +72,7 @@ func TestReadWriteErrors(t *testing.T) {
 		for file, content := range tables {
 			write(t, filepath.Join(dir, file), content)
 		}
-		if _, err := killmatrix.Read(dir); err == nil {
+		if _, err := matrix.Read(dir); err == nil {
 			t.Errorf("%s: no error", name)
 		}
 	}
@@ -83,7 +83,7 @@ func TestReadWriteErrors(t *testing.T) {
 	if err := os.Chmod(filepath.Join(locked, "tests.ndjson"), 0); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := killmatrix.Read(locked); !errors.Is(err, fs.ErrPermission) {
+	if _, err := matrix.Read(locked); !errors.Is(err, fs.ErrPermission) {
 		t.Errorf("a table that cannot be opened: %v", err)
 	}
 }

@@ -1,4 +1,4 @@
-package verdictcache_test
+package cache_test
 
 import (
 	"fmt"
@@ -7,8 +7,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/ibrhmkoz/alel/internal/killmatrix"
-	"github.com/ibrhmkoz/alel/internal/verdictcache"
+	"github.com/ibrhmkoz/alel/internal/matrix"
+	"github.com/ibrhmkoz/alel/internal/mutate/cache"
 	"github.com/ibrhmkoz/alel/pkg/assert"
 	"github.com/ibrhmkoz/alel/pkg/fingerprint"
 )
@@ -17,7 +17,7 @@ type printer string
 
 func (p printer) String() string { return string(p) }
 
-func show(m *killmatrix.Matrix) printer {
+func show(m *matrix.Matrix) printer {
 	verdicts, passed, passedBy := m.Verdicts(), m.Passed(), m.PassedBy()
 	var b strings.Builder
 	for _, mu := range m.Mutants {
@@ -26,8 +26,8 @@ func show(m *killmatrix.Matrix) printer {
 	return printer(b.String())
 }
 
-func mutants() []killmatrix.Mutant {
-	return []killmatrix.Mutant{
+func mutants() []matrix.Mutant {
+	return []matrix.Mutant{
 		{ID: 1, File: "p.go", Line: 3, Col: 5, Operator: "ROR", Original: "a > b", Mutated: "a >= b", Compiled: true},
 		{ID: 2, File: "p.go", Line: 4, Col: 5, Operator: "ROR", Original: "a > c", Mutated: "a >= c", Compiled: true},
 		{ID: 3, File: "p.go", Line: 5, Col: 5, Operator: "ROR", Original: "a > d", Mutated: "a >= d", Compiled: true},
@@ -40,17 +40,17 @@ func mutants() []killmatrix.Mutant {
 // A matrix of every verdict: M1 survives with two passing tests, M2 only
 // had a flaky kill, M3 is killed by TestA, M4 timed out, M5 no test reached,
 // M6 did not build.
-func matrix() *killmatrix.Matrix {
-	return &killmatrix.Matrix{
+func sampleMatrix() *matrix.Matrix {
+	return &matrix.Matrix{
 		Mutants: mutants(),
-		Tests:   []killmatrix.Test{{ID: 1, Name: "TestA"}, {ID: 2, Name: "TestB"}, {ID: 3, Name: "TestC"}},
-		Results: []killmatrix.Result{
-			{MutantID: 1, TestID: 2, Status: killmatrix.Survived},
-			{MutantID: 1, TestID: 1, Status: killmatrix.Survived},
-			{MutantID: 1, TestID: 3, Status: killmatrix.Survived, Skipped: true},
-			{MutantID: 2, TestID: 1, Status: killmatrix.FlakyKill},
-			{MutantID: 3, TestID: 1, Status: killmatrix.Killed},
-			{MutantID: 4, TestID: 1, Status: killmatrix.Timeout},
+		Tests:   []matrix.Test{{ID: 1, Name: "TestA"}, {ID: 2, Name: "TestB"}, {ID: 3, Name: "TestC"}},
+		Results: []matrix.Result{
+			{MutantID: 1, TestID: 2, Status: matrix.Survived},
+			{MutantID: 1, TestID: 1, Status: matrix.Survived},
+			{MutantID: 1, TestID: 3, Status: matrix.Survived, Skipped: true},
+			{MutantID: 2, TestID: 1, Status: matrix.FlakyKill},
+			{MutantID: 3, TestID: 1, Status: matrix.Killed},
+			{MutantID: 4, TestID: 1, Status: matrix.Timeout},
 		},
 	}
 }
@@ -61,16 +61,16 @@ func prints(testA string) fingerprint.Print {
 
 func TestExactHitReplaysEachVerdictAndPassCount(t *testing.T) {
 	t.Parallel()
-	store := verdictcache.Store{Dir: t.TempDir()}
-	m := matrix()
-	snap := verdictcache.NewSnapshot("fast", prints("a1"), m.Mutants)
+	store := cache.Store{Dir: t.TempDir()}
+	m := sampleMatrix()
+	snap := cache.NewSnapshot("fast", prints("a1"), m.Mutants)
 	store.Save("p", store.Plan("p", snap), m)
 
 	plan := store.Plan("p", snap)
 	if !plan.Exact() {
 		t.Fatal("same snapshot is not an exact hit")
 	}
-	replayed := &killmatrix.Matrix{}
+	replayed := &matrix.Matrix{}
 	for _, mu := range mutants() {
 		mu.Compiled = false
 		if !plan.Holds(mu) {
@@ -94,12 +94,12 @@ func TestExactHitReplaysEachVerdictAndPassCount(t *testing.T) {
 
 func TestReuseKeepsKillsWhoseTestDidNotChange(t *testing.T) {
 	t.Parallel()
-	store := verdictcache.Store{Dir: t.TempDir()}
-	m := matrix()
-	store.Save("p", store.Plan("p", verdictcache.NewSnapshot("fast", prints("a1"), m.Mutants)), m)
+	store := cache.Store{Dir: t.TempDir()}
+	m := sampleMatrix()
+	store.Save("p", store.Plan("p", cache.NewSnapshot("fast", prints("a1"), m.Mutants)), m)
 
 	// TestA changed, TestB and TestC did not.
-	plan := store.Plan("p", verdictcache.NewSnapshot("fast", prints("a2"), m.Mutants))
+	plan := store.Plan("p", cache.NewSnapshot("fast", prints("a2"), m.Mutants))
 	if plan.Exact() {
 		t.Fatal("a changed test is an exact hit")
 	}
@@ -109,11 +109,11 @@ func TestReuseKeepsKillsWhoseTestDidNotChange(t *testing.T) {
 	}
 
 	// Only a test that the kill does not name changed.
-	plan = store.Plan("p", verdictcache.NewSnapshot("fast", fingerprint.Print{Shared: "prod", Tests: map[string]string{"TestA": "a1", "TestB": "b2", "TestC": "c1"}}, m.Mutants))
+	plan = store.Plan("p", cache.NewSnapshot("fast", fingerprint.Print{Shared: "prod", Tests: map[string]string{"TestA": "a1", "TestB": "b2", "TestC": "c1"}}, m.Mutants))
 	killed = mutants()[2]
 	killed.Compiled = false
 	results, ok := plan.Reuse(&killed)
-	if !ok || !killed.Compiled || len(results) != 1 || results[0].Status != killmatrix.Killed || results[0].MutantID != 3 {
+	if !ok || !killed.Compiled || len(results) != 1 || results[0].Status != matrix.Killed || results[0].MutantID != 3 {
 		t.Errorf("Reuse = %+v, %v, compiled %v; want one kill of M3", results, ok, killed.Compiled)
 	}
 	for _, i := range []int{0, 1, 3, 4, 5} {
@@ -126,19 +126,19 @@ func TestReuseKeepsKillsWhoseTestDidNotChange(t *testing.T) {
 
 func TestReusedKillsAreSavedWithTheirKiller(t *testing.T) {
 	t.Parallel()
-	store := verdictcache.Store{Dir: t.TempDir()}
-	m := matrix()
-	store.Save("p", store.Plan("p", verdictcache.NewSnapshot("fast", prints("a1"), m.Mutants)), m)
+	store := cache.Store{Dir: t.TempDir()}
+	m := sampleMatrix()
+	store.Save("p", store.Plan("p", cache.NewSnapshot("fast", prints("a1"), m.Mutants)), m)
 
 	// The next run takes M3's kill from the cache: its result has no test.
-	snap := verdictcache.NewSnapshot("fast", fingerprint.Print{Shared: "prod", Tests: map[string]string{"TestA": "a1", "TestB": "b2", "TestC": "c1"}}, m.Mutants)
+	snap := cache.NewSnapshot("fast", fingerprint.Print{Shared: "prod", Tests: map[string]string{"TestA": "a1", "TestB": "b2", "TestC": "c1"}}, m.Mutants)
 	plan := store.Plan("p", snap)
 	killed := mutants()[2]
 	results, ok := plan.Reuse(&killed)
 	if !ok {
 		t.Fatal("setup: the kill of an unchanged test was not reused")
 	}
-	next := &killmatrix.Matrix{Mutants: []killmatrix.Mutant{killed}, Results: results}
+	next := &matrix.Matrix{Mutants: []matrix.Mutant{killed}, Results: results}
 	store.Save("p", plan, next)
 
 	// A third run, with the same tests as the second, reuses it again.
@@ -146,7 +146,7 @@ func TestReusedKillsAreSavedWithTheirKiller(t *testing.T) {
 	if !plan.Exact() {
 		t.Fatal("the saved snapshot is not an exact hit")
 	}
-	plan = store.Plan("p", verdictcache.NewSnapshot("fast", fingerprint.Print{Shared: "prod", Tests: map[string]string{"TestA": "a1", "TestB": "b3", "TestC": "c1"}}, m.Mutants))
+	plan = store.Plan("p", cache.NewSnapshot("fast", fingerprint.Print{Shared: "prod", Tests: map[string]string{"TestA": "a1", "TestB": "b3", "TestC": "c1"}}, m.Mutants))
 	again := mutants()[2]
 	if _, ok := plan.Reuse(&again); !ok {
 		t.Error("a reused kill lost its killer when saved")
@@ -155,14 +155,14 @@ func TestReusedKillsAreSavedWithTheirKiller(t *testing.T) {
 
 func TestSettingsAndProductionCodeInvalidate(t *testing.T) {
 	t.Parallel()
-	store := verdictcache.Store{Dir: t.TempDir()}
-	m := matrix()
-	store.Save("p", store.Plan("p", verdictcache.NewSnapshot("fast", prints("a1"), m.Mutants)), m)
+	store := cache.Store{Dir: t.TempDir()}
+	m := sampleMatrix()
+	store.Save("p", store.Plan("p", cache.NewSnapshot("fast", prints("a1"), m.Mutants)), m)
 
 	other := fingerprint.Print{Shared: "prod2", Tests: prints("a1").Tests}
-	for name, snap := range map[string]verdictcache.Snapshot{
-		"settings":   verdictcache.NewSnapshot("slow", prints("a1"), m.Mutants),
-		"production": verdictcache.NewSnapshot("fast", other, m.Mutants),
+	for name, snap := range map[string]cache.Snapshot{
+		"settings":   cache.NewSnapshot("slow", prints("a1"), m.Mutants),
+		"production": cache.NewSnapshot("fast", other, m.Mutants),
 	} {
 		plan := store.Plan("p", snap)
 		killed := mutants()[2]
@@ -174,15 +174,15 @@ func TestSettingsAndProductionCodeInvalidate(t *testing.T) {
 
 func TestMoreMutantsOnOfferInvalidate(t *testing.T) {
 	t.Parallel()
-	store := verdictcache.Store{Dir: t.TempDir()}
-	m := matrix()
-	store.Save("p", store.Plan("p", verdictcache.NewSnapshot("fast", prints("a1"), m.Mutants)), m)
+	store := cache.Store{Dir: t.TempDir()}
+	m := sampleMatrix()
+	store.Save("p", store.Plan("p", cache.NewSnapshot("fast", prints("a1"), m.Mutants)), m)
 
-	plan := store.Plan("p", verdictcache.NewSnapshot("fast", prints("a1"), m.Mutants[:5]))
+	plan := store.Plan("p", cache.NewSnapshot("fast", prints("a1"), m.Mutants[:5]))
 	if plan.Exact() {
 		t.Error("a different set of mutants is an exact hit")
 	}
-	extra := killmatrix.Mutant{ID: 7, File: "p.go", Line: 9, Col: 1, Operator: "SDL", Original: "x++"}
+	extra := matrix.Mutant{ID: 7, File: "p.go", Line: 9, Col: 1, Operator: "SDL", Original: "x++"}
 	if plan.Holds(extra) {
 		t.Error("the plan holds a mutant the entry never saw")
 	}
@@ -193,9 +193,9 @@ func TestMoreMutantsOnOfferInvalidate(t *testing.T) {
 
 func TestPackagesHaveEntriesOfTheirOwn(t *testing.T) {
 	t.Parallel()
-	store := verdictcache.Store{Dir: t.TempDir()}
-	m := matrix()
-	snap := verdictcache.NewSnapshot("fast", prints("a1"), m.Mutants)
+	store := cache.Store{Dir: t.TempDir()}
+	m := sampleMatrix()
+	snap := cache.NewSnapshot("fast", prints("a1"), m.Mutants)
 	store.Save("p", store.Plan("p", snap), m)
 	if !store.Plan("p", snap).Exact() {
 		t.Error("p misses its own entry")
@@ -208,9 +208,9 @@ func TestPackagesHaveEntriesOfTheirOwn(t *testing.T) {
 func TestATornEntryIsAMissAndTheNextSaveReplacesIt(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()
-	store := verdictcache.Store{Dir: dir}
-	m := matrix()
-	snap := verdictcache.NewSnapshot("fast", prints("a1"), m.Mutants)
+	store := cache.Store{Dir: dir}
+	m := sampleMatrix()
+	snap := cache.NewSnapshot("fast", prints("a1"), m.Mutants)
 	store.Save("p", store.Plan("p", snap), m)
 	files, err := filepath.Glob(filepath.Join(dir, "*.json"))
 	if err != nil || len(files) != 1 {
@@ -230,9 +230,9 @@ func TestATornEntryIsAMissAndTheNextSaveReplacesIt(t *testing.T) {
 
 func TestAStoreWithoutADirectoryMissesAndSavesNothing(t *testing.T) {
 	t.Chdir(t.TempDir())
-	store := verdictcache.Store{}
-	m := matrix()
-	snap := verdictcache.NewSnapshot("fast", prints("a1"), m.Mutants)
+	store := cache.Store{}
+	m := sampleMatrix()
+	snap := cache.NewSnapshot("fast", prints("a1"), m.Mutants)
 	store.Save("p", store.Plan("p", snap), m)
 	if store.Plan("p", snap).Exact() {
 		t.Error("a store with no directory hit")
@@ -245,14 +245,14 @@ func TestAStoreWithoutADirectoryMissesAndSavesNothing(t *testing.T) {
 // An empty directory is not the working directory.
 func TestAStoreWithoutADirectoryDoesNotReadTheWorkingDirectory(t *testing.T) {
 	t.Chdir(t.TempDir())
-	m := matrix()
-	snap := verdictcache.NewSnapshot("fast", prints("a1"), m.Mutants)
-	here := verdictcache.Store{Dir: "."}
+	m := sampleMatrix()
+	snap := cache.NewSnapshot("fast", prints("a1"), m.Mutants)
+	here := cache.Store{Dir: "."}
 	here.Save("p", here.Plan("p", snap), m)
 	if !here.Plan("p", snap).Exact() {
 		t.Fatal("setup: the entry is not in the working directory")
 	}
-	if (verdictcache.Store{}).Plan("p", snap).Exact() {
+	if (cache.Store{}).Plan("p", snap).Exact() {
 		t.Error("a store with no directory read the working directory")
 	}
 }
@@ -261,20 +261,20 @@ func TestAStoreWithoutADirectoryDoesNotReadTheWorkingDirectory(t *testing.T) {
 // when the test's source does.
 func TestAKillBySubtestNamesItsTopLevelTest(t *testing.T) {
 	t.Parallel()
-	store := verdictcache.Store{Dir: t.TempDir()}
-	m := &killmatrix.Matrix{
+	store := cache.Store{Dir: t.TempDir()}
+	m := &matrix.Matrix{
 		Mutants: mutants()[:1],
-		Tests:   []killmatrix.Test{{ID: 1, Name: "TestA/case_one"}},
-		Results: []killmatrix.Result{{MutantID: 1, TestID: 1, Status: killmatrix.Killed}},
+		Tests:   []matrix.Test{{ID: 1, Name: "TestA/case_one"}},
+		Results: []matrix.Result{{MutantID: 1, TestID: 1, Status: matrix.Killed}},
 	}
-	store.Save("p", store.Plan("p", verdictcache.NewSnapshot("fast", prints("a1"), m.Mutants)), m)
+	store.Save("p", store.Plan("p", cache.NewSnapshot("fast", prints("a1"), m.Mutants)), m)
 
-	plan := store.Plan("p", verdictcache.NewSnapshot("fast", prints("a2"), m.Mutants))
+	plan := store.Plan("p", cache.NewSnapshot("fast", prints("a2"), m.Mutants))
 	mu := mutants()[0]
 	if _, ok := plan.Reuse(&mu); ok {
 		t.Error("the kill was reused after TestA changed")
 	}
-	plan = store.Plan("p", verdictcache.NewSnapshot("fast", fingerprint.Print{Shared: "prod", Tests: map[string]string{"TestA": "a1", "TestB": "b2"}}, m.Mutants))
+	plan = store.Plan("p", cache.NewSnapshot("fast", fingerprint.Print{Shared: "prod", Tests: map[string]string{"TestA": "a1", "TestB": "b2"}}, m.Mutants))
 	if _, ok := plan.Reuse(&mu); !ok {
 		t.Error("the kill was not reused when only TestB changed")
 	}
@@ -282,10 +282,10 @@ func TestAKillBySubtestNamesItsTopLevelTest(t *testing.T) {
 
 func TestAKillWhoseTestWasDeletedIsNotReused(t *testing.T) {
 	t.Parallel()
-	store := verdictcache.Store{Dir: t.TempDir()}
-	m := matrix()
-	store.Save("p", store.Plan("p", verdictcache.NewSnapshot("fast", prints("a1"), m.Mutants)), m)
-	plan := store.Plan("p", verdictcache.NewSnapshot("fast", fingerprint.Print{Shared: "prod", Tests: map[string]string{"TestB": "b1", "TestC": "c1"}}, m.Mutants))
+	store := cache.Store{Dir: t.TempDir()}
+	m := sampleMatrix()
+	store.Save("p", store.Plan("p", cache.NewSnapshot("fast", prints("a1"), m.Mutants)), m)
+	plan := store.Plan("p", cache.NewSnapshot("fast", fingerprint.Print{Shared: "prod", Tests: map[string]string{"TestB": "b1", "TestC": "c1"}}, m.Mutants))
 	killed := mutants()[2]
 	if _, ok := plan.Reuse(&killed); ok {
 		t.Error("the kill of a deleted test was reused")

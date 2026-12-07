@@ -1,4 +1,4 @@
-// Package pkgmutate runs the whole mutation pipeline for one loaded Go
+// Package pipeline runs the whole mutation pipeline for one loaded Go
 // package: find its mutants, choose, reuse cached verdicts, build, measure
 // the baseline, pick and kill. It returns the package's kill matrix once
 // the kills that need a quiet machine are settled.
@@ -6,7 +6,7 @@
 // It decides the order of the pipeline and nothing about many packages:
 // loading them, sharing one throttle and one timeout budget, and merging
 // the matrices belong to the caller.
-package pkgmutate
+package pipeline
 
 import (
 	"cmp"
@@ -26,14 +26,14 @@ import (
 
 	"golang.org/x/tools/go/packages"
 
-	"github.com/ibrhmkoz/alel/internal/baseline"
-	"github.com/ibrhmkoz/alel/internal/kill"
-	"github.com/ibrhmkoz/alel/internal/killmatrix"
+	"github.com/ibrhmkoz/alel/internal/matrix"
 	"github.com/ibrhmkoz/alel/internal/mutant"
+	"github.com/ibrhmkoz/alel/internal/mutate/baseline"
+	"github.com/ibrhmkoz/alel/internal/mutate/cache"
+	"github.com/ibrhmkoz/alel/internal/mutate/kill"
 	"github.com/ibrhmkoz/alel/internal/overlay"
-	"github.com/ibrhmkoz/alel/internal/schemabuild"
 	"github.com/ibrhmkoz/alel/internal/schemata"
-	"github.com/ibrhmkoz/alel/internal/verdictcache"
+	"github.com/ibrhmkoz/alel/internal/schemata/build"
 	"github.com/ibrhmkoz/alel/pkg/fingerprint"
 	"github.com/ibrhmkoz/alel/pkg/gotest"
 )
@@ -43,7 +43,7 @@ import (
 // infected it. Both are -1 when the baseline did not record reach: no
 // schema, or the mutant builds on its own.
 type Candidate struct {
-	killmatrix.Mutant
+	matrix.Mutant
 	Reached, Infected int
 }
 
@@ -84,7 +84,7 @@ type Options struct {
 	// Exact hits skip building and running; test-only additions reuse kills
 	// from unchanged test functions and re-run only survivors. The zero
 	// Store caches nothing.
-	Cache verdictcache.Store
+	Cache cache.Store
 	// Print is the package's fingerprint, the cache's key. Needed only with
 	// a Cache.
 	Print fingerprint.Print
@@ -141,9 +141,9 @@ func (l *lockedWriter) Write(p []byte) (int, error) {
 // Pending is a package's matrix with kills still open. Settle closes them.
 // It is not safe for concurrent use.
 type Pending struct {
-	matrix   *killmatrix.Matrix
+	matrix   *matrix.Matrix
 	outcomes []*kill.Outcome
-	results  [][]killmatrix.Result
+	results  [][]matrix.Result
 	save     func()
 	cleanup  func()
 	done     bool
@@ -158,7 +158,7 @@ func (p *Pending) Settled() bool {
 // the package's verdicts to the cache and removes the directory Run made.
 // A second call returns the same matrix and runs nothing. When ctx ends
 // midway, the kills decided stay decided and Settle can be called again.
-func (p *Pending) Settle(ctx context.Context) (*killmatrix.Matrix, error) {
+func (p *Pending) Settle(ctx context.Context) (*matrix.Matrix, error) {
 	if p.done {
 		return p.matrix, nil
 	}
@@ -188,12 +188,12 @@ func Run(ctx context.Context, pkg *packages.Package, opts Options) (*Pending, er
 	cleanup := func() {}
 	if work == "" {
 		var err error
-		if work, err = os.MkdirTemp("", "pkgmutate"); err != nil {
+		if work, err = os.MkdirTemp("", "pipeline"); err != nil {
 			return nil, err
 		}
 		cleanup = func() { _ = os.RemoveAll(work) }
 	}
-	p := &Pending{matrix: &killmatrix.Matrix{}, save: func() {}, cleanup: cleanup}
+	p := &Pending{matrix: &matrix.Matrix{}, save: func() {}, cleanup: cleanup}
 	if err := (runner{Options: opts}).runPackage(ctx, p, pkg, work); err != nil {
 		cleanup()
 		return nil, err
@@ -263,7 +263,7 @@ func (r runner) runPackage(ctx context.Context, p *Pending, pkg *packages.Packag
 				chosen[i] = true
 			}
 			for _, i := range ignored {
-				m.Ignored = append(m.Ignored, killmatrix.Ignored{Path: name, Line: all[i].Pos.Line, Reason: all[i].IgnoreReason})
+				m.Ignored = append(m.Ignored, matrix.Ignored{Path: name, Line: all[i].Pos.Line, Reason: all[i].IgnoreReason})
 			}
 		}
 		for i, mu := range all {
@@ -273,7 +273,7 @@ func (r runner) runPackage(ctx context.Context, p *Pending, pkg *packages.Packag
 			}
 			s.find[i] = len(m.Mutants) - firstMutant
 			s.mutants = append(s.mutants, len(m.Mutants)-firstMutant)
-			m.Mutants = append(m.Mutants, killmatrix.Mutant{
+			m.Mutants = append(m.Mutants, matrix.Mutant{
 				Path:       name,
 				ID:         len(m.Mutants) + 1,
 				Pkg:        pkg.PkgPath,
@@ -302,13 +302,13 @@ func (r runner) runPackage(ctx context.Context, p *Pending, pkg *packages.Packag
 	}
 
 	useCache := r.Cache.Dir != "" && r.Kill.FailFast
-	store := verdictcache.Store{}
-	var plan *verdictcache.Plan
+	store := cache.Store{}
+	var plan *cache.Plan
 	reused := make([]bool, len(mutants))
-	reusedResults := make([][]killmatrix.Result, len(mutants))
+	reusedResults := make([][]matrix.Result, len(mutants))
 	if useCache { //alel:ignore
 		store = r.Cache
-		plan = store.Plan(pkg.PkgPath, verdictcache.NewSnapshot(r.cacheSettings(), fp, mutants))
+		plan = store.Plan(pkg.PkgPath, cache.NewSnapshot(r.cacheSettings(), fp, mutants))
 		if plan.Exact() {
 			m.Candidates += len(mutants)
 			// With Pick the cache holds only the mutants it kept; the
@@ -374,7 +374,7 @@ func (r runner) runPackage(ctx context.Context, p *Pending, pkg *packages.Packag
 	runOnce := func(ctx context.Context, top, reach string) gotest.Report {
 		return r.run(ctx, dir, bin, top, 0, 0, reach)
 	}
-	baseTests := make([][]killmatrix.Test, len(tops))
+	baseTests := make([][]matrix.Test, len(tops))
 	baseIDs := make([]schemata.Reach, len(tops))
 	baseJobs := make(chan int)
 	var baseWG sync.WaitGroup
@@ -401,7 +401,7 @@ func (r runner) runPackage(ctx context.Context, p *Pending, pkg *packages.Packag
 	// flaky; recheck any non-OK top-level test alone before excluding it.
 	if r.Workers > 1 {
 		for i, top := range tops {
-			if slices.ContainsFunc(baseTests[i], func(t killmatrix.Test) bool { return t.State != killmatrix.OK }) { //alel:ignore < is the same: no other state sorts at or after "ok"
+			if slices.ContainsFunc(baseTests[i], func(t matrix.Test) bool { return t.State != matrix.OK }) { //alel:ignore < is the same: no other state sorts at or after "ok"
 				reach := ""
 				if reached != nil {
 					reach = filepath.Join(tmp, fmt.Sprintf("%s.reach%d", strings.ReplaceAll(pkg.PkgPath, "/", "_"), i))
@@ -432,25 +432,25 @@ func (r runner) runPackage(ctx context.Context, p *Pending, pkg *packages.Packag
 		// Only tests that pass run against mutants, so only theirs count.
 		var passing []schemata.Reach
 		for i, ids := range baseIDs {
-			if slices.ContainsFunc(baseTests[i], func(t killmatrix.Test) bool { return t.State == killmatrix.OK }) { //alel:ignore no other state sorts at or after "ok"
+			if slices.ContainsFunc(baseTests[i], func(t matrix.Test) bool { return t.State == matrix.OK }) { //alel:ignore no other state sorts at or after "ok"
 				passing = append(passing, ids)
 			}
 		}
 		kept := picks(r.Pick, mutants, passing, reachedSite != nil)
 		var keptReused []bool
-		var keptResults [][]killmatrix.Result
+		var keptResults [][]matrix.Result
 		for i := range mutants {
 			if kept[mutants[i].ID] {
 				keptReused = append(keptReused, reused[i])
 				keptResults = append(keptResults, reusedResults[i])
 			}
 		}
-		mutants = keep(m, firstMutant, func(mu killmatrix.Mutant) bool { return kept[mu.ID] })
+		mutants = keep(m, firstMutant, func(mu matrix.Mutant) bool { return kept[mu.ID] })
 		reused, reusedResults = keptReused, keptResults
 	}
 	r.logf("%s: %d top-level tests, %d leaves, %d mutants\n", pkg.PkgPath, len(tops), len(tests), len(mutants))
 
-	results := make([][]killmatrix.Result, len(mutants))
+	results := make([][]matrix.Result, len(mutants))
 	outcomes := make([]*kill.Outcome, len(mutants))
 	errs := make([]error, len(mutants))
 	jobs := make(chan int)
@@ -518,7 +518,7 @@ func reachedTops(reached map[string]map[int]bool, fnID int) map[string]bool {
 // picks returns the ids of the mutants pick keeps, one per line. ids holds
 // each top-level test's baseline reach: which mutants' sites it ran and
 // which of them it infected.
-func picks(pick func([]Candidate) int, mutants []killmatrix.Mutant, ids []schemata.Reach, recorded bool) map[int]bool {
+func picks(pick func([]Candidate) int, mutants []matrix.Mutant, ids []schemata.Reach, recorded bool) map[int]bool {
 	reached, infected := schemata.Tally(ids)
 	type line struct {
 		path string
@@ -545,8 +545,8 @@ func picks(pick func([]Candidate) int, mutants []killmatrix.Mutant, ids []schema
 	return kept
 }
 
-func keep(m *killmatrix.Matrix, firstMutant int, ok func(killmatrix.Mutant) bool) []killmatrix.Mutant {
-	left := slices.DeleteFunc(m.Mutants[firstMutant:], func(mu killmatrix.Mutant) bool { return !ok(mu) })
+func keep(m *matrix.Matrix, firstMutant int, ok func(matrix.Mutant) bool) []matrix.Mutant {
+	left := slices.DeleteFunc(m.Mutants[firstMutant:], func(mu matrix.Mutant) bool { return !ok(mu) })
 	m.Mutants = m.Mutants[:firstMutant+len(left)]
 	return left
 }
@@ -554,8 +554,8 @@ func keep(m *killmatrix.Matrix, firstMutant int, ok func(killmatrix.Mutant) bool
 // buildSchema builds pkg's test binary with every mutant it can embed and
 // marks those mutants Schema. When the build cannot be made to work, it
 // returns "" and every mutant builds on its own.
-func (r runner) buildSchema(ctx context.Context, pkg *packages.Package, dir, tmp string, sources []source, mutants []killmatrix.Mutant, skip []bool) (string, error) {
-	in := schemabuild.Input{
+func (r runner) buildSchema(ctx context.Context, pkg *packages.Package, dir, tmp string, sources []source, mutants []matrix.Mutant, skip []bool) (string, error) {
+	in := build.Input{
 		Fset:    pkg.Fset,
 		Info:    pkg.TypesInfo,
 		Package: pkg.Name,
@@ -567,13 +567,13 @@ func (r runner) buildSchema(ctx context.Context, pkg *packages.Package, dir, tmp
 		Build: r.build,
 	}
 	for _, s := range sources {
-		in.Files = append(in.Files, schemabuild.File{Name: s.name, Src: s.src, AST: s.file, Find: s.find})
+		in.Files = append(in.Files, build.File{Name: s.name, Src: s.src, AST: s.file, Find: s.find})
 	}
 	for k, mu := range mutants {
-		in.Mutants = append(in.Mutants, schemabuild.Mutant{ID: mu.ID, File: mu.File, Line: mu.Line, Skip: skip[k]})
+		in.Mutants = append(in.Mutants, build.Mutant{ID: mu.ID, File: mu.File, Line: mu.Line, Skip: skip[k]})
 	}
 	start := time.Now()
-	result, err := schemabuild.Build(ctx, in)
+	result, err := build.Schema(ctx, in)
 	if err != nil {
 		return "", err
 	}
@@ -598,7 +598,7 @@ func (r runner) buildSchema(ctx context.Context, pkg *packages.Package, dir, tmp
 // functions maps each mutant's id to the function declaration it lies in,
 // numbered across the package, or -1 outside any: a package variable's
 // initializer runs in every test.
-func functions(fset *token.FileSet, sources []source, mutants []killmatrix.Mutant, found map[int]mutant.Mutant) map[int]int {
+func functions(fset *token.FileSet, sources []source, mutants []matrix.Mutant, found map[int]mutant.Mutant) map[int]int {
 	fn := map[int]int{}
 	n := 0
 	for _, s := range sources {
@@ -623,7 +623,7 @@ func functions(fset *token.FileSet, sources []source, mutants []killmatrix.Mutan
 	return fn
 }
 
-func (r runner) runMutant(ctx context.Context, dir, tmp string, mu *killmatrix.Mutant, found mutant.Mutant, tests []killmatrix.Test) (*kill.Outcome, error) {
+func (r runner) runMutant(ctx context.Context, dir, tmp string, mu *matrix.Mutant, found mutant.Mutant, tests []matrix.Test) (*kill.Outcome, error) {
 	work, err := os.MkdirTemp(tmp, fmt.Sprintf("m%d-", mu.ID))
 	if err != nil {
 		return nil, err

@@ -5,7 +5,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/ibrhmkoz/alel/internal/kill"
+	"github.com/ibrhmkoz/alel/internal/mutate/kill"
 
 	"github.com/ibrhmkoz/alel/internal/mutate"
 )

@@ -18,8 +18,8 @@ import (
 	"strings"
 	"unicode/utf8"
 
-	"github.com/ibrhmkoz/alel/internal/arid"
-	"github.com/ibrhmkoz/alel/internal/unused"
+	"github.com/ibrhmkoz/alel/internal/mutant/arid"
+	"github.com/ibrhmkoz/alel/internal/mutant/unused"
 )
 
 type Operator string

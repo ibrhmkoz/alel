@@ -12,10 +12,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/ibrhmkoz/alel/internal/kill"
-	"github.com/ibrhmkoz/alel/internal/killmatrix"
+	"github.com/ibrhmkoz/alel/internal/matrix"
 	"github.com/ibrhmkoz/alel/internal/mutant"
 	"github.com/ibrhmkoz/alel/internal/mutate"
+	"github.com/ibrhmkoz/alel/internal/mutate/kill"
 	"github.com/ibrhmkoz/alel/pkg/assert"
 )
 
@@ -345,7 +345,7 @@ func BadErr(n int) code { return code(strconv.Itoa(n)) }
 		`)
 
 		v := m.Verdicts()
-		if v[1] != killmatrix.VerdictSurvived || v[liveSurvID] != killmatrix.VerdictSurvived {
+		if v[1] != matrix.VerdictSurvived || v[liveSurvID] != matrix.VerdictSurvived {
 			t.Fatalf("apkg verdicts: M1=%s M%d=%s, want survived/survived", v[1], liveSurvID, v[liveSurvID])
 		}
 		sawClosureTestA := false
@@ -358,7 +358,7 @@ func BadErr(n int) code { return code(strconv.Itoa(n)) }
 					t.Errorf("Select=true FailFast=true ran unreached TestB on Live's survivor")
 				}
 				// Wrong cmd.Dir in runBatch would fail TestA/TestC in batch and turn them into FlakyKill.
-				if res.Status != killmatrix.Survived {
+				if res.Status != matrix.Survived {
 					t.Errorf("apkg survivor M%d %s = %s, want survived", liveSurvID, m.Tests[res.TestID-1].Name, res.Status)
 				}
 			}
@@ -367,7 +367,7 @@ func BadErr(n int) code { return code(strconv.Itoa(n)) }
 			t.Errorf("package-var Closure mutant M1 did not run TestA under Select=true")
 		}
 		for _, mu := range m.Mutants {
-			if mu.Pkg == "edges/retry" && v[mu.ID] != killmatrix.VerdictKilled {
+			if mu.Pkg == "edges/retry" && v[mu.ID] != matrix.VerdictKilled {
 				t.Errorf("retry M%d = %s, want killed", mu.ID, v[mu.ID])
 			}
 		}

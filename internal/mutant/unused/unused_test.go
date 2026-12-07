@@ -10,7 +10,7 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/ibrhmkoz/alel/internal/unused"
+	"github.com/ibrhmkoz/alel/internal/mutant/unused"
 )
 
 var (

@@ -1,6 +1,5 @@
-// Command kovan runs coding agents on throwaway boxd VMs, each in a tab
-// of the VM's Rex session, where a laptop or phone can watch it. The VMs
-// and tabs are package petek's; kovan adds the agents:
+// Command kovan runs coding agents on throwaway boxd VMs. Each runs in a
+// tab of the VM's Rex session. A laptop or phone can watch it.
 //
 //	kovan up NAME                  VM NAME from the repo's snapshot, ready for agents
 //	kovan run NAME AGENT [TASK]    AGENT (claude or agy) on it, TASK its first message, - reads stdin
@@ -10,10 +9,10 @@
 //	kovan wait NAME [TAB]          until the agent stops working
 //	kovan screen NAME [TAB]        what the agent's tab shows
 //
-// Run it in a repo: VMs start from the boxd snapshot REPO-base, with the
-// repo in /home/boxd/REPO. up and rm are idempotent; run starts one
-// more agent each time. TAB is a tab's label from ls; with none, send,
-// wait and screen pick the VM's only agent.
+// Run it in a repo. VMs start from the boxd snapshot REPO-base, with the
+// repo in /home/boxd/REPO. up and rm are idempotent. run starts one more
+// agent each time. With no TAB, send, wait and screen pick the VM's only
+// agent.
 package main
 
 import (
@@ -41,8 +40,6 @@ func main() {
 	os.Exit(run(ctx, os.Args[1:], cfg, os.Stdin, os.Stdout, os.Stderr))
 }
 
-// agentRules are the files agents read from home. Each goes to the same
-// path on the VM.
 var agentRules = []string{".agents/AGENTS.md", ".claude/CLAUDE.md", ".gemini/GEMINI.md", ".codex/AGENTS.md"}
 
 func defaults(top, home string, readFile func(string) ([]byte, error)) petek.Config {
@@ -151,10 +148,8 @@ func command(ctx context.Context, args []string, cfg petek.Config, stdin io.Read
 		if err != nil {
 			return err
 		}
-		// The Rex app shows another host's sessions only once you switch
-		// to it; nothing outside the app can switch it yet. Host is a
-		// label in the app's host list, not an address: the connect box
-		// needs Endpoint.
+		// Nothing outside the Rex app can switch hosts yet. Host is a label
+		// in the app's host list. The connect box needs Endpoint.
 		_, _ = fmt.Fprintf(stdout, "%swatch it in the Rex app:\n  Switch Host: %s\n  or connect to: %s\n", info, vm.Host(), vm.Endpoint())
 	case cmd == "ls" && len(args) == 0:
 		fleet, err := petek.List(ctx)
@@ -179,7 +174,6 @@ func command(ctx context.Context, args []string, cfg petek.Config, stdin io.Read
 		if err != nil {
 			return err
 		}
-		// Send returns at once and prints nothing. kovan wait prints the answer.
 		if err := tab.Send(ctx, message); err != nil {
 			return err
 		}
@@ -209,9 +203,8 @@ func command(ctx context.Context, args []string, cfg petek.Config, stdin io.Read
 	return nil
 }
 
-// text is a TASK or MESSAGE argument: arg itself, or stdin if arg is -.
-// A heredoc ends in a newline, which the agent would get as an empty
-// line. So trailing newlines go.
+// text reads stdin if arg is -. It drops trailing newlines. A heredoc's
+// would reach the agent as an empty line.
 func text(arg string, stdin io.Reader) (string, error) {
 	if arg == "-" {
 		b, err := io.ReadAll(stdin)
@@ -223,7 +216,6 @@ func text(arg string, stdin io.Reader) (string, error) {
 	return strings.TrimRight(arg, "\n"), nil
 }
 
-// tabLabel is TAB from NAME [TAB], or "" for the VM's only agent.
 func tabLabel(args []string) string {
 	if len(args) == 2 {
 		return args[1]

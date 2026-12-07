@@ -26,7 +26,6 @@ func TestOnlyAgentWithNoAgent(t *testing.T) {
 	}
 }
 
-// Two agents are not a missing tab: the caller must name one.
 func TestOnlyAgentWithTwoAgents(t *testing.T) {
 	_, err := onlyAgent("feat-a", []rex.BlockInfo{{Label: "shell"}, {Label: "claude"}, {Label: "agy"}})
 	assert.EqualText(t, fmt.Sprint(err), "feat-a has agents claude, agy: name one")

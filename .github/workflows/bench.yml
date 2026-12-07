@@ -65,7 +65,7 @@ jobs:
             internal/matrix/**
             internal/mutant/**
             internal/mutant/arid/**
-            internal/mutant/unused/**
+            internal/mutant/orphan/**
             internal/mutate/**
             internal/mutate/baseline/**
             internal/mutate/cache/**

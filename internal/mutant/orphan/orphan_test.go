@@ -1,4 +1,4 @@
-package unused_test
+package orphan_test
 
 import (
 	"go/ast"
@@ -10,7 +10,7 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/ibrhmkoz/alel/internal/mutant/unused"
+	"github.com/ibrhmkoz/alel/internal/mutant/orphan"
 )
 
 var (
@@ -55,7 +55,7 @@ func orphans(t *testing.T, src, snippet string) string {
 	if piece == nil {
 		t.Fatalf("no node reads %q", snippet)
 	}
-	exprs, ok := unused.Of(file, info).Orphans(piece)
+	exprs, ok := orphan.Of(file, info).Orphans(piece)
 	switch {
 	case !ok:
 		return "not possible"
@@ -210,7 +210,7 @@ func TestAFileWithNoUsesOrphansNothing(t *testing.T) {
 	if got := orphans(t, src, "println(1)"); got != "none" {
 		t.Errorf("got %q, want none", got)
 	}
-	var zero unused.Uses
+	var zero orphan.Uses
 	if exprs, ok := zero.Orphans(&ast.BadStmt{}); len(exprs) != 0 || !ok {
 		t.Errorf("zero Uses: %v, %v", exprs, ok)
 	}

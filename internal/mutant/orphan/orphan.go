@@ -1,10 +1,10 @@
-// Package unused finds the variables and imports that removing a piece of Go
+// Package orphan finds the variables and imports that removing a piece of Go
 // code would leave unused, which Go rejects: "declared and not used",
 // "imported and not used".
 //
 // A caller that deletes or replaces a node asks Orphans what to write
 // instead to keep them used, such as _ = x.
-package unused
+package orphan
 
 import (
 	"go/ast"

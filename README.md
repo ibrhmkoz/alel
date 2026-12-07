@@ -99,7 +99,7 @@ Defaults come from measurements on 10 libraries and 3 services (`make measuremen
 | `internal/matrix` | The kill matrix as data: three tables, verdicts, merging, and ndjson I/O (`Read`) |
 | `internal/mutant` | Finds mutants (`Find`) and tags equivalent and arid ones |
 | `internal/mutant/arid` | Finds the spans of a Go file no one writes a test for: logging, metrics, tracing, capacity hints |
-| `internal/mutant/unused` | Finds the variables and imports that removing a piece of code would leave unused |
+| `internal/mutant/orphan` | Finds the variables and imports that removing a piece of code would leave unused |
 | `internal/mutate` | Runs mutation testing across Go packages and merges their matrices (`Runner`) |
 | `internal/mutate/baseline` | Finds which tests are stable, how long they take, and what they reach (`Measure`) |
 | `internal/mutate/cache` | Keeps verdicts of a package between runs and plans what still holds (`Store`) |

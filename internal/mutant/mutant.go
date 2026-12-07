@@ -19,7 +19,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/ibrhmkoz/alel/internal/mutant/arid"
-	"github.com/ibrhmkoz/alel/internal/mutant/unused"
+	"github.com/ibrhmkoz/alel/internal/mutant/orphan"
 )
 
 type Operator string
@@ -156,7 +156,7 @@ func firstLine(s string) string {
 func Find(fset *token.FileSet, file *ast.File, src []byte, info *types.Info) []Mutant {
 	f := finder{fset: fset, src: src, info: info}
 	f.indexFacts(file)
-	f.uses = unused.Of(file, info)
+	f.uses = orphan.Of(file, info)
 	ast.Inspect(file, f.visit)
 	slices.SortStableFunc(f.found, func(a, b Mutant) int { return a.Pos.Offset - b.Pos.Offset })
 	f.markArid(file)
@@ -243,7 +243,7 @@ type finder struct {
 	found []Mutant
 	// uses holds where each local variable and each import of the file is
 	// used, so that a mutant that removes the last use can keep it.
-	uses    unused.Uses
+	uses    orphan.Uses
 	parents map[ast.Expr]*ast.BinaryExpr
 	// indices holds the index variables of for i := range loops over a
 	// slice, array, string or integer that nothing writes to after the

@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -638,5 +639,110 @@ func TestRunWithoutAnIgnoreDirectiveIgnoresNothing(t *testing.T) {
 	}
 	if len(m.Ignored) != 0 {
 		t.Errorf("Ignored = %+v, want none: the comment is not a directive", m.Ignored)
+	}
+}
+
+const twoFunctionsGo = `package two
+
+func Double(n int) int { return n * 2 }
+
+func Triple(n int) int { return n * 3 }
+`
+
+const twoFunctionsTestGo = `package two
+
+import "testing"
+
+func TestDouble(t *testing.T) {
+	if Double(2) != 4 {
+		t.Fatal("double")
+	}
+}
+
+func TestTriple(t *testing.T) {
+	if Triple(2) != 6 {
+		t.Fatal("triple")
+	}
+}
+`
+
+// Select runs a test against a mutant only if the baseline saw the test
+// reach the function that holds the mutant.
+func TestSelectSkipsTestsThatNeverReachedTheMutantsFunction(t *testing.T) {
+	dir := module(t, map[string]string{"two.go": twoFunctionsGo, "two_test.go": twoFunctionsTestGo})
+	opts := fast
+	opts.Kill = kill.Policy{FailFast: true, Infect: false, TimeoutPad: 500 * time.Millisecond}
+	pending, err := pipeline.Run(t.Context(), load(t, dir), opts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	m, err := pending.Settle(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, res := range m.Results {
+		name := m.Tests[res.TestID-1].Name
+		line := m.Mutants[res.MutantID-1].Line
+		if name == "TestDouble" && line == 5 || name == "TestTriple" && line == 3 {
+			t.Errorf("%s ran against a mutant on line %d, in the function it never reached", name, line)
+		}
+	}
+	if len(m.Results) == 0 {
+		t.Fatal("no results")
+	}
+}
+
+// Pick sees how many tests reached each candidate and how many infected it.
+// Without Select the baseline records no reach, and both are -1.
+func TestPickSeesTheReachOfEachCandidate(t *testing.T) {
+	for _, tt := range []struct {
+		name       string
+		withSelect bool
+		want       string
+	}{
+		{"with Select", true, "n * 2 → n / 2: reached 1 infected 1\nn * 3 → n / 3: reached 1 infected 1\n"},
+		{"without Select", false, "n * 2 → n / 2: reached -1 infected -1\nn * 3 → n / 3: reached -1 infected -1\n"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			dir := module(t, map[string]string{"two.go": twoFunctionsGo, "two_test.go": twoFunctionsTestGo})
+			opts := fast
+			opts.Select = tt.withSelect
+			var seen []string
+			var mu sync.Mutex
+			opts.Pick = func(cs []pipeline.Candidate) int {
+				mu.Lock()
+				defer mu.Unlock()
+				for _, c := range cs {
+					if c.Mutated == "n / 2" || c.Mutated == "n / 3" {
+						seen = append(seen, fmt.Sprintf("%s → %s: reached %d infected %d\n", c.Original, c.Mutated, c.Reached, c.Infected))
+					}
+				}
+				return 0
+			}
+			pending, err := pipeline.Run(t.Context(), load(t, dir), opts)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err := pending.Settle(t.Context()); err != nil {
+				t.Fatal(err)
+			}
+			slices.Sort(seen)
+			assert.EqualText(t, strings.Join(seen, ""), tt.want)
+		})
+	}
+}
+
+// The reach of each test is recorded in a directory under Work. When that
+// directory cannot be made, the run fails.
+func TestRunFailsWhenItCannotMakeTheReachDirectory(t *testing.T) {
+	dir := module(t, map[string]string{"two.go": twoFunctionsGo, "two_test.go": twoFunctionsTestGo})
+	work := t.TempDir()
+	if err := os.WriteFile(filepath.Join(work, "example.com_disc.reach"), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	opts := fast
+	opts.Work = work
+	if _, err := pipeline.Run(t.Context(), load(t, dir), opts); err == nil {
+		t.Fatal("Run succeeded, want the error of the reach directory")
 	}
 }

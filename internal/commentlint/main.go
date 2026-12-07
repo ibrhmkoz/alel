@@ -1,9 +1,10 @@
 // Command commentlint checks the shape of Go comments against ADR-0017.
 //
-//	go run ./internal/commentlint [dir ...]
+//	go run ./internal/commentlint [-all] [dir ...]
 //
 // It prints file:line: [check] message for each finding and exits 1 if
-// there is one. With no dir it walks the current directory.
+// there is one. With no dir it walks the current directory. -all also
+// checks the directories that the allowlist skips.
 package main
 
 import (
@@ -16,6 +17,10 @@ import (
 
 func main() {
 	roots := os.Args[1:]
+	all := len(roots) > 0 && roots[0] == "-all"
+	if all {
+		roots = roots[1:]
+	}
 	if len(roots) == 0 {
 		roots = []string{"."}
 	}
@@ -32,7 +37,7 @@ func main() {
 				}
 				return nil
 			}
-			if !strings.HasSuffix(name, ".go") || notYetChecked(filepath.ToSlash(filepath.Dir(path))) {
+			if !strings.HasSuffix(name, ".go") || (!all && notYetChecked(filepath.ToSlash(filepath.Dir(path)))) {
 				return nil
 			}
 			src, err := os.ReadFile(path)

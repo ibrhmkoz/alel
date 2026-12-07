@@ -1,5 +1,5 @@
 // Package schemata builds many mutants into one Go source file. Each mutant
-// is switched on at run time by its id. One build serves every mutant
+// switches on at run time by its id. One build serves every mutant
 // (mutant schemata: Untch, Offutt and Harrold, ISSTA 1993).
 //
 // Embed rewrites a file. Runtime is the Go source the rewritten files call.
@@ -103,6 +103,8 @@ func (e *embedder) cloned(file *ast.File) string {
 	at := 0
 	for _, d := range file.Decls {
 		fd, ok := d.(*ast.FuncDecl)
+		// Both bodies would declare each label, and a label cannot be
+		// declared twice in one function.
 		if !ok || fd.Body == nil || labeled(fd.Body) || redeclares(fd) {
 			continue
 		}
@@ -125,6 +127,8 @@ func (e *embedder) cloned(file *ast.File) string {
 		b.WriteString(e.inside(span{at, lb + 1}))
 		fmt.Fprintf(&b, " if _mutOff(%d, %d) {", lo, hi)
 		b.Write(e.src[lb+1 : rb])
+		// Line directives keep the mutated copy and the rest of the file on
+		// their original lines.
 		fmt.Fprintf(&b, "} else {/*line %s:%d:%d*/", open.Filename, open.Line, open.Column+1)
 		// text, not inside: a body that is one site, {work()}, is that site.
 		b.WriteString(e.text(span{lb + 1, rb}))
@@ -186,7 +190,8 @@ type alt struct {
 	id int
 }
 
-// rank orders sites that share a span from outermost to innermost.
+// rank orders sites that share a span from outermost to innermost. A deleted
+// statement guards what it holds. A condition wraps its expression.
 func (s *site) rank() int {
 	switch {
 	case s.op == mutant.SDL: //alel:ignore >= is the same: no operator sorts after "SDL"
@@ -334,8 +339,8 @@ func (e *embedder) binary(n *ast.BinaryExpr, s *site) string {
 	case n.Op == token.LOR:
 		return fmt.Sprintf("_mutOr(%s, func() bool { return %s }, %d, %v)", x, y, s.id("&&"), e.pure(n.Y))
 	case slices.Contains(relational, n.Op) && !e.ordered(n.X) && !e.ordered(n.Y):
-		// Values without an order only swap == and !=, and maps, slices
-		// and funcs are not comparable: negate the comparison as written.
+		// Values without an order only swap == and !=. Maps, slices and funcs
+		// are not comparable. Negate the comparison as written.
 		return fmt.Sprintf("_mutNot(%s %s %s, %d)", x, n.Op, y, s.id(mutant.Negate(n.Op).String()))
 	case slices.Contains(relational, n.Op):
 		return fmt.Sprintf("_mutOrd(%s, %s, %s, %s)", x, y, relationalNames[slices.Index(relational, n.Op)], e.idArray(s, relational))
@@ -381,7 +386,7 @@ func (e *embedder) embeddable(m mutant.Mutant) bool {
 		// returns error. Only a function returning error takes it as is.
 		return types.Identical(e.results[n], types.Universe.Lookup("error").Type())
 	case *ast.AssignStmt:
-		// A switch is a statement: x += y in a for loop's post or an if's
+		// A switch is a statement. So x += y in a for loop's post or an if's
 		// init cannot become one.
 		return e.listed[n]
 	case *ast.BinaryExpr:
@@ -421,8 +426,7 @@ func (e *embedder) isBool(x ast.Expr) bool {
 	return t == types.Typ[types.Bool] || t == types.Typ[types.UntypedBool]
 }
 
-// unify reports whether one type parameter T can stand for both operands:
-// the same type, or one of them untyped.
+// unify reports whether one type parameter T can stand for both operands.
 func (e *embedder) unify(x, y ast.Expr) bool {
 	tx, ty := e.info.TypeOf(x), e.info.TypeOf(y)
 	return types.Identical(tx, ty) || untyped(tx) || untyped(ty)

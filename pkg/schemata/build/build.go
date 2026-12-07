@@ -21,7 +21,6 @@ import (
 	"github.com/ibrhmkoz/alel/pkg/schemata"
 )
 
-// maxAttempts is how many builds Schema makes before it gives up.
 const maxAttempts = 5
 
 // File is a source file of the package and where its mutants sit in the
@@ -50,8 +49,8 @@ type Mutant struct {
 type Input struct {
 	Fset    *token.FileSet
 	Info    *types.Info
-	Package string // the package's name, for the runtime file
-	Dir     string // the package's directory
+	Package string
+	Dir     string
 	Work    string // a directory for the files Schema writes
 	// OldGo is set for a module that declares Go older than 1.21. The
 	// generic helpers need a build constraint there.
@@ -72,7 +71,6 @@ type Result struct {
 	Bin string
 	// Embedded says, for each of Input.Mutants, whether it is in Bin.
 	Embedded []bool
-	// Attempts is how many builds ran.
 	Attempts int
 	// Output is the compiler's output of the last build, when Bin is "".
 	Output []byte

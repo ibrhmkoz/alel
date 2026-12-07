@@ -26,8 +26,6 @@ type pkg struct {
 	mutants []mutant.Mutant
 }
 
-// load writes files into a new module and finds the mutants of each in file
-// name order. keep filters them.
 func load(t *testing.T, files map[string]string, names []string, keep func(mutant.Mutant) bool) pkg {
 	t.Helper()
 	dir := t.TempDir()
@@ -242,8 +240,8 @@ func TestBuildFailsWhenTheWorkDirectoryIsAFile(t *testing.T) {
 
 func TestBuildDropsOnlyTheFileAndLineTheCompilerNames(t *testing.T) {
 	t.Parallel()
-	// The compiler blames b.go line 3. a.go also has a mutant on line 3.
-	// b.go has another on an earlier line.
+	// The compiler blames b.go line 5. Mutants on a.go line 3 and b.go line
+	// 3 stay.
 	p := load(t, map[string]string{
 		"a.go": "package p\n\nfunc A(x int) bool { return x < 5 }\n",
 		"b.go": "package p\n\nfunc Good(x int) bool { return x < 7 }\n\nfunc Bad(x int) bool { _mutOrd := 0; _ = _mutOrd; return x > 0 }\n",

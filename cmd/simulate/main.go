@@ -3,12 +3,11 @@
 //
 //	simulate -o docs/data docs/data/*/
 //
-// For each repository it writes a row to summary.ndjson (raw and dominator
-// counts) and, for each strategy, a row to strategies.ndjson: the share of
-// the cost it keeps and the dominator score of tests written against it.
-// Every strategy that drops mutants is paired with a control that picks as
-// many mutants at random, since selective mutation is only worth its
-// complexity if it beats that.
+// Each repository gets a row in summary.ndjson (raw and dominator counts).
+// Each strategy gets a row in strategies.ndjson: its share of the cost and
+// the dominator score of tests written against it.
+// A strategy that drops mutants has a control that picks as many at random.
+// Selective mutation is only worth its complexity if it beats the control.
 package main
 
 import (
@@ -83,11 +82,11 @@ func run(out string, seeds int, dirs []string) error {
 	return ndjson.WriteFile(filepath.Join(out, "strategies.ndjson"), outs)
 }
 
-// repo is one repository's kill matrix with the mutants that did not
-// compile left out: a mutation tool would report nothing for them.
+// repo is one repository's kill matrix without the mutants that did not
+// compile. A mutation tool would report nothing for them.
 type repo struct {
 	name     string
-	mutants  []matrix.Mutant // compiled only; index i is mutant i of matrix
+	mutants  []matrix.Mutant // compiled only. Index i is mutant i of matrix.
 	all      int
 	cost     []float64 // build plus test time of mutant i
 	killable int
@@ -175,7 +174,7 @@ func (rp *repo) summary() summary {
 type strategy struct {
 	name string
 	pick func(r *rand.Rand) []int
-	// random strategies draw a new pick each time; fixed ones draw once.
+	// Random strategies draw a new pick each time. Fixed ones draw once.
 	random bool
 }
 

@@ -62,8 +62,8 @@ func TestNextBadTag(t *testing.T) {
 }
 
 func TestPlan(t *testing.T) {
-	// A mutant that drops gitIn's Dir runs git in the working directory;
-	// one of its own keeps git init out of the source tree.
+	// The working directory is a temp dir of its own. A mutant that drops
+	// gitIn's Dir then runs git there, not in the source tree.
 	t.Chdir(t.TempDir())
 	dir := t.TempDir()
 	git := gitIn(dir)
@@ -104,8 +104,7 @@ func TestPlan(t *testing.T) {
 	must("tag", "-a", "v0.2.0", "-m", "v0.2.0")
 	commitFile("c.go", "quiet again\n\nRelease: none")
 	step("none since v0.2.0")
-	// A squash merge leaves each commit's line in the body, then its own
-	// trailers.
+	// A squash merge leaves each commit's line in the body, then its own trailers.
 	commitFile("d.go", "squash (#3)\n\n* one\n\nRelease: none\n\n* two\n\nRelease: minor\n\nCo-Authored-By: x <x@example.com>")
 	step("a squashed minor")
 	assert.EqualText(t, b.String(), `

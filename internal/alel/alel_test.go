@@ -58,7 +58,7 @@ func TestChooseReturnsIgnoredLines(t *testing.T) {
 	keep, ignored := choose(Options{}, "/src/p.go", ms)
 	assert.EqualText(t, fmt.Sprint(keep, ignored), "[0] [1 2]")
 
-	// -arid runs them, so nothing is left out.
+	// -arid runs them. Nothing is left out.
 	keep, ignored = choose(Options{Arid: true}, "/src/p.go", ms)
 	assert.EqualText(t, fmt.Sprint(keep, ignored), "[0 1 2 3] []")
 
@@ -362,7 +362,6 @@ func TestRunKeepsVerdictsInTheCacheDirUnlessToldNotTo(t *testing.T) {
 	}
 }
 
-// The first candidate is an untaken branch too: it is the pick.
 func TestPickTakesAnUntakenBranchThatComesFirst(t *testing.T) {
 	cs := []mutate.Candidate{
 		{Path: "/src/p.go", Line: 7, Operator: "COR", Original: "ok", Mutated: "true", Reached: 3, Infected: 0},
@@ -407,7 +406,6 @@ func TestRunListsTheGeneratedFilesOfTheDiffOnly(t *testing.T) {
 	assert.EqualText(t, fmt.Sprint(len(m.Skipped)), "0")
 }
 
-// The packages given are the ones built: the file's own package is not added.
 func TestExplainTakesThePackagesItIsGiven(t *testing.T) {
 	dir, err := filepath.Abs("../../pkg/mutate/testdata")
 	if err != nil {

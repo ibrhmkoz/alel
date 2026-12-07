@@ -1,10 +1,10 @@
 // Command release prints the tag the next release takes, or nothing
 // when the commits since the last tag need none.
 //
-// Each commit since the last v* tag asks for a level: the highest of its
-// "Release:" lines (major, minor, patch or none), wherever they are in the
-// message, since a squash merge keeps each commit's line in its body but
-// not as a trailer; with none, patch when it touches more than docs/ and
+// Each commit since the last v* tag asks for a level. It is the highest of
+// its "Release:" lines (major, minor, patch or none), anywhere in the message.
+// A squash merge keeps each commit's line in the body, not as a trailer.
+// A commit with no line asks for patch if it touches more than docs/ and
 // Markdown, else none. The release bumps by the highest level asked for.
 //
 //	go run ./internal/release
@@ -69,8 +69,8 @@ func releases(msg string) []string {
 	return rs
 }
 
-// next is the tag after last for commits, false when they need no release
-// or last is no vMAJOR.MINOR.PATCH tag. With no tag yet, last is v0.0.0.
+// next returns the tag after last, or false when commits need no release
+// or last is no vMAJOR.MINOR.PATCH tag. An empty last means v0.0.0.
 func next(last string, commits []commit) (string, bool) {
 	if last == "" {
 		last = "v0.0.0"
@@ -116,7 +116,7 @@ func gitIn(dir string) run {
 }
 
 func plan(git run) (string, bool, error) {
-	// With no tag yet describe fails and prints nothing: last is "".
+	// With no tag yet, describe fails and prints nothing. Then last is "".
 	last, _ := git("describe", "--tags", "--abbrev=0", "--match", "v[0-9]*")
 	rng := "HEAD"
 	if last != "" {
@@ -138,9 +138,9 @@ func plan(git run) (string, bool, error) {
 
 func main() {
 	tag, ok, err := plan(gitIn("."))
-	if err != nil { //alel:ignore main only reports plan's error, which TestPlan covers
+	if err != nil { //alel:ignore main only reports plan's error, covered by TestPlan
 		fmt.Fprintln(os.Stderr, "release:", err)
-		os.Exit(1) //alel:ignore as above
+		os.Exit(1) //alel:ignore
 	}
 	if ok {
 		fmt.Println(tag)

@@ -88,8 +88,6 @@ func TestExplainNoTestReachesLine(t *testing.T) {
 	`)
 }
 
-// A mutant built on its own runs every test, so the tests that ran say
-// nothing about who reaches the line.
 func TestExplainMutantBuiltOnItsOwn(t *testing.T) {
 	m := &matrix.Matrix{
 		Mutants: []matrix.Mutant{

@@ -12,8 +12,8 @@ import (
 	"github.com/ibrhmkoz/alel/pkg/matrix"
 )
 
-// parseExplainTarget splits "file:line" into the file's absolute path, relative
-// paths taken from dir, and the line.
+// parseExplainTarget splits "file:line" into an absolute file and the line.
+// A relative file is taken from dir.
 func parseExplainTarget(dir, s string) (file string, line int, err error) {
 	i := strings.LastIndex(s, ":")
 	if i <= 0 {
@@ -31,9 +31,9 @@ func parseExplainTarget(dir, s string) (file string, line int, err error) {
 }
 
 // explain lists the tests that reach file:line in the baseline and how
-// each fared against every mutant on the line. A mutant built on its own
-// (not Schema) runs every test whether it reaches the line or not, so
-// only schema mutants say who reaches it.
+// each fared against every mutant on the line.
+// A mutant built on its own (not Schema) runs every test either way.
+// Only schema mutants say who reaches the line.
 func explain(m *matrix.Matrix, root string, read func(path string) ([]byte, error), file string, line int) string {
 	rel, err := filepath.Rel(root, file)
 	if err != nil { //alel:ignore root and file are both absolute
@@ -110,8 +110,8 @@ func plural(n int, one, many string) string {
 }
 
 // explainAt runs the tests against the mutants of target's line only, in
-// the module at dir, and returns explain's answer. Without packages given
-// it builds only the target's own. The working tree is not touched.
+// the module at dir, and returns explain's answer. Without patterns it
+// builds only the target's package. The working tree is not touched.
 func explainAt(ctx context.Context, o alel.Options, dir, target string, patterns []string) (string, error) {
 	file, line, err := parseExplainTarget(dir, target)
 	if err != nil {
@@ -124,18 +124,18 @@ func explainAt(ctx context.Context, o alel.Options, dir, target string, patterns
 	return explain(m, dir, os.ReadFile, file, line), nil
 }
 
-func runExplain(ctx context.Context, o alel.Options, verbose bool, target string, patterns []string) error { //alel:ignore CLI driver wiring; explainAt is tested
+func runExplain(ctx context.Context, o alel.Options, verbose bool, target string, patterns []string) error { //alel:ignore CLI wiring, tested through explainAt
 	cwd, err := os.Getwd()
-	if err != nil { //alel:ignore as above
-		return err //alel:ignore as above
+	if err != nil { //alel:ignore
+		return err //alel:ignore
 	}
-	if verbose { //alel:ignore as above
-		o.Log = os.Stderr //alel:ignore as above
+	if verbose { //alel:ignore
+		o.Log = os.Stderr //alel:ignore
 	}
 	out, err := explainAt(ctx, o, cwd, target, patterns)
-	if err != nil { //alel:ignore as above
-		return err //alel:ignore as above
+	if err != nil { //alel:ignore
+		return err //alel:ignore
 	}
-	fmt.Print(out) //alel:ignore as above
+	fmt.Print(out) //alel:ignore
 	return nil
 }

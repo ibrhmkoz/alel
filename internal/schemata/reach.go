@@ -8,7 +8,7 @@ import (
 )
 
 // Reach is what a test run recorded when a built program was asked to write
-// a reach file (ReachEnvVar): which mutants' sites ran, and which of those
+// a reach file (Env.Reach): which mutants' sites ran, and which of those
 // mutants would have changed a value there. The zero value is a run that
 // reached nothing.
 type Reach struct {

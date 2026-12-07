@@ -55,7 +55,10 @@ type Input struct {
 	Work    string // a directory for the files Schema writes
 	// OldGo is set for a module that declares a Go version older than 1.21:
 	// the generic helpers need a build constraint to be callable.
-	OldGo   bool
+	OldGo bool
+	// Env names the variables the built binary reads. The caller runs it with
+	// the same Env's Vars.
+	Env     schemata.Env
 	Files   []File
 	Mutants []Mutant
 	// Build builds the test binary of Dir at bin, with the overlay file,
@@ -116,7 +119,7 @@ func Schema(ctx context.Context, in Input) (Result, error) {
 			}
 			replace[f.Name] = out
 		}
-		replace[filepath.Join(in.Dir, "zz_mutant_runtime.go")] = schemata.Runtime(in.Package)
+		replace[filepath.Join(in.Dir, "zz_mutant_runtime.go")] = schemata.Runtime(in.Package, in.Env)
 		overlayFile, err := overlay.Write(in.Work, replace)
 		if err != nil {
 			return Result{}, err

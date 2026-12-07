@@ -556,6 +556,10 @@ func keep(m *matrix.Matrix, firstMutant int, ok func(matrix.Mutant) bool) []matr
 	return left
 }
 
+// alelEnv names the variables alel's schema binaries read. It is a stand-in:
+// the next step threads it in from Options.
+var alelEnv = schemata.Env{Active: "ALEL", Reach: "ALEL_REACH"}
+
 // buildSchema builds pkg's test binary with every mutant it can embed and
 // marks those mutants Schema. When the build cannot be made to work, it
 // returns "" and every mutant builds on its own.
@@ -570,6 +574,7 @@ func (r runner) buildSchema(ctx context.Context, pkg *packages.Package, dir, tmp
 		// An empty version compares as below any other.
 		OldGo: pkg.Module == nil || version.Compare("go"+pkg.Module.GoVersion, "go1.21") < 0, //alel:ignore != is the same in effect: the shim on a newer module changes nothing
 		Build: r.build,
+		Env:   alelEnv,
 	}
 	for _, s := range sources {
 		in.Files = append(in.Files, build.File{Name: s.name, Src: s.src, AST: s.file, Find: s.find})
@@ -687,17 +692,14 @@ func (r runner) run(ctx context.Context, dir, bin, top string, limit time.Durati
 
 func (r runner) runBatch(ctx context.Context, dir, bin string, tops []string, limit time.Duration, id int) gotest.Report {
 	defer r.Gate()()
-	env := []string{fmt.Sprintf("%s=%d", schemata.EnvVar, id)}
+	env := alelEnv.Vars(id, "")
 	// With one test, failfast would only skip the subtests after a failure,
 	// once the mutant is killed.
 	return gotest.Run(ctx, bin, gotest.Options{Dir: dir, Tests: tops, Limit: limit, Env: env, FailFast: len(tops) > 1}) //alel:ignore as above
 }
 
 func run(ctx context.Context, dir, bin, top string, limit time.Duration, id int, reach string) gotest.Report {
-	env := []string{fmt.Sprintf("%s=%d", schemata.EnvVar, id)}
-	if reach != "" {
-		env = append(env, schemata.ReachEnvVar+"="+reach)
-	}
+	env := alelEnv.Vars(id, reach)
 	return gotest.Run(ctx, bin, gotest.Options{Dir: dir, Tests: []string{top}, Limit: limit, Env: env})
 }
 

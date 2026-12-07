@@ -19,7 +19,7 @@ import (
 
 // The fixture is one test binary whose tests do what a plan file in their
 // working directory says: each line is "TestName mutantID action", and the
-// mutant that is switched on is the one named in the ALEL environment
+// mutant that is switched on is the one named in the KILL_MUTANT environment
 // variable, 0 for the original code. An action is fail, sleep (past any
 // limit), crash, failfirst (fail the first time in this directory),
 // failtwice, sleepfirst (sleep the first time), sleepthenfail (sleep the
@@ -36,7 +36,7 @@ import (
 )
 
 func init() {
-	id, _ := strconv.Atoi(os.Getenv("ALEL"))
+	id, _ := strconv.Atoi(os.Getenv("KILL_MUTANT"))
 	plan, _ := os.ReadFile("plan.txt")
 	if strings.Contains(string(plan), "INIT "+strconv.Itoa(id)+" crash") {
 		os.Exit(3)
@@ -44,7 +44,7 @@ func init() {
 }
 
 func act(t *testing.T, name string) {
-	id, _ := strconv.Atoi(os.Getenv("ALEL"))
+	id, _ := strconv.Atoi(os.Getenv("KILL_MUTANT"))
 	plan, _ := os.ReadFile("plan.txt")
 	for _, line := range strings.Split(string(plan), "\n") {
 		f := strings.Fields(line)
@@ -158,7 +158,7 @@ func runner(t *testing.T, plan string) kill.Runner {
 	if err := os.WriteFile(filepath.Join(dir, "plan.txt"), []byte(plan), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	env := func(id int) []string { return []string{fmt.Sprintf("%s=%d", schemata.EnvVar, id)} }
+	env := func(id int) []string { return []string{fmt.Sprintf("KILL_MUTANT=%d", id)} }
 	return kill.Runner{
 		Run: func(ctx context.Context, top string, limit time.Duration, id int) gotest.Report {
 			return gotest.Run(ctx, bin, gotest.Options{Dir: dir, Tests: []string{top}, Limit: limit, Env: env(id)})

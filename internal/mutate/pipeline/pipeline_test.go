@@ -541,13 +541,14 @@ func TestLogWritesDoNotOverlap(t *testing.T) {
 
 func TestRunKeepsPickedMutantsAndIgnoredLines(t *testing.T) {
 	dir := module(t, map[string]string{
-		"discount.go":      strings.Replace(discountGo, "return price - 20", "return price - 20 //alel:ignore math", 1),
+		"discount.go":      strings.Replace(discountGo, "return price - 20", "return price - 20 //tool:ignore math", 1),
 		"discount_test.go": discountTestGo,
 	})
 	opts := fast
+	opts.Ignore = "tool:ignore"
 	opts.Choose = func(_ string, ms []mutant.Mutant) (keep, ignored []int) {
 		for i, mu := range ms {
-			if mu.Arid == "alel:ignore" {
+			if mu.Arid == "tool:ignore" {
 				ignored = append(ignored, i)
 				continue
 			}
@@ -569,5 +570,34 @@ func TestRunKeepsPickedMutantsAndIgnoredLines(t *testing.T) {
 	}
 	if len(m.Ignored) == 0 || m.Ignored[0].Reason != "math" {
 		t.Errorf("Ignored = %+v, want reason %q", m.Ignored, "math")
+	}
+}
+
+func TestRunWithoutAnIgnoreDirectiveIgnoresNothing(t *testing.T) {
+	dir := module(t, map[string]string{
+		"discount.go":      strings.Replace(discountGo, "return price - 20", "return price - 20 //tool:ignore math", 1),
+		"discount_test.go": discountTestGo,
+	})
+	opts := fast
+	opts.Choose = func(_ string, ms []mutant.Mutant) (keep, ignored []int) {
+		for i, mu := range ms {
+			if mu.Arid == "tool:ignore" {
+				ignored = append(ignored, i)
+				continue
+			}
+			keep = append(keep, i)
+		}
+		return keep, ignored
+	}
+	pending, err := pipeline.Run(t.Context(), load(t, dir), opts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	m, err := pending.Settle(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(m.Ignored) != 0 {
+		t.Errorf("Ignored = %+v, want none: the comment is not a directive", m.Ignored)
 	}
 }

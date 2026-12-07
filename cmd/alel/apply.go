@@ -15,6 +15,7 @@ import (
 
 	"golang.org/x/tools/go/packages"
 
+	"github.com/ibrhmkoz/alel/internal/alel"
 	"github.com/ibrhmkoz/alel/internal/mutant"
 )
 
@@ -43,8 +44,10 @@ func apply(ctx context.Context, dir, target string, force bool) (string, error) 
 	if err != nil { //alel:ignore load found the file a moment ago
 		return "", err //alel:ignore as above
 	}
+	found := mutant.Find(pkg.Fset, f, src, pkg.TypesInfo)
+	mutant.MarkIgnored(pkg.Fset, f, src, found, alel.IgnoreDirective)
 	var cands []mutant.Mutant
-	for _, m := range mutant.Find(pkg.Fset, f, src, pkg.TypesInfo) {
+	for _, m := range found {
 		if m.Pos.Line == line && m.Equivalent == "" {
 			cands = append(cands, m)
 		}

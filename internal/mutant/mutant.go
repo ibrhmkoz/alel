@@ -204,35 +204,49 @@ func (f *finder) markErrorPaths(file *ast.File) {
 // holding its change, or with alel:ignore when its line asks for it.
 func (f *finder) markArid(file *ast.File) {
 	spans := arid.Find(f.fset, file, f.info)
+	for i := range f.found {
+		m := &f.found[i]
+		m.Arid = spans.Why(m.start, m.end)
+	}
+	MarkIgnored(f.fset, file, f.src, f.found, "alel:ignore")
+}
+
+// MarkIgnored tags each of mutants, as Find returned them for file and src,
+// whose line carries a comment holding directive: Arid becomes directive and
+// IgnoreReason the text after it. It replaces any Arid tag Find gave. A
+// comment alone on its lines marks the line after it. An empty directive
+// marks nothing.
+func MarkIgnored(fset *token.FileSet, file *ast.File, src []byte, mutants []Mutant, directive string) {
+	if directive == "" {
+		return
+	}
 	ignored := map[int]string{}
 	for _, g := range file.Comments {
 		for _, c := range g.List {
-			if !strings.Contains(c.Text, "alel:ignore") {
+			if !strings.Contains(c.Text, directive) {
 				continue
 			}
-			pos, end := f.fset.Position(c.Pos()), f.fset.Position(c.End())
+			pos, end := fset.Position(c.Pos()), fset.Position(c.End())
 			line := pos.Line
 			// A comment alone on its lines marks the line after it. A block
 			// comment with code after it on the same line marks that line.
-			before := string(f.src[pos.Offset-pos.Column+1 : pos.Offset])
-			after, _, _ := strings.Cut(string(f.src[end.Offset:]), "\n")
+			before := string(src[pos.Offset-pos.Column+1 : pos.Offset])
+			after, _, _ := strings.Cut(string(src[end.Offset:]), "\n")
 			if strings.TrimSpace(before) == "" && strings.TrimSpace(after) == "" {
 				line = end.Line + 1
 			}
 			// The reason is printed on one line. So a block comment's line
 			// breaks become spaces.
-			text := c.Text[strings.Index(c.Text, "alel:ignore")+len("alel:ignore"):]
+			text := c.Text[strings.Index(c.Text, directive)+len(directive):]
 			ignored[line] = strings.Join(strings.Fields(strings.TrimSuffix(text, "*/")), " ")
 		}
 	}
-	for i := range f.found {
-		m := &f.found[i]
+	for i := range mutants {
+		m := &mutants[i]
 		if reason, ok := ignored[m.Pos.Line]; ok {
-			m.Arid = "alel:ignore"
+			m.Arid = directive
 			m.IgnoreReason = reason
-			continue
 		}
-		m.Arid = spans.Why(m.start, m.end)
 	}
 }
 

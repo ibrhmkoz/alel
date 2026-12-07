@@ -33,11 +33,11 @@ Moved packages keep their names unless leaving a parent directory makes the name
 | `internal/mutant` | `pkg/mutant` | Moved by ADR-0015: `MarkIgnored` takes the directive, so no alel name is left. The 5 `schemata` seams (`Change`, `Fit`, `Relational`, `Arithmetic`, `Negate`) and the heuristic tags are accepted as API. |
 | `internal/schemata` | `pkg/schemata` | Moved by ADR-0015: `Env` names the variables `Runtime` writes. `Embed`'s `ids` stay tied to `mutant.Find`'s order, which is now `pkg/mutant`. |
 | `internal/schemata/build` | `pkg/schemata/build` | Moved by ADR-0015: imports only `pkg/schemata`, `pkg/overlay`. `File.Find` mirrors `Embed`'s index map. |
-| `internal/mutate/cache` | `internal/mutate/cache` | No alel concept or `internal/` deps, but its `Replay`/`Reuse` API is tied to `pipeline`'s `TestID: 0` synthetic-result protocol (open shift bug) and `Pick` subsetting, and `pkg/cache` is too generic alone. |
+| `internal/mutate/cache` | `pkg/filecache` + `pkg/replay` | Reworked by ADR-0016: the disk half (JSON per key, atomic write, torn file is a miss) is `pkg/filecache`, stdlib only. The verdict half is `pkg/replay`, on top of it. A replayed verdict is `Mutant.Verdict` with no result, so no `TestID: 0` is left. |
 | `internal/mutate/baseline` | `pkg/baseline` | Moved once `pkg/schemata` moved (ADR-0015): clean API, no alel name. |
 | `internal/mutate/kill` | `pkg/kill` | Moved once `pkg/schemata` moved (ADR-0015): clean API, no alel name. |
-| `internal/mutate/pipeline` | `internal/mutate/pipeline` | Imports `internal/mutate/cache`; wide 15-field `Options` orchestration surface. |
-| `internal/mutate` | `internal/mutate` | Imports `internal/mutate/cache` and `internal/mutate/pipeline`; 12-knob multi-package runner. |
+| `internal/mutate/pipeline` | `pkg/mutate` | Folded into `mutate` by ADR-0016 (`Runner.Package`); the 15-field `Options` and its wiring fields are gone. |
+| `internal/mutate` | `pkg/mutate` | Moved by ADR-0016: `Runner` takes `Schema` and `Filter`, so no alel name or silent no-op knob is left. Imports only `pkg/`. |
 | `internal/alel` | `internal/alel` | Alel's own product policy (R2b `pick`, fast-mode defaults, `<UserCacheDir>/alel`, `"alel:ignore"`, `ALEL` / `ALEL_REACH`). |
 | `internal/release` | `internal/release` | `package main` script encoding this repo's `"Release:"` commit convention; not an importable library. |
 
@@ -47,14 +47,14 @@ Moved packages keep their names unless leaving a parent directory makes the name
 - `internal/matrix` -> `pkg/matrix` (unchanged; pairs with `pkg/adequacy` and `pkg/ndjson`).
 - `internal/mutant/arid` -> `pkg/arid` (drops the `mutant/` parent since `mutant` stays `internal/`; stands on its own).
 - `internal/mutant/orphan` -> `pkg/orphan` (drops the `mutant/` parent since `mutant` stays `internal/`; stands on its own).
+- ADR-0016 later moved `internal/mutate` -> `pkg/mutate` and reworked the cache into `pkg/filecache` and `pkg/replay`.
 - ADR-0015 later moved `internal/mutant` -> `pkg/mutant`, `internal/schemata` -> `pkg/schemata`, `internal/schemata/build` -> `pkg/schemata/build`, `internal/mutate/baseline` -> `pkg/baseline` and `internal/mutate/kill` -> `pkg/kill` (the `mutate/` parent stays `internal/`, so it is dropped).
 
 ### What stays `internal/` and what would let it move later
 
 ADR-0015 moved `mutant`, `schemata`, `schemata/build`, `baseline` and `kill` to `pkg/`. The rest:
 
-- **`internal/mutate/cache`:** Already has zero alel names and depends only on `pkg/matrix`, `pkg/fingerprint`, and `pkg/gotest`. Could move once the `TestID: 0` cached-result contract is fixed/settled and either `mutate` moves as a group (`pkg/mutate/cache`) or a clear standalone name is chosen (e.g. `pkg/verdictcache`, avoiding `pkg/cache`). Note that `pkg/matrix/cache` is avoided because `cmd/bench/guard.go` matches `"pkg/matrix/"` by prefix as part of the judge.
-- **`internal/mutate/pipeline` and `internal/mutate`:** Move once `internal/mutate/cache` moves to `pkg/` and their `Options` / `Runner` surfaces stabilize.
+- **`internal/mutate/cache`, `internal/mutate/pipeline` and `internal/mutate`:** Moved to `pkg/filecache`, `pkg/replay` and `pkg/mutate` by ADR-0016.
 - **`internal/alel`:** Stays `internal/` by design; moves to `pkg/` only if alel decides to maintain a public Go library API for its CLI policy.
 - **`internal/release`:** Stays `internal/` permanently (`package main` repo helper).
 

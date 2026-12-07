@@ -9,8 +9,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/ibrhmkoz/alel/internal/mutate"
 	"github.com/ibrhmkoz/alel/pkg/kill"
+	"github.com/ibrhmkoz/alel/pkg/mutate"
 	"github.com/ibrhmkoz/alel/pkg/schemata"
 )
 

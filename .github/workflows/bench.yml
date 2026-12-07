@@ -61,6 +61,7 @@ jobs:
             go.sum
             mise.lock
             mise.toml
+            internal/alel/**
             internal/arid/**
             internal/baseline/**
             internal/kill/**

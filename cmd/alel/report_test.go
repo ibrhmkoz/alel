@@ -3,49 +3,13 @@ package main
 import (
 	"encoding/json"
 	"errors"
-	"fmt"
-	"go/token"
-	"slices"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/ibrhmkoz/alel/internal/killmatrix"
-	"github.com/ibrhmkoz/alel/internal/mutant"
-	"github.com/ibrhmkoz/alel/internal/mutate"
 	"github.com/ibrhmkoz/alel/pkg/assert"
-	"github.com/ibrhmkoz/alel/pkg/unidiff"
 )
-
-func at(line int, mutated string, equivalent string) mutant.Mutant {
-	return mutant.Mutant{Pos: token.Position{Line: line}, Mutated: mutated, Equivalent: equivalent}
-}
-
-func arid(line int, mutated string) mutant.Mutant {
-	return mutant.Mutant{Pos: token.Position{Line: line}, Mutated: mutated, Arid: "logging"}
-}
-
-func TestChoose(t *testing.T) {
-	ms := []mutant.Mutant{
-		at(3, "a", ""), at(3, "b", ""), at(3, "c", ""),
-		at(4, "d", "smallest value compared"), at(4, "e", ""),
-		at(5, "f", "smallest value compared"),
-		at(9, "g", ""),
-		arid(10, "h"),
-	}
-	show := func(keep, _ []int) string {
-		var s []string
-		for _, i := range keep {
-			s = append(s, ms[i].Mutated)
-		}
-		return strings.Join(s, " ")
-	}
-	assert.EqualText(t, show(choose(options{}, "/src/p.go", ms)), "a b c e g")
-	assert.EqualText(t, show(choose(options{arid: true}, "/src/p.go", ms)), "a b c e g h")
-	diff := unidiff.Parse([]byte("+++ b/p.go\n@@ -4 +4 @@\n@@ -9 +9 @@\n"))
-	assert.EqualText(t, show(choose(options{all: true, diff: &diff, diffRoot: "/src"}, "/src/p.go", ms)), "e g")
-	assert.EqualText(t, show(choose(options{all: true, diff: &diff, diffRoot: "/src"}, "/src/q.go", ms)), "")
-}
 
 func TestReport(t *testing.T) {
 	src := map[string]string{
@@ -244,66 +208,6 @@ func TestReportGitHubEmpty(t *testing.T) {
 	}
 	if got := reportGitHub(m, "/src"); got != "" {
 		t.Errorf("reportGitHub = %q, want empty", got)
-	}
-}
-
-func TestPick(t *testing.T) {
-	c := func(op string, original, mutated string, reached, infected int) mutate.Candidate {
-		return mutate.Candidate{Path: "/src/p.go", Line: 7, Operator: op, Original: original, Mutated: mutated, Reached: reached, Infected: infected}
-	}
-	show := func(cs []mutate.Candidate) string {
-		k := cs[pick(cs)]
-		return fmt.Sprintf("%s %s→%s", k.Operator, k.Original, k.Mutated)
-	}
-	// Every test that reaches the line infects every mutant: the fewest win.
-	cs := []mutate.Candidate{
-		c("ROR", "n > 0", "n >= 0", 4, 3),
-		c("ROR", "n > 0", "n < 0", 4, 1),
-		c("COR", "n > 0 && ok", "true", 4, 2),
-		c("COR", "ok", "false", 4, 4),
-	}
-	assert.EqualText(t, show(cs), "ROR n > 0→n < 0")
-	// A mutant no test infects shows only when it is an untaken branch.
-	cs[0].Infected = 0
-	assert.EqualText(t, show(cs), "ROR n > 0→n < 0")
-	cs[2].Infected = 0
-	assert.EqualText(t, show(cs), "COR n > 0 && ok→true")
-	// Of two untaken branches, the one fewer tests reach.
-	cs[3].Infected, cs[3].Reached = 0, 2
-	assert.EqualText(t, show(cs), "COR ok→false")
-	// Only a condition forced true or false counts as an untaken branch.
-	cs[3].Operator = "ROR"
-	assert.EqualText(t, show(cs), "COR n > 0 && ok→true")
-	cs[3].Operator = "AOR"
-	assert.EqualText(t, show(cs), "COR n > 0 && ok→true")
-	cs[3].Operator = "COR"
-	// A nil check forced either way is mostly a defensive path.
-	cs[2].Original, cs[3].Original = "err != nil", "p == nil"
-	assert.EqualText(t, show(cs), "ROR n > 0→n < 0")
-	// The right side of a short circuit that never runs comes first.
-	cs[3].Reached = 0
-	assert.EqualText(t, show(cs), "COR p == nil→false")
-	cs[1].Reached = -1
-	if a, b := pick(cs), pick(cs); a != b {
-		t.Errorf("hash picked %d then %d", a, b)
-	}
-}
-
-func TestPickHash(t *testing.T) {
-	picks := func(path string) []int {
-		var out []int
-		for line := 1; line <= 40; line++ {
-			var cs []mutate.Candidate
-			for range 4 {
-				cs = append(cs, mutate.Candidate{Path: path, Line: line, Reached: -1, Infected: -1})
-			}
-			out = append(out, pick(cs))
-		}
-		return out
-	}
-	p, q := picks("/src/p.go"), picks("/src/q.go")
-	if slices.Equal(p, q) || len(slices.Compact(slices.Sorted(slices.Values(p)))) < 2 {
-		t.Errorf("hash picks %v and %v", p, q)
 	}
 }
 
@@ -512,15 +416,6 @@ func TestSkippedLine(t *testing.T) {
 	assert.EqualText(t, skippedLine(m), "skipped: 2 generated files")
 }
 
-func TestDiffSkipped(t *testing.T) {
-	skipped := []string{"/src/proto/foo.pb.go", "/src/pkg/bar.pb.go"}
-	diff := unidiff.Parse([]byte("+++ b/pkg/bar.pb.go\n@@ -4 +4 @@\n"))
-
-	assert.EqualText(t, strings.Join(diffSkipped(options{}, skipped), " "), "/src/proto/foo.pb.go /src/pkg/bar.pb.go")
-	assert.EqualText(t, strings.Join(diffSkipped(options{diff: &diff, diffRoot: "/src"}, skipped), " "), "/src/pkg/bar.pb.go")
-	assert.EqualText(t, strings.Join(diffSkipped(options{diff: &diff, diffRoot: "src"}, skipped), " "), "")
-}
-
 func TestFileLines(t *testing.T) {
 	m := &killmatrix.Matrix{
 		Mutants: []killmatrix.Mutant{
@@ -697,26 +592,6 @@ func TestReportNamesOnlyTestsThatPassed(t *testing.T) {
 
 		1 mutants: 0 killed, 1 survived, 0 not covered, 0 timed out, 0 did not build
 	`)
-}
-
-func TestChooseReturnsIgnoredLines(t *testing.T) {
-	ms := []mutant.Mutant{
-		at(3, "a", ""),
-		{Pos: token.Position{Line: 7}, Mutated: "b", Arid: "alel:ignore", IgnoreReason: "same result"},
-		{Pos: token.Position{Line: 7}, Mutated: "c", Arid: "alel:ignore", IgnoreReason: "same result"},
-		arid(10, "h"),
-	}
-	keep, ignored := choose(options{}, "/src/p.go", ms)
-	assert.EqualText(t, fmt.Sprint(keep, ignored), "[0] [1 2]")
-
-	// -arid runs them, so nothing is left out.
-	keep, ignored = choose(options{arid: true}, "/src/p.go", ms)
-	assert.EqualText(t, fmt.Sprint(keep, ignored), "[0 1 2 3] []")
-
-	// A line outside the diff is not this run's to report.
-	diff := unidiff.Parse([]byte("+++ b/p.go\n@@ -3 +3 @@\n"))
-	keep, ignored = choose(options{diff: &diff, diffRoot: "/src"}, "/src/p.go", ms)
-	assert.EqualText(t, fmt.Sprint(keep, ignored), "[0] []")
 }
 
 func TestRenderIgnored(t *testing.T) {

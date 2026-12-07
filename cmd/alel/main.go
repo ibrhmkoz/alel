@@ -29,23 +29,20 @@ import (
 	"strings"
 	"time"
 
-	"github.com/ibrhmkoz/alel/internal/kill"
-	"github.com/ibrhmkoz/alel/internal/killmatrix"
-	"github.com/ibrhmkoz/alel/internal/mutant"
-	"github.com/ibrhmkoz/alel/internal/mutate"
+	"github.com/ibrhmkoz/alel/internal/alel"
 	"github.com/ibrhmkoz/alel/pkg/unidiff"
 )
 
 func main() {
-	var o options
-	flag.BoolVar(&o.all, "all", false, "run every mutant on a line, not the one default mode picks")
-	flag.BoolVar(&o.arid, "arid", false, "also run mutants in logging, metrics, capacity hints, the body of func main and lines marked alel:ignore")
+	var o alel.Options
+	flag.BoolVar(&o.All, "all", false, "run every mutant on a line, not the one default mode picks")
+	flag.BoolVar(&o.Arid, "arid", false, "also run mutants in logging, metrics, capacity hints, the body of func main and lines marked alel:ignore")
 	base := flag.String("diff", "", "only mutate lines changed since this git revision, working tree included")
-	jobs := flag.Int("j", runtime.NumCPU(), "mutants to run at once")
+	flag.IntVar(&o.Workers, "j", runtime.NumCPU(), "mutants to run at once")
 	strict := flag.Bool("strict", false, "exit 1 when a mutant survives or is not covered (timeouts pass)")
-	flag.DurationVar(&o.timeoutBudget, "timeout-budget", 0, "wall time to spend on timed-out test runs; after it, a timeout is not run again (0: no cap)")
+	flag.DurationVar(&o.TimeoutBudget, "timeout-budget", 0, "wall time to spend on timed-out test runs; after it, a timeout is not run again (0: no cap)")
 	// CLI flag wiring in main() is not exercised by package unit tests.
-	flag.BoolVar(&o.noCache, "no-cache", false, "ignore and do not update the verdict cache")
+	flag.BoolVar(&o.NoCache, "no-cache", false, "ignore and do not update the verdict cache")
 	verbose := flag.Bool("v", false, "log progress to stderr and print each file's killed/total mutants")
 	asJSON := flag.Bool("json", false, "print one JSON object per mutant, every verdict included, instead of the report")
 	asGitHub := flag.Bool("github", false, "also print a GitHub Actions warning for each mutant the report lists")
@@ -83,13 +80,13 @@ func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
 	defer stop()
 	if *explainAt != "" {
-		if err := runExplain(ctx, o, *jobs, *verbose, *explainAt, flag.Args()); err != nil {
+		if err := runExplain(ctx, o, *verbose, *explainAt, flag.Args()); err != nil {
 			fmt.Fprintln(os.Stderr, "alel:", err)
 			os.Exit(2)
 		}
 		return
 	}
-	ok, err := run(ctx, o, *base, *jobs, *verbose, out, patterns)
+	ok, err := run(ctx, o, *base, *verbose, out, patterns)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "alel:", err)
 		os.Exit(2)
@@ -133,7 +130,7 @@ many were not. A mutant that only stalled once can then read as timeout.
 `)
 }
 
-func run(ctx context.Context, o options, base string, jobs int, verbose bool, out output, patterns []string) (bool, error) {
+func run(ctx context.Context, o alel.Options, base string, verbose bool, out output, patterns []string) (bool, error) {
 	cwd, err := os.Getwd()
 	if err != nil {
 		return false, err
@@ -143,65 +140,19 @@ func run(ctx context.Context, o options, base string, jobs int, verbose bool, ou
 		if err != nil {
 			return false, err
 		}
-		o.diff = &d       //alel:ignore CLI driver wiring; choose and changed are tested
-		o.diffRoot = root //alel:ignore CLI driver wiring; choose is tested
+		o.Diff = &d       //alel:ignore CLI driver wiring; choose and changed are tested
+		o.DiffRoot = root //alel:ignore CLI driver wiring; choose is tested
 	}
-	var log io.Writer
-	if verbose {
-		log = os.Stderr
+	if verbose { //alel:ignore CLI driver wiring; only picks the stream
+		o.Log = os.Stderr //alel:ignore as above
 	}
-	r := runner(o, jobs, log)
 	start := time.Now()
-	m, err := r.Run(ctx, cwd, patterns...)
+	m, err := alel.Run(ctx, cwd, o, patterns...)
 	if err != nil {
 		return false, err
 	}
-	m.Skipped = diffSkipped(o, m.Skipped) //alel:ignore CLI driver wiring; diffSkipped is tested
 	fmt.Print(render(out, m, cwd, os.ReadFile, time.Since(start), verbose))
-	return strictOK(m.Verdicts()), nil
-}
-
-func strictOK(verdicts map[int]killmatrix.Verdict) bool {
-	for _, v := range verdicts {
-		if v == killmatrix.VerdictSurvived || v == killmatrix.VerdictNotCovered {
-			return false
-		}
-	}
-	return true
-}
-
-func runner(o options, jobs int, log io.Writer) mutate.Runner {
-	cacheDir := ""
-	if !o.noCache {
-		// os.UserCacheDir fails only when the environment lacks a cache dir.
-		if dir, err := os.UserCacheDir(); err == nil { //alel:ignore
-			cacheDir = filepath.Join(dir, "alel")
-		}
-	}
-	r := mutate.Runner{
-		Workers:      jobs,
-		BaselineRuns: 1,
-		Log:          log,
-		Schemata:     true,
-		Select:       true,
-		Kill: kill.Policy{
-			// A test's baseline time already holds its process start; a 100 ms
-			// pad over 3× that times out no run that would finish, on a loaded
-			// machine or on flaky services, and halves the corpus' time (§18).
-			TimeoutPad: 100 * time.Millisecond,
-			FailFast:   true,
-			Infect:     true, // §19
-			Confirm:    true,
-		},
-		// Off unless asked: a cap can turn a survivor into a timeout.
-		TimeoutBudget: o.timeoutBudget,
-		CacheDir:      cacheDir,
-		Choose:        func(path string, ms []mutant.Mutant) ([]int, []int) { return choose(o, path, ms) },
-	}
-	if !o.all {
-		r.Pick = pick
-	}
-	return r
+	return alel.Passed(m), nil
 }
 
 // changed returns the lines of .go files changed since base in the

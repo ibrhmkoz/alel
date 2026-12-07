@@ -1,19 +1,12 @@
-// Package replay keeps the verdicts of a Go package's mutants between
-// runs, and says which of them still hold.
+// Package replay caches mutant verdicts per package between runs.
+// A Plan says which verdicts still hold: all when nothing changed, or kills
+// from unchanged tests when only tests changed.
 //
-// A Store holds one json file per package. A Snapshot is what the package
-// looks like now: a key for its production code and settings, and a hash
-// for each of its tests. A Plan tells, for the mutants of the package,
-// which verdicts can be replayed: all of them when nothing changed, or the
-// kills whose test did not change when only tests did.
+// Replayed mutants carry matrix.Mutant.Verdict with no per-test results.
 //
-// A replayed mutant carries its verdict (matrix.Mutant.Verdict) and no
-// result: the tests that gave it are not in the new run.
-//
-// A missing, torn or foreign file is a miss, and the next Save replaces it.
-// A Store with no directory misses on every Plan and saves nothing. So does
-// a Snapshot of an empty fingerprint: it keys nothing, and an entry saved
-// under it would hit whatever the code became.
+// Missing, corrupt or foreign files are misses replaced on the next Save.
+// An empty Store.Dir or empty Snapshot fingerprint always misses and saves
+// nothing. An unkeyed entry would otherwise match later code.
 package replay
 
 import (
@@ -29,7 +22,7 @@ import (
 	"github.com/ibrhmkoz/alel/pkg/matrix"
 )
 
-// v2 added savedMutant.Passed, v3 savedMutant.PassedBy.
+// v2 added savedMutant.Passed. v3 added savedMutant.PassedBy.
 const formatVersion = "v3"
 
 type entry struct {
@@ -43,28 +36,25 @@ type savedMutant struct {
 	Key       string         `json:"key"`
 	Verdict   matrix.Verdict `json:"verdict"`
 	KillerTop string         `json:"killer_top,omitempty"`
-	// Passed is how many tests passed against a survivor (Matrix.Passed).
-	Passed int `json:"passed,omitempty"`
-	// PassedBy names those tests (Matrix.PassedBy).
-	PassedBy []string `json:"passed_by,omitempty"`
+	Passed    int            `json:"passed,omitempty"`
+	PassedBy  []string       `json:"passed_by,omitempty"`
 }
 
 func mutantKey(mu matrix.Mutant) string {
 	return fmt.Sprintf("%s:%d:%d:%s:%s->%s", mu.File, mu.Line, mu.Col, mu.Operator, mu.Original, mu.Mutated)
 }
 
-// Snapshot is what a package looks like to the cache. The zero Snapshot
-// keys nothing.
+// Snapshot is what a package looks like to the cache. The zero value keys
+// nothing.
 type Snapshot struct {
 	fullKey   string
 	prodKey   string
 	testDecls map[string]string
 }
 
-// NewSnapshot hashes the print of a package, the settings of the run that
-// change which verdicts it gets, and the mutants on offer. Settings is any
-// string that differs when the run's settings do. A print with no Shared
-// hash gives a Snapshot that keys nothing.
+// NewSnapshot hashes the print, the settings and the mutants. Settings is any
+// string that differs when the run's settings do. A print with no Shared hash
+// keys nothing.
 func NewSnapshot(settings string, p fingerprint.Print, mutants []matrix.Mutant) Snapshot {
 	if p.Shared == "" {
 		return Snapshot{}
@@ -73,7 +63,7 @@ func NewSnapshot(settings string, p fingerprint.Print, mutants []matrix.Mutant) 
 	_, _ = fmt.Fprintf(prod, "%s\x00%s\x00%s\x00", formatVersion, p.Shared, settings)
 	prodKey := hex.EncodeToString(prod.Sum(nil))
 	full := sha256.New()
-	_, _ = full.Write([]byte(prodKey)) //alel:ignore Plan checks the production key first, but entries of the v3 format hold this full key
+	_, _ = full.Write([]byte(prodKey)) //alel:ignore entries of the v3 format hold this full key
 	for _, name := range slices.Sorted(maps.Keys(p.Tests)) {
 		_, _ = fmt.Fprintf(full, "T:%s=%s\x00", name, p.Tests[name])
 	}
@@ -83,14 +73,12 @@ func NewSnapshot(settings string, p fingerprint.Print, mutants []matrix.Mutant) 
 	return Snapshot{fullKey: hex.EncodeToString(full.Sum(nil)), prodKey: prodKey, testDecls: maps.Clone(p.Tests)}
 }
 
-// Store is a directory of entries, one per package.
 type Store struct {
 	Dir string
 }
 
-// Plan is what a Store can replay for one package now, and where its
-// verdicts go. It does not change once made, so calls on it may overlap
-// except Save. The nil Plan is a miss.
+// Plan is what a Store can replay for one package, and where its verdicts go.
+// Calls may overlap, except Save. The nil Plan is a miss.
 type Plan struct {
 	files   filecache.Store[entry]
 	pkg     string
@@ -101,8 +89,8 @@ type Plan struct {
 	partial bool
 }
 
-// Plan loads the entry of pkg and compares it with snap. Without a
-// directory or a keyed snap it is a miss that saves nothing.
+// Plan loads the entry of pkg and compares it with snap.
+// Without a directory or a keyed snap it misses and saves nothing.
 func (s Store) Plan(pkg string, snap Snapshot) *Plan {
 	p := &Plan{snap: snap}
 	if s.Dir == "" || snap.fullKey == "" {
@@ -127,14 +115,11 @@ func (s Store) Plan(pkg string, snap Snapshot) *Plan {
 	return p
 }
 
-// Exact reports whether nothing changed: every verdict can be replayed.
 func (p *Plan) Exact() bool { return p != nil && p.exact }
 
-// Replay returns mu with the verdict the entry holds for it: Verdict,
-// Compiled, Passed and PassedBy set, and no result. It reports false, and
-// returns mu as it was, unless the plan is exact and the entry has mu.
-// With Pick, the entry holds only the mutants it kept, so a candidate may
-// be missing.
+// Replay returns mu with the entry's verdict on an exact hit, or false and
+// mu unchanged. With Pick, the entry holds only kept mutants. A candidate
+// may be missing.
 func (p *Plan) Replay(mu matrix.Mutant) (matrix.Mutant, bool) {
 	if !p.Exact() {
 		return mu, false
@@ -150,14 +135,14 @@ func (p *Plan) Replay(mu matrix.Mutant) (matrix.Mutant, bool) {
 	return mu, true
 }
 
-// Reuse reports whether mu was killed by a test that has not changed since,
-// when only tests changed. If so, it returns mu as compiled and killed.
+// Reuse reports whether an unchanged test killed mu when only tests changed.
+// If so, it returns mu marked compiled and killed.
 func (p *Plan) Reuse(mu matrix.Mutant) (matrix.Mutant, bool) {
 	if p == nil || !p.partial {
 		return mu, false
 	}
 	cm := p.byKey[mutantKey(mu)]
-	// Only killed mutants record KillerTop; empty KillerTop never matches testDecls.
+	// Only killed mutants record KillerTop. An empty one never matches testDecls.
 	h, exists := p.snap.testDecls[cm.KillerTop]
 	if !exists || h != p.entry.TestDecls[cm.KillerTop] {
 		return mu, false
@@ -167,9 +152,8 @@ func (p *Plan) Reuse(mu matrix.Mutant) (matrix.Mutant, bool) {
 	return mu, true
 }
 
-// Save writes the entry of the package from m, which holds the run's
-// mutants and results. A mutant killed by a reused verdict has no result,
-// and keeps the killer the entry named for it.
+// Save writes the entry of the package from m. A mutant killed by a reused
+// verdict has no result. It keeps the killer the entry named.
 func (p *Plan) Save(m *matrix.Matrix) {
 	if p == nil || p.files.Dir == "" || m == nil { //alel:ignore < is the same: with no directory, Save writes nothing
 		return
@@ -177,8 +161,7 @@ func (p *Plan) Save(m *matrix.Matrix) {
 	p.files.Save(p.pkg, p.entryOf(m))
 }
 
-// String says what the plan can replay: "miss", "exact, 3 verdicts" or
-// "partial, 3 verdicts".
+// String prints "miss", "exact, 3 verdicts" or "partial, 3 verdicts".
 func (p *Plan) String() string {
 	switch {
 	case p == nil || !p.partial:

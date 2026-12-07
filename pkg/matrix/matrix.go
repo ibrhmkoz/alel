@@ -1,9 +1,6 @@
-// Package matrix holds the kill matrix of Go packages as data: which
-// test kills which mutant. It has three tables, mutants, tests and results,
-// ready for SQL, and reads and writes them as ndjson.
-//
-// It computes nothing. The matrix is made by package mutate, and read by
-// the tools that score it.
+// Package matrix holds the kill matrix of Go packages as data: which test
+// kills which mutant. It has three tables, mutants, tests and results, and
+// reads and writes them as ndjson. It computes no scores.
 package matrix
 
 import (
@@ -14,21 +11,18 @@ import (
 	"time"
 )
 
-// Matrix holds one row per mutant, one per test and one per mutant and test
-// that ran. Its three slices map to three tables, ready for SQL.
+// Matrix has one slice per table.
 type Matrix struct {
 	Mutants []Mutant
 	Tests   []Test
 	Results []Result
-	// Skipped lists the generated files left unmutated.
 	Skipped []string
-	// Candidates is how many mutants were on offer before Pick kept one
-	// per line; 0 when unknown.
+	// Candidates counts the mutants before Pick kept one per line. 0 is unknown.
 	Candidates int
-	// Ignored lists the lines left out by alel:ignore, with their reasons.
+	// Ignored lists lines left out by alel:ignore, with reasons.
 	Ignored []Ignored
-	// TimeoutBudget is the budget the run had, 0 for none. Unrechecked
-	// counts the timeouts taken as final once it was spent.
+	// TimeoutBudget is 0 for none. Unrechecked counts timeouts taken as final
+	// once the budget was spent.
 	TimeoutBudget time.Duration
 	Unrechecked   int
 }
@@ -40,53 +34,42 @@ type Ignored struct {
 	Reason string
 }
 
-// Mutant is a mutant of one package. Compiled is false when the mutant did
-// not build; it then has no results.
+// Mutant is a mutant of one package. A mutant that did not build has no results.
 type Mutant struct {
 	ID   int    `json:"id"`
 	Pkg  string `json:"pkg"`
 	File string `json:"file"`
 	Line int    `json:"line"`
 	Col  int    `json:"col"`
-	// Operator is a mutant.Operator, held as a string so that reading the
-	// tables needs nothing of the package that finds mutants.
+	// Operator is a string so reading tables needs no import of pkg/mutant.
 	Operator   string `json:"operator"`
 	Node       string `json:"node"`
 	Original   string `json:"original"`
 	Mutated    string `json:"mutated"`
 	Equivalent string `json:"equivalent"`
-	// Always is "true" or "false" when the mutant makes a comparison
-	// constant (mutant.Mutant.Always).
-	Always string `json:"always"`
-	// ErrorPath is set when the mutant is in an error path
-	// (mutant.Mutant.ErrorPath).
+	// Always is "true" or "false" when the mutant makes a comparison constant.
+	Always    string `json:"always"`
 	ErrorPath bool   `json:"error_path"`
 	Repaired  bool   `json:"repaired"`
 	Arid      string `json:"arid"`
 	Compiled  bool   `json:"compiled"`
-	// Schema is set when the mutant ran in its package's schema binary
-	// rather than in a build of its own; BuildMS is then its share of the
-	// schema build.
+	// Schema marks mutants run in a schema binary, sharing its BuildMS.
 	Schema  bool    `json:"schema"`
 	BuildMS float64 `json:"build_ms"`
-	// Path is the file's absolute path; it stays out of the tables, which
-	// are meant to be shared.
+	// Path is absolute. It stays out of the tables, which are shared.
 	Path string `json:"-"`
-	// Passed, on a verdict reused from the cache, is how many tests passed
-	// against the mutant in the run that found it, whose results the
-	// matrix does not hold. It stays out of the tables too.
+	// Passed is set on a verdict reused from the cache. It counts the tests
+	// that passed in the run that found it. That run's results are gone.
 	Passed int `json:"-"`
-	// PassedBy, likewise, names those tests, in test order.
+	// PassedBy names those tests, in test order.
 	PassedBy []string `json:"-"`
-	// Verdict, if set, is what the mutant's outcome is before any result
-	// is read. A verdict reused from the cache sets it, because the
-	// results of the run that found it are gone. Verdict, Passed and
-	// PassedBy are not written to or read from the tables.
+	// Verdict, if set, is the outcome before any result is read. The cache
+	// sets it. Verdict, Passed and PassedBy stay out of the tables.
 	Verdict Verdict `json:"-"`
 }
 
-// TestState says whether a test is in the matrix. Flaky and failing tests
-// are not: a mutant they fail on says nothing about the mutant.
+// TestState says whether a test counts. A flaky or failing test says nothing
+// about a mutant it fails on.
 type TestState string
 
 const (
@@ -95,13 +78,11 @@ const (
 	Failing TestState = "failing"
 )
 
-// Test is a leaf test: a subtest with no subtests of its own, or a
-// top-level test, example or fuzz target with none. Table-driven tests put
-// many cases in one top-level test, so leaves keep the matrix from
-// collapsing them into one column.
+// Test is a leaf test: one with no subtests. Leaves keep a table-driven test
+// from collapsing into one column.
 //
-// Leaves of one top-level test run in one process. BaselineMS is the median
-// time of that process on the unmutated package.
+// Leaves of one top-level test share a process. BaselineMS is the median time
+// of that process on the unmutated package.
 type Test struct {
 	ID         int       `json:"id"`
 	Pkg        string    `json:"pkg"`
@@ -115,12 +96,10 @@ type Status string
 const (
 	Killed   Status = "killed"
 	Survived Status = "survived"
-	// Timeout is not a kill: a mutant that only slows a test down may
-	// still be equivalent.
+	// Timeout is not a kill. A mutant that only slows a test may be equivalent.
 	Timeout Status = "timeout"
-	// FlakyKill is a test that, with Confirm, failed against the mutant
-	// but passed when run against it again, or passed against it or
-	// failed against the original code once run alone. It is not a kill.
+	// FlakyKill is a failure that Confirm could not reproduce. It is not a kill.
+	// A rerun passed against the mutant, or failed against the original code.
 	FlakyKill Status = "flaky"
 )
 
@@ -134,10 +113,9 @@ const (
 	VerdictNoBuild    Verdict = "build error"
 )
 
-// Verdicts returns each mutant's verdict, by id: killed if a test killed
-// it, else timeout if a run timed out, else survived, or not covered when
-// no test reached it in the baseline (every run skipped). A mutant with a
-// Verdict starts from it, and the results go on top.
+// Verdicts returns each mutant's verdict by ID. Killed beats timeout, and
+// timeout beats survived. A mutant that every run skipped is not covered.
+// A mutant with a Verdict starts from it, and the results go on top.
 func (m *Matrix) Verdicts() map[int]Verdict {
 	v := map[int]Verdict{}
 	for _, mu := range m.Mutants {
@@ -154,7 +132,7 @@ func (m *Matrix) Verdicts() map[int]Verdict {
 		switch {
 		case r.Status == Killed:
 			v[r.MutantID] = VerdictKilled
-		case r.Status == Timeout && v[r.MutantID] != VerdictKilled: //alel:ignore >= is the same: no status sorts after "timeout"; > is the same: a mutant that did not build has no results
+		case r.Status == Timeout && v[r.MutantID] != VerdictKilled: //alel:ignore no status sorts after "timeout"
 			v[r.MutantID] = VerdictTimeout
 		case !r.Skipped && v[r.MutantID] == VerdictNotCovered:
 			v[r.MutantID] = VerdictSurvived
@@ -163,9 +141,8 @@ func (m *Matrix) Verdicts() map[int]Verdict {
 	return v
 }
 
-// Passed returns, by mutant id, how many tests reached each mutant and
-// passed against it. A verdict reused from the cache brings its count
-// along (Mutant.Passed).
+// Passed returns, by mutant ID, how many tests reached it and passed.
+// It adds to Mutant.Passed.
 func (m *Matrix) Passed() map[int]int {
 	n := map[int]int{}
 	for _, mu := range m.Mutants {
@@ -179,10 +156,8 @@ func (m *Matrix) Passed() map[int]int {
 	return n
 }
 
-// PassedBy returns, by mutant id, the names of the tests that reached
-// each mutant and passed against it, in test order: the ones Passed
-// counts. A verdict reused from the cache brings its names along
-// (Mutant.PassedBy).
+// PassedBy returns, by mutant ID, the names of the tests Passed counts, in
+// test order. Mutant.PassedBy names come first.
 func (m *Matrix) PassedBy() map[int][]string {
 	rank := map[int]int{}
 	names := map[int]string{}
@@ -207,29 +182,28 @@ func (m *Matrix) PassedBy() map[int][]string {
 	return out
 }
 
-// Result is how one leaf test did against one mutant. MS is the time of
-// the process that ran its top-level test, shared by its sibling leaves.
+// Result is how one leaf test did against one mutant. MS is the time of the
+// process that ran its top-level test. Sibling leaves share it.
 type Result struct {
 	MutantID int     `json:"mutant_id"`
 	TestID   int     `json:"test_id"`
 	Status   Status  `json:"status"`
 	MS       float64 `json:"ms"`
-	// Skipped is set when the test did not run: in the baseline, its
-	// top-level test never reached the mutant's site, so it survives.
+	// Skipped means the test did not run. In the baseline, its top-level test
+	// never reached the mutant's site.
 	Skipped bool `json:"skipped,omitempty"`
 }
 
-// Append adds the rows of sub to m. Ids in sub start at 1, as a matrix of
-// one package does; they continue from the ids already in m. A mutant id
-// continues from the last mutant's, not from the count: Pick leaves
-// candidates out, and a reused id would mix two mutants' results. Ignored
-// lines stay sorted, one reason per line.
+// Append merges sub into m and shifts sub's IDs past m's.
+// Ignored lines stay sorted, with one reason per line.
 func (m *Matrix) Append(sub *Matrix) {
 	if sub == nil {
 		return
 	}
+	// Count from the last ID, not len(m.Mutants). Pick leaves gaps. A reused ID
+	// would mix two mutants' results.
 	mutantOffset, testOffset := 0, len(m.Tests)
-	if n := len(m.Mutants); n > 0 { //alel:ignore n != 0 is the same: a length is never negative
+	if n := len(m.Mutants); n > 0 { //alel:ignore a length is never negative
 		mutantOffset = m.Mutants[n-1].ID
 	}
 	for _, mu := range sub.Mutants {
@@ -250,8 +224,7 @@ func (m *Matrix) Append(sub *Matrix) {
 	m.Candidates += sub.Candidates
 }
 
-// line is the mutant as String draws it. It is what mutant.Mutant.String
-// prints for the same mutant; a test in package mutate checks that.
+// line must match mutant.Mutant.String. A test in package mutate checks that.
 func (mu Mutant) line() string {
 	mutated := mu.Mutated
 	if mutated == "" {
@@ -280,8 +253,8 @@ func firstLine(s string) string {
 	return s
 }
 
-// String draws the matrix a package at a time: K killed, . survived,
-// T timeout, F flaky, B build error. Flaky and failing tests get no column.
+// String draws one grid per package. K is killed, . survived, T timeout,
+// F flaky and B build error. Flaky and failing tests get no column.
 func (m *Matrix) String() string {
 	status := map[[2]int]Status{}
 	for _, r := range m.Results {
@@ -306,7 +279,7 @@ func (m *Matrix) String() string {
 			if t.Pkg != pkg {
 				continue
 			}
-			if t.State != OK { //alel:ignore < is the same: no other state sorts at or after "ok"
+			if t.State != OK { //alel:ignore no other state sorts at or after "ok"
 				fmt.Fprintf(&b, "  T%d %s (%s)\n", t.ID, t.Name, t.State)
 				continue
 			}
@@ -348,8 +321,7 @@ func (m *Matrix) String() string {
 	return b.String()
 }
 
-// dedupeIgnored sorts lines by path and line and keeps the first reason
-// of each line. Mutants of one line all carry the same comment.
+// dedupeIgnored keeps one reason per line. Mutants of a line share it.
 func dedupeIgnored(lines []Ignored) []Ignored {
 	slices.SortStableFunc(lines, func(a, b Ignored) int {
 		return cmp.Or(cmp.Compare(a.Path, b.Path), cmp.Compare(a.Line, b.Line))

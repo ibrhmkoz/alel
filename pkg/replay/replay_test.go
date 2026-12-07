@@ -39,9 +39,9 @@ func mutants() []matrix.Mutant {
 	}
 }
 
-// A matrix of every verdict: M1 survives with two passing tests, M2 only
-// had a flaky kill, M3 is killed by TestA, M4 timed out, M5 no test reached,
-// M6 did not build.
+// sampleMatrix has every verdict. M1 survives with two passing tests. M2 had
+// a flaky kill. TestA kills M3. M4 timed out. No test reached M5. M6 did not
+// build.
 func sampleMatrix() *matrix.Matrix {
 	return &matrix.Matrix{
 		Mutants: mutants(),
@@ -99,8 +99,6 @@ func TestExactHitReplaysEachVerdictAndPassCount(t *testing.T) {
 	}
 }
 
-// A verdict that was replayed can be appended after a package that ran
-// tests, and still counts its own passing tests.
 func TestReplayedVerdictsAppendAfterAPackageThatRan(t *testing.T) {
 	t.Parallel()
 	store := replay.Store{Dir: t.TempDir()}
@@ -197,7 +195,7 @@ func TestReusedKillsAreSavedWithTheirKiller(t *testing.T) {
 	m := sampleMatrix()
 	store.Plan("p", replay.NewSnapshot("fast", prints("a1"), m.Mutants)).Save(m)
 
-	// The next run takes M3's kill from the cache: it has no result.
+	// The next run takes M3's kill from the cache. It has no result.
 	snap := replay.NewSnapshot("fast", fingerprint.Print{Shared: "prod", Tests: map[string]string{"TestA": "a1", "TestB": "b2", "TestC": "c1"}}, m.Mutants)
 	plan := store.Plan("p", snap)
 	killed, ok := plan.Reuse(mutants()[2])
@@ -298,7 +296,6 @@ func TestAStoreWithoutADirectoryMissesAndSavesNothing(t *testing.T) {
 	}
 }
 
-// An empty directory is not the working directory.
 func TestAStoreWithoutADirectoryDoesNotReadTheWorkingDirectory(t *testing.T) {
 	t.Chdir(t.TempDir())
 	m := sampleMatrix()
@@ -313,8 +310,6 @@ func TestAStoreWithoutADirectoryDoesNotReadTheWorkingDirectory(t *testing.T) {
 	}
 }
 
-// A subtest's kill is filed under its top-level test: that is what changes
-// when the test's source does.
 func TestAKillBySubtestNamesItsTopLevelTest(t *testing.T) {
 	t.Parallel()
 	store := replay.Store{Dir: t.TempDir()}
@@ -346,8 +341,6 @@ func TestAKillWhoseTestWasDeletedIsNotReused(t *testing.T) {
 	}
 }
 
-// A snapshot of no fingerprint keys nothing: its entry would hit whatever
-// the code becomes.
 func TestASnapshotWithoutAFingerprintMissesAndSavesNothing(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()
@@ -391,8 +384,6 @@ func TestPlanPrintsWhatItCanReplay(t *testing.T) {
 	assert.EqualText(t, store.Plan("p", replay.NewSnapshot("slow", prints("a1"), m.Mutants)).String(), "miss")
 }
 
-// The snapshot keeps the tests it was made from, whatever the caller does
-// to its map later.
 func TestASnapshotDoesNotShareTheTestsOfItsPrint(t *testing.T) {
 	t.Parallel()
 	store := replay.Store{Dir: t.TempDir()}
@@ -407,7 +398,6 @@ func TestASnapshotDoesNotShareTheTestsOfItsPrint(t *testing.T) {
 	}
 }
 
-// The names a replay hands out are the plan's own.
 func TestReplayGivesACopyOfThePassedByNames(t *testing.T) {
 	t.Parallel()
 	store := replay.Store{Dir: t.TempDir()}
@@ -423,8 +413,6 @@ func TestReplayGivesACopyOfThePassedByNames(t *testing.T) {
 	}
 }
 
-// Caches written before the entry moved to filecache stay readable: the
-// file keeps its name and its fields.
 func TestTheEntryKeepsItsV3Fields(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()
@@ -453,7 +441,6 @@ func TestTheEntryKeepsItsV3Fields(t *testing.T) {
 	assert.EqualText(t, strings.Join(names, " "), "full_key mutants prod_key test_decls")
 }
 
-// A change of any test, in either direction of the hashes, is not an exact hit.
 func TestNoChangeOfATestIsAnExactHit(t *testing.T) {
 	t.Parallel()
 	store := replay.Store{Dir: t.TempDir()}

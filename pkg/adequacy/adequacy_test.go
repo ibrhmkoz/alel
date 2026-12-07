@@ -38,8 +38,8 @@ func TestDiscount(t *testing.T) {
 		M2  {0}
 		M7  {2}
 	`)
-	// T1 alone kills 8 of 12 mutants, which reads as 67%, but only one of
-	// the two dominators: the redundant AOR mutants inflate the raw score.
+	// T1 kills 8 of 12 mutants (67%) but one of two dominators. Redundant AOR
+	// mutants inflate the raw score.
 	if got := m.Score(adequacy.NewSet(0)); got != 0.5 {
 		t.Errorf("Score({T1}) = %v, want 0.5", got)
 	}
@@ -58,7 +58,7 @@ func ExampleMatrix_Score() {
 }
 
 func randomMatrix(r *rand.Rand) (*adequacy.Matrix, []adequacy.Set) {
-	tests := 1 + r.IntN(70) // past 64, so sets span more than one word
+	tests := 1 + r.IntN(70) // past 64: sets span more than one word
 	kills := make([]adequacy.Set, r.IntN(40))
 	for i := range kills {
 		kills[i] = adequacy.NewSet()
@@ -97,8 +97,7 @@ func TestProperties(t *testing.T) {
 		n := m.Tests()
 		tests := randomTests(r, n)
 
-		// The point of dominators: killing them all is the same as killing
-		// every killable mutant.
+		// Killing all dominators means killing every killable mutant.
 		if got, want := m.Score(tests) == 1, killsAll(kills, tests); len(m.Dominators()) > 0 && got != want {
 			t.Fatalf("seed %d: Score(%v) == 1 is %v, killing all is %v", seed, tests, got, want)
 		}
@@ -129,8 +128,6 @@ func TestProperties(t *testing.T) {
 	}
 }
 
-// TestSetMatchesModel checks Set against a map, on sets of different word
-// counts so the methods must handle one set being longer than the other.
 func TestSetMatchesModel(t *testing.T) {
 	for seed := range uint64(500) {
 		r := rand.New(rand.NewPCG(seed, 1))
@@ -157,9 +154,6 @@ func model(s adequacy.Set) map[int]bool {
 	return m
 }
 
-// TestDominatorsDefinition checks Dominators against the definition: every
-// killable mutant is subsumed by a dominator, no dominator is strictly
-// subsumed by any mutant, and no two dominators share a kill set.
 func TestDominatorsDefinition(t *testing.T) {
 	for seed := range uint64(500) {
 		r := rand.New(rand.NewPCG(seed, 2))
@@ -190,9 +184,9 @@ func TestDominatorsDefinition(t *testing.T) {
 
 func TestSimulate(t *testing.T) {
 	m := discount()
-	// Only the AOR mutants: every adequate test set is {T1}, which kills one
-	// dominator of two. A random single test averages a third: T1 and T3
-	// score 0.5, T2 scores 0.
+	// Only AOR mutants. Every adequate set is {T1}, which kills one dominator
+	// of two. A random single test averages a third. T1 and T3 score 0.5.
+	// T2 scores 0.
 	got := m.Simulate([]int{8, 9, 10, 11}, 300, rand.New(rand.NewPCG(1, 2)))
 	assert.Prints(t, got, `
 		mutants 4/12 · tests 1.00 · score 0.50 · random tests 0.35
@@ -201,9 +195,8 @@ func TestSimulate(t *testing.T) {
 
 func ExampleMatrix_Coupled() {
 	m := discount()
-	// A fix whose new test is T3 (2): only M7 (> → !=) is killed by T3 and
-	// by no other test, so the fault is coupled to M7. A fix revealed by
-	// T2 (1) alone is coupled to nothing: T3 also kills M1 and M8.
+	// A fix with new test T3 (2) couples to M7 (> → !=). Only T3 kills it.
+	// A fix revealed by T2 (1) couples to nothing. T3 also kills M1 and M8.
 	fmt.Println(m.Coupled(adequacy.NewSet(2)), m.Coupled(adequacy.NewSet(1)), m.Coupled(adequacy.NewSet(1, 2)))
 	// Output:
 	// [6] [] [0 6 7]
@@ -233,8 +226,8 @@ func TestCoupledProperties(t *testing.T) {
 }
 
 func TestAdequateShuffleAndBounds(t *testing.T) {
-	// M0 is killed only by {0} and M1 by {0, 1}. Visiting M0 first always picks
-	// {0}; shuffling visits M1 first half the time and sometimes picks {0, 1}.
+	// {0} kills M0. {0, 1} kills M1. Visiting M0 first always picks {0}.
+	// Shuffling visits M1 first half the time. It sometimes picks {0, 1}.
 	m := adequacy.New(2, []adequacy.Set{adequacy.NewSet(0), adequacy.NewSet(0, 1)})
 	r := rand.New(rand.NewPCG(1, 2))
 	seen := map[string]bool{}

@@ -10,8 +10,7 @@ import (
 
 var tables = [3]string{"mutants.ndjson", "tests.ndjson", "results.ndjson"}
 
-// Write writes m to dir as mutants.ndjson, tests.ndjson and
-// results.ndjson, ready for DuckDB.
+// Write writes m to dir as one ndjson file per table.
 func (m *Matrix) Write(dir string) error {
 	return errors.Join(
 		os.MkdirAll(dir, 0o755),
@@ -21,7 +20,7 @@ func (m *Matrix) Write(dir string) error {
 	)
 }
 
-// Read reads a matrix Write wrote to dir, each table gzipped or not.
+// Read reads what Write wrote. Each table may be gzipped.
 func Read(dir string) (*Matrix, error) {
 	mutants, errM := ndjson.ReadFile[Mutant](filepath.Join(dir, tables[0]))
 	tests, errT := ndjson.ReadFile[Test](filepath.Join(dir, tables[1]))

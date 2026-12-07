@@ -41,8 +41,7 @@ func TestOutputLeavesNoProcess(t *testing.T) {
 			if err != nil {
 				t.Fatalf("output %q: %v", out, err)
 			}
-			// SIGKILL is delivered asynchronously, and launchd or init reaps the
-			// orphan a moment later.
+			// SIGKILL is asynchronous. init or launchd reaps the orphan later.
 			deadline := time.Now().Add(2 * time.Second)
 			for !errors.Is(syscall.Kill(pid, 0), syscall.ESRCH) {
 				if time.Now().After(deadline) {
@@ -55,10 +54,9 @@ func TestOutputLeavesNoProcess(t *testing.T) {
 	}
 }
 
-// TestArgsStopAHangingTest checks that a test binary stops itself even without
-// a runner to kill it, so an orphaned looping fixture does not run for hours.
 func TestArgsStopAHangingTest(t *testing.T) {
 	t.Parallel()
+	// The binary must stop itself. An orphaned loop would run for hours.
 	dir := t.TempDir()
 	for name, src := range map[string]string{
 		"go.mod":       "module hang\n\ngo 1.21\n",
@@ -101,10 +99,9 @@ func TestArgsStopAHangingTest(t *testing.T) {
 	}
 }
 
-// TestCommandCancelKillsGroup verifies command's Cancel hook kills the whole
-// process group on timeout without relying on output()'s post-exit cleanup.
 func TestCommandCancelKillsGroup(t *testing.T) {
 	t.Parallel()
+	// Checks Cancel alone, without output()'s cleanup after exit.
 	ctx, cancel := context.WithTimeout(t.Context(), 150*time.Millisecond)
 	defer cancel()
 	out, _ := command(ctx, "sh", "-c", `sleep 300 & echo $!; exec sleep 300`).Output()

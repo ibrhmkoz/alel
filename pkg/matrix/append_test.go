@@ -13,7 +13,7 @@ func TestAppendContinuesIds(t *testing.T) {
 	first := &matrix.Matrix{
 		Mutants: []matrix.Mutant{
 			{ID: 1, Pkg: "a", File: "a.go", Line: 3, Col: 5, Operator: "ROR", Original: "x > 1", Mutated: "x >= 1", Compiled: true},
-			// Pick left out id 2; the next package must not reuse it.
+			// Pick left out ID 2. The next package must not reuse it.
 			{ID: 3, Pkg: "a", File: "a.go", Line: 7, Col: 2, Operator: "SDL", Original: "n++", Compiled: true},
 		},
 		Tests: []matrix.Test{{ID: 1, Pkg: "a", Name: "TestA", State: matrix.OK}},
@@ -108,8 +108,6 @@ func TestStringWithTestsAndNoMutants(t *testing.T) {
 	`)
 }
 
-// A package whose verdicts came from the cache has no results. Appending it
-// after a package that ran tests keeps its counts and names exact.
 func TestAppendKeepsAVerdictWithoutResults(t *testing.T) {
 	t.Parallel()
 	first := &matrix.Matrix{

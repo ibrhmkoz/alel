@@ -9,8 +9,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/ibrhmkoz/alel/internal/mutant"
 	"github.com/ibrhmkoz/alel/pkg/assert"
+	"github.com/ibrhmkoz/alel/pkg/mutant"
 )
 
 func findWithImporter(t testing.TB, name, src string, imp types.Importer) []mutant.Mutant {

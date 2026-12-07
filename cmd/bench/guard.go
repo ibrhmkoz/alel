@@ -17,7 +17,7 @@ import (
 // that changes one cannot be judged by its own change.
 //
 // Packages that cmd/bench reaches only through pkg/matrix, such as
-// internal/mutant, are what the gate measures, not part of the judge.
+// pkg/mutant, are what the gate measures, not part of the judge.
 var judge = []string{
 	"cmd/bench/",
 	"pkg/adequacy/",

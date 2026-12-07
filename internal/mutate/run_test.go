@@ -10,8 +10,8 @@ import (
 	"time"
 
 	"github.com/ibrhmkoz/alel/internal/mutate"
-	"github.com/ibrhmkoz/alel/internal/mutate/kill"
-	"github.com/ibrhmkoz/alel/internal/schemata"
+	"github.com/ibrhmkoz/alel/pkg/kill"
+	"github.com/ibrhmkoz/alel/pkg/schemata"
 )
 
 func TestRunFailsWhenPackagesCannotBeLoaded(t *testing.T) {

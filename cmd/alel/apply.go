@@ -16,7 +16,7 @@ import (
 	"golang.org/x/tools/go/packages"
 
 	"github.com/ibrhmkoz/alel/internal/alel"
-	"github.com/ibrhmkoz/alel/internal/mutant"
+	"github.com/ibrhmkoz/alel/pkg/mutant"
 )
 
 // apply writes one mutant of target, "file:line" or "file:line:n" for the

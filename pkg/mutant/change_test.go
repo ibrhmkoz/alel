@@ -6,7 +6,7 @@ import (
 	"slices"
 	"testing"
 
-	"github.com/ibrhmkoz/alel/internal/mutant"
+	"github.com/ibrhmkoz/alel/pkg/mutant"
 )
 
 func TestChangeNamesTheNodeAndWhatItBecomes(t *testing.T) {

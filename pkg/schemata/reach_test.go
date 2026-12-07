@@ -5,7 +5,7 @@ import (
 	"reflect"
 	"testing"
 
-	"github.com/ibrhmkoz/alel/internal/schemata"
+	"github.com/ibrhmkoz/alel/pkg/schemata"
 )
 
 func TestParseReachReadsOneMarkPerLine(t *testing.T) {

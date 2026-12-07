@@ -20,9 +20,9 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/ibrhmkoz/alel/internal/mutant"
 	"github.com/ibrhmkoz/alel/pkg/adequacy"
 	"github.com/ibrhmkoz/alel/pkg/matrix"
+	"github.com/ibrhmkoz/alel/pkg/mutant"
 	"github.com/ibrhmkoz/alel/pkg/ndjson"
 )
 

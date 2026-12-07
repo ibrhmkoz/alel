@@ -10,11 +10,11 @@ import (
 	"testing"
 	"time"
 
-	"github.com/ibrhmkoz/alel/internal/mutate/kill"
-	"github.com/ibrhmkoz/alel/internal/schemata"
 	"github.com/ibrhmkoz/alel/pkg/assert"
 	"github.com/ibrhmkoz/alel/pkg/gotest"
+	"github.com/ibrhmkoz/alel/pkg/kill"
 	"github.com/ibrhmkoz/alel/pkg/matrix"
+	"github.com/ibrhmkoz/alel/pkg/schemata"
 )
 
 // The fixture is one test binary whose tests do what a plan file in their

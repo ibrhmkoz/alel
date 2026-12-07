@@ -12,11 +12,11 @@ import (
 
 // The bench workflow runs for a pull request that touches what makes or
 // runs mutants, or the judge that scores them (guard.go). Its path filter
-// is the repo packages that internal/mutant, pkg/gotest and cmd/alel
+// is the repo packages that pkg/mutant, pkg/gotest and cmd/alel
 // import, so a new import there must show up in it, plus the judge.
 func TestWorkflowPathsAreTheMutantDeps(t *testing.T) {
 	out, err := exec.CommandContext(t.Context(), "go", "list", "-deps", "-f", "{{.ImportPath}}",
-		"github.com/ibrhmkoz/alel/internal/mutant",
+		"github.com/ibrhmkoz/alel/pkg/mutant",
 		"github.com/ibrhmkoz/alel/pkg/gotest",
 		"github.com/ibrhmkoz/alel/cmd/alel",
 		"github.com/ibrhmkoz/alel/cmd/bench").Output()

@@ -13,10 +13,10 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/ibrhmkoz/alel/internal/mutant"
-	"github.com/ibrhmkoz/alel/internal/schemata"
-	"github.com/ibrhmkoz/alel/internal/schemata/build"
 	"github.com/ibrhmkoz/alel/pkg/gotest"
+	"github.com/ibrhmkoz/alel/pkg/mutant"
+	"github.com/ibrhmkoz/alel/pkg/schemata"
+	"github.com/ibrhmkoz/alel/pkg/schemata/build"
 )
 
 // pkg is a Go package on disk with its mutants found, as build wants it.

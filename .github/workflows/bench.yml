@@ -1,7 +1,7 @@
 # ADR-0011's bench gate: M of the base and of the branch, side by side.
 # It runs only for a change to what makes or runs mutants, or to the judge
 # that scores them. The mutant paths are the repo packages that
-# internal/mutant, pkg/gotest and cmd/alel import (go list -deps);
+# pkg/mutant, pkg/gotest and cmd/alel import (go list -deps);
 # cmd/bench's workflow_test.go keeps them in step. The judge (cmd/bench,
 # docs/data*, docs/labels, docs/corpus.sh, scripts/bench, .github, Makefile,
 # .golangci.yml, mise.toml, mise.lock, go.mod, go.sum and the packages bench
@@ -62,22 +62,22 @@ jobs:
             mise.lock
             mise.toml
             internal/alel/**
-            internal/mutant/**
             internal/mutate/**
-            internal/mutate/baseline/**
             internal/mutate/cache/**
-            internal/mutate/kill/**
             internal/mutate/pipeline/**
-            internal/schemata/**
-            internal/schemata/build/**
             pkg/adequacy/**
             pkg/arid/**
+            pkg/baseline/**
             pkg/fingerprint/**
             pkg/gotest/**
+            pkg/kill/**
             pkg/matrix/**
+            pkg/mutant/**
             pkg/ndjson/**
             pkg/orphan/**
             pkg/overlay/**
+            pkg/schemata/**
+            pkg/schemata/build/**
             pkg/unidiff/**
             scripts/bench
         run: |

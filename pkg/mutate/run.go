@@ -44,17 +44,17 @@ type Schema struct {
 // Filter says which mutants of a package to run. The zero Filter runs all.
 type Filter struct {
 	// Ignore, if set, is the comment directive that marks a line. Its
-	// mutants reach Choose with Arid set and IgnoreReason set to the text
-	// after the directive (mutant.MarkIgnored).
+	// mutants reach Choose with Arid set to Ignore and IgnoreReason set to
+	// the text after it (mutant.MarkIgnored). Arid also holds other tags.
 	Ignore string
 	// Choose, if set, returns the indices of a file's mutants to run.
-	// The rest are left out. It also returns the indices of mutants left
+	// Path is the file's absolute path. The rest are left out. It also returns the indices of mutants left
 	// out because their line holds Ignore, which Run lists in
 	// Matrix.Ignored. It must be safe for concurrent use.
 	Choose func(path string, ms []mutant.Mutant) (keep, ignored []int)
 	// Pick, if set, keeps one mutant of each line among those Choose
 	// returned. It runs after the baseline and gets the line's candidates
-	// in source order. The rest never run and leave the matrix. Picking
+	// in source order. The rest never run and stay out of the matrix. Picking
 	// late lets it prefer a mutant no test exercises, where faults hide
 	// (measurements §21).
 	Pick func(cs []Candidate) int

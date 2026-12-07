@@ -231,6 +231,7 @@ func (r *runner) runPackage(ctx context.Context, p *Pending, pkg *packages.Packa
 	}
 	reachDir := ""
 	if r.selects() {
+		// With no schema binary, reach files stay empty and unused.
 		reachDir = filepath.Join(tmp, strings.ReplaceAll(pkg.PkgPath, "/", "_")+".reach")
 	}
 	runOnce := func(ctx context.Context, top, reach string) gotest.Report {

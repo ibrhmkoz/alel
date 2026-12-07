@@ -186,10 +186,6 @@ func TestA(t *testing.T) { %s; _ = F(1) }
 func TestPackageAndSchemaEdgeCases(t *testing.T) {
 	t.Parallel()
 
-	// One multi-package module covers these cases.
-	// Package sorting, generated-file skip, no-test package drop.
-	// cwd in list/run/runBatch, long and spoofed output, package-var selection.
-	// Schema retry and fallback, BuildMS sharing, Log.
 	t.Run("failfast multi-package paths", func(t *testing.T) {
 		t.Parallel()
 		dir := writeModule(t, map[string]string{

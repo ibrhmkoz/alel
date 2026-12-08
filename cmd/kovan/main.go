@@ -6,7 +6,7 @@
 //	kovan ls                       VMs and what each agent is doing
 //	kovan rm NAME                  VM and its Rex host gone
 //	kovan send NAME [TAB] MESSAGE  MESSAGE to the agent, - reads stdin
-//	kovan wait NAME [TAB]          until the agent stops working
+//	kovan wait NAME [TAB]          the reply to the last send
 //	kovan screen NAME [TAB]        what the agent's tab shows
 //	kovan read NAME PATH           a file on the VM, such as the agent's report
 //
@@ -67,7 +67,7 @@ const usage = `usage: kovan [flags] COMMAND
   kovan ls                       VMs and what each agent is doing
   kovan rm NAME                  VM and its Rex host gone
   kovan send NAME [TAB] MESSAGE  MESSAGE to the agent, - reads stdin
-  kovan wait NAME [TAB]          until the agent stops working
+  kovan wait NAME [TAB]          the reply to the last send
   kovan screen NAME [TAB]        what the agent's tab shows
   kovan read NAME PATH           a file on the VM, as is; PATH absolute or relative to home
 
@@ -106,11 +106,6 @@ func run(ctx context.Context, args []string, cfg petek.Config, stdin io.Reader, 
 
 var errUsage = errors.New("usage")
 
-var agents = map[string]func(task string) []string{
-	"claude": kovan.Claude,
-	"agy":    kovan.Agy,
-}
-
 func command(ctx context.Context, args []string, cfg petek.Config, stdin io.Reader, stdout io.Writer) error {
 	if len(args) == 0 {
 		return errUsage
@@ -128,9 +123,8 @@ func command(ctx context.Context, args []string, cfg petek.Config, stdin io.Read
 		}
 		_, _ = fmt.Fprint(stdout, info)
 	case cmd == "run" && (len(args) == 2 || len(args) == 3):
-		agent, ok := agents[args[1]]
-		if !ok {
-			return fmt.Errorf("no agent %q; claude or agy", args[1])
+		if err := kovan.CheckAgent(args[1]); err != nil {
+			return err
 		}
 		task := ""
 		if len(args) == 3 {
@@ -143,7 +137,7 @@ func command(ctx context.Context, args []string, cfg petek.Config, stdin io.Read
 		if err != nil {
 			return err
 		}
-		if _, err := vm.Start(ctx, args[1], agent(task)...); err != nil {
+		if _, err := kovan.Start(ctx, vm, args[1], task); err != nil {
 			return err
 		}
 		info, err := vm.Info(ctx)
@@ -184,11 +178,11 @@ func command(ctx context.Context, args []string, cfg petek.Config, stdin io.Read
 		if err != nil {
 			return err
 		}
-		info, err := tab.Wait(ctx)
+		answer, err := tab.Wait(ctx)
 		if err != nil {
 			return err
 		}
-		_, _ = fmt.Fprintln(stdout, info)
+		_, _ = fmt.Fprintln(stdout, answer)
 	case cmd == "screen" && (len(args) == 1 || len(args) == 2):
 		tab, err := kovan.FindTab(ctx, args[0], tabLabel(args))
 		if err != nil {

@@ -42,7 +42,7 @@ func TestClaudeOnARealVM(t *testing.T) {
 	}
 
 	// Claude reports done with no message. Read its answers off the screen.
-	claude, err := vm.Start(ctx, "claude", kovan.Claude("Reply with only the word PONG.")...)
+	claude, err := kovan.Start(ctx, vm, "claude", "Reply with only the word PONG.")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -75,14 +75,32 @@ func TestClaudeOnARealVM(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	assert.Prints(t, answer, "claude [done]")
-	screen, err = found.Screen(ctx)
+	assert.Prints(t, answer, "claude [done]\nPING-PANG")
+
+	// A message sent while Claude writes, with no tool call left, waits
+	// for a turn of its own. Wait returns that turn's reply, not the
+	// story's (ADR-0018).
+	if err := found.Send(ctx, "Without using any tools, write a 300-word story about a lighthouse. End with the word DELTA."); err != nil {
+		t.Fatal(err)
+	}
+	// Send the second message only once the story turn runs.
+	for {
+		status, err := found.Status(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if status.State == "working" {
+			break
+		}
+	}
+	if err := found.Send(ctx, "Then reply with only the word ECHO."); err != nil {
+		t.Fatal(err)
+	}
+	answer, err = found.Wait(ctx)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(screen, "● PING-PANG") {
-		t.Errorf("no PING-PANG after the second turn:\n%s", screen)
-	}
+	assert.Prints(t, answer, "claude [done]\nECHO")
 
 	// With two agents, FindTab needs the label.
 	if _, err := vm.Start(ctx, "echo", "sh", "-c", `printf '\033]7501;state=done:app=echo\033\\'; sleep 600`); err != nil {

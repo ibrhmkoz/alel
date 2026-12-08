@@ -283,6 +283,14 @@ func ReadFile(ctx context.Context, name, file string) (string, error) {
 	return got.content, got.answer
 }
 
+func (t *Tab) Label() string { return t.block.Label() }
+
+// Status returns the program's last report now. It rides out network
+// drops like Wait.
+func (t *Tab) Status(ctx context.Context) (rex.Status, error) {
+	return ride(ctx, t.block.Status, t.gone, retryPause)
+}
+
 // Screen returns what the tab shows, with its scrollback.
 func (t *Tab) Screen(ctx context.Context) (string, error) {
 	return t.block.Screen(ctx)

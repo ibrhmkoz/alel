@@ -21,3 +21,4 @@ Each record captures the context and reasoning behind a significant decision. Re
 | [0015](0015-name-free-mutant-and-schemata.md) | Free `mutant` and `schemata` of alel's name | Accepted |
 | [0016](0016-verdictcache-and-one-mutate.md) | Rework cache, pipeline and mutate | Accepted |
 | [0017](0017-comment-rules.md) | Comments say what code cannot, and a check enforces the shape | Accepted |
+| [0018](0018-wait-pairs-reply-from-hooks.md) | Wait pairs a message with its reply from Claude's hooks | Accepted |

@@ -62,6 +62,7 @@ or says "no tab".
 - Known limit: Rex's status has no turn id (ADR-0005). A message queued
   while the agent works can make `Wait` end at the end of the current
   turn. The caller waits again if the answer is not to its message.
+  ADR-0018 lifts this for Claude in kovan.
 - Two sends to one tab keep only the last send's time. A wait after both
   may end at the answer to either.
 - Send writes the time to a temp file and moves it into place. A Wait

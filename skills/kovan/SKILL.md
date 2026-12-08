@@ -16,7 +16,7 @@ number, so prefix it: `item-14-ignore-reporting`, not `14-ignore-reporting`.
 
 ```sh
 kovan run NAME claude "TASK"       # VM NAME (made if missing) + Claude on TASK
-kovan wait NAME                    # until the agent answers the last send, prints its status
+kovan wait NAME                    # until the agent answers the last send; prints its status, then the reply
 kovan screen NAME                  # what the agent's tab shows now
 kovan read NAME PATH               # a file on the VM, such as the agent's report; PATH absolute or relative to home
 kovan send NAME "MESSAGE"          # a follow-up; returns at once, prints nothing
@@ -31,10 +31,12 @@ kovan rm NAME                      # VM gone; safe to repeat
   and `screen` find it alone. With more, name its tab: `kovan wait NAME claude-2`.
 - `send` never waits. You can send to a busy agent: it takes the
   message now, or after its turn. Use `wait` after `send` to get the
-  answer. If the answer is not to your message, `wait` again. This
-  happens when you send while the agent works: `wait` may end at the end
-  of the turn it was in.
+  answer. For Claude, `wait` ends at the turn that took your message,
+  even if it was queued (ADR-0018). Run `send` and `wait` on the same
+  machine. For agy, `wait` may end at the end of the turn it was in. If
+  that answer is not to your message, `wait` again.
 - `wait` prints a line like `claude [done]` or `agy [blocked]: ...`.
+  For Claude, the reply follows on the next lines.
   `blocked` means the agent asks something: read `kovan screen NAME`,
   then answer with `kovan send`.
 - `wait` can take a long time. Run it in the background, one per VM,

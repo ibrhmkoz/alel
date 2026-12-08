@@ -51,3 +51,8 @@ func TestHintSaysHowToStartAStoppedVM(t *testing.T) {
 	gone := fmt.Errorf("%w: VM feat-a is gone", petek.ErrNoTab)
 	assert.EqualText(t, fmt.Sprint(hint("feat-a", gone)), "no tab: VM feat-a is gone")
 }
+
+func TestReadFileOfABadNameFailsBeforeAnythingRuns(t *testing.T) {
+	_, err := ReadFile(t.Context(), "Feat", "/tmp/answer.md")
+	assert.EqualText(t, fmt.Sprint(err), `bad VM name "Feat": start with a lowercase letter, then lowercase letters, digits and dashes; do not end with a dash; 2 to 63 characters`)
+}

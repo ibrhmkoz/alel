@@ -29,10 +29,13 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io/fs"
 	"maps"
+	"os"
 	"os/exec"
 	"path"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -199,12 +202,77 @@ func writeLine(file string) string {
 	return command.ShellJoin("mkdir", "-p", path.Dir(file)) + " && cat > " + temp + " && mv " + temp + " " + command.ShellJoin(file)
 }
 
-// Read returns file, a path relative to the home directory. A missing
-// file reads as empty.
+// Read returns file. A missing file reads as empty. A directory is an
+// error. See ReadFile.
 func (m *Machine) Read(ctx context.Context, file string) (string, error) {
-	line := "test ! -f " + command.ShellJoin(file) + " || cat " + command.ShellJoin(file)
-	out, err := command.Exec(ctx, nil, "ssh", "-o", "BatchMode=yes", m.Host(), line)
-	return string(out), err
+	content, err := m.ReadFile(ctx, file)
+	if errors.Is(err, os.ErrNotExist) {
+		return "", nil
+	}
+	return content, err
+}
+
+// ReadFile returns file, an absolute path or one relative to the home
+// directory, or ~/ for it. A missing file is a *fs.PathError that is
+// os.ErrNotExist. So is a file under a directory the user can't search.
+// Any other answer of the remote shell, such as a directory or a file it
+// can't read, is a *fs.PathError too. IsAnswer tells these from an ssh
+// failure, which is worth a retry.
+func (m *Machine) ReadFile(ctx context.Context, file string) (string, error) {
+	return read(ctx, file, "ssh", "-o", "BatchMode=yes", m.Host())
+}
+
+// IsAnswer reports whether err is what the remote shell said about a
+// file, not a failure to reach it.
+func IsAnswer(err error) bool {
+	_, ok := errors.AsType[*fs.PathError](err)
+	return ok
+}
+
+// missingCode is the remote exit code for a missing file. ssh itself
+// exits 255, which never clashes.
+const (
+	missingCode = 66
+	sshCode     = 255
+)
+
+// readLine puts ./ before a relative file. cat reads a file named - as
+// stdin even after --. A leading ~/ means the home directory, which a
+// quoted path would not expand.
+func readLine(file string) string {
+	file = strings.TrimPrefix(file, "~/")
+	if !strings.HasPrefix(file, "/") {
+		file = "./" + file
+	}
+	quoted := command.ShellJoin(file)
+	return "test -e " + quoted + " || exit " + strconv.Itoa(missingCode) + "; cat -- " + quoted
+}
+
+// read runs the read line with argv in front of it. Any exit but ssh's
+// own is the remote shell's answer.
+func read(ctx context.Context, file string, argv ...string) (string, error) {
+	cmd := exec.CommandContext(ctx, argv[0], append(argv[1:], readLine(file))...)
+	var stderr bytes.Buffer
+	cmd.Stderr = &stderr
+	out, err := cmd.Output()
+	if err == nil {
+		return string(out), nil
+	}
+	var exit *exec.ExitError
+	if ctx.Err() != nil || !errors.As(err, &exit) || exit.ExitCode() == sshCode || exit.ExitCode() < 0 {
+		return "", fmt.Errorf("read %s: %w", file, withStderr(err, stderr.Bytes()))
+	}
+	if exit.ExitCode() == missingCode {
+		return "", &fs.PathError{Op: "read", Path: file, Err: fs.ErrNotExist}
+	}
+	return "", &fs.PathError{Op: "read", Path: file, Err: withStderr(err, stderr.Bytes())}
+}
+
+func withStderr(err error, stderr []byte) error {
+	if msg := bytes.TrimSpace(stderr); len(msg) > 0 {
+		return fmt.Errorf("%w: %s", err, msg)
+	}
+	return err
 }
 
 // Lock holds a lock on file, a path relative to the home directory, until

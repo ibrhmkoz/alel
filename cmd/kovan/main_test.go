@@ -31,7 +31,7 @@ func TestBadUsageShowsHelp(t *testing.T) {
 		{}, {"up"}, {"up", "a", "b"}, {"run", "a"}, {"run", "a", "claude", "task", "x"},
 		{"ls", "x"}, {"rm"}, {"rm", "a", "b"},
 		{"send"}, {"send", "a"}, {"send", "a", "claude", "hi", "x"}, {"wait"}, {"wait", "a", "claude", "x"},
-		{"screen"}, {"screen", "a", "claude", "x"}, {"deploy"}, {"deploy", "x"}, {"deploy", "x", "y"}, {"-nope"},
+		{"screen"}, {"screen", "a", "claude", "x"}, {"read"}, {"read", "a"}, {"read", "a", "/tmp/x", "y"}, {"deploy"}, {"deploy", "x"}, {"deploy", "x", "y"}, {"-nope"},
 	} {
 		code, out, errOut := kovanCmd(t, args...)
 
@@ -45,7 +45,7 @@ func TestUsageListsCommandsAndFlags(t *testing.T) {
 	_, _, errOut := kovanCmd(t)
 
 	for _, want := range []string{"kovan up NAME", "kovan run NAME AGENT [TASK]", "kovan ls", "kovan rm NAME",
-		"kovan send NAME [TAB] MESSAGE", "kovan wait NAME [TAB]", "kovan screen NAME [TAB]", "-snapshot string", `(default "alel-base")`, "-ttl string", "-dir string"} {
+		"kovan send NAME [TAB] MESSAGE", "kovan wait NAME [TAB]", "kovan screen NAME [TAB]", "kovan read NAME PATH", "-snapshot string", `(default "alel-base")`, "-ttl string", "-dir string"} {
 		if !strings.Contains(errOut, want) {
 			t.Errorf("usage lacks %q:\n%s", want, errOut)
 		}
@@ -95,7 +95,7 @@ func TestTextFromStdin(t *testing.T) {
 }
 
 func TestTabCommandsCheckTheNameFirst(t *testing.T) {
-	for _, args := range [][]string{{"send", "Feat", "hi"}, {"wait", "Feat"}, {"screen", "Feat", "claude"}} {
+	for _, args := range [][]string{{"send", "Feat", "hi"}, {"wait", "Feat"}, {"screen", "Feat", "claude"}, {"read", "Feat", "/tmp/x"}} {
 		code, _, errOut := kovanCmd(t, args...)
 
 		if code != 1 {

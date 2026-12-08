@@ -8,11 +8,12 @@
 //	kovan send NAME [TAB] MESSAGE  MESSAGE to the agent, - reads stdin
 //	kovan wait NAME [TAB]          until the agent stops working
 //	kovan screen NAME [TAB]        what the agent's tab shows
+//	kovan read NAME PATH           a file on the VM, such as the agent's report
 //
 // Run it in a repo. VMs start from the boxd snapshot REPO-base, with the
 // repo in /home/boxd/REPO. up and rm are idempotent. run starts one more
 // agent each time. With no TAB, send, wait and screen pick the VM's only
-// agent.
+// agent. read takes an absolute PATH, or one relative to the VM's home.
 package main
 
 import (
@@ -68,6 +69,7 @@ const usage = `usage: kovan [flags] COMMAND
   kovan send NAME [TAB] MESSAGE  MESSAGE to the agent, - reads stdin
   kovan wait NAME [TAB]          until the agent stops working
   kovan screen NAME [TAB]        what the agent's tab shows
+  kovan read NAME PATH           a file on the VM, as is; PATH absolute or relative to home
 
 TAB defaults to the VM's only agent.
 
@@ -197,6 +199,12 @@ func command(ctx context.Context, args []string, cfg petek.Config, stdin io.Read
 			return err
 		}
 		_, _ = fmt.Fprint(stdout, screen)
+	case cmd == "read" && len(args) == 2:
+		content, err := kovan.ReadFile(ctx, args[0], args[1])
+		if err != nil {
+			return err
+		}
+		_, _ = fmt.Fprint(stdout, content)
 	default:
 		return errUsage
 	}

@@ -253,6 +253,36 @@ func parseSent(content string) time.Time {
 	return at
 }
 
+// ReadFile returns file on VM name, an absolute path or one relative to
+// the home directory, as Write takes it. It does not start the VM or
+// copy anything to it. It waits like FindTab for a VM that is booting or
+// out of reach. A VM that is gone or stopped is ErrNoTab at once. A
+// missing file is os.ErrNotExist. A directory or an unreadable file
+// fails at once, with no retry.
+func ReadFile(ctx context.Context, name, file string) (string, error) {
+	if err := checkName(name); err != nil {
+		return "", err
+	}
+	machine := boxd.Open(name)
+	// What the VM says about the file is an answer, not a drop. It comes
+	// back as a value so ride does not retry it.
+	type result struct {
+		content string
+		answer  error
+	}
+	got, err := rideVM(ctx, name, func(ctx context.Context) (result, error) {
+		content, err := machine.ReadFile(ctx, file)
+		if boxd.IsAnswer(err) {
+			return result{answer: err}, nil
+		}
+		return result{content: content}, err
+	}, listOwn, retryPause)
+	if err != nil {
+		return "", err
+	}
+	return got.content, got.answer
+}
+
 // Screen returns what the tab shows, with its scrollback.
 func (t *Tab) Screen(ctx context.Context) (string, error) {
 	return t.block.Screen(ctx)

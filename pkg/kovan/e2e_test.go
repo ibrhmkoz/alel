@@ -81,7 +81,7 @@ func TestClaudeOnARealVM(t *testing.T) {
 	// A message sent while Claude writes, with no tool call left, waits
 	// for a turn of its own. Wait returns that turn's reply, not the
 	// story's (ADR-0018).
-	if err := found.Send(ctx, "Without using any tools, write a 300-word story about a lighthouse. End with the word DELTA."); err != nil {
+	if err := found.Send(ctx, "Without using any tools, write a 1200-word story about a lighthouse. End with the word DELTA."); err != nil {
 		t.Fatal(err)
 	}
 	// Send the second message only once the story turn runs.

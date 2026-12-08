@@ -30,19 +30,19 @@ func FindTab(ctx context.Context, name, label string) (*Tab, error) {
 		tab, err = petek.FindTab(ctx, name, label)
 	} else {
 		tab, err = petek.FindTabFunc(ctx, name, func(tabs []rex.BlockInfo) (string, error) {
-			return onlyAgent(name, tabs)
+			return OnlyAgent(name, tabs)
 		})
 	}
 	if err != nil {
-		return nil, hint(name, err)
+		return nil, Hint(name, err)
 	}
 	return &Tab{Tab: tab, name: name}, nil
 }
 
-// sentRecord is where the turn log ended when a message went out. Before
-// is the time of the agent's last report then. Send keeps it on the VM.
-// Wait may run in another process or on another machine.
-type sentRecord struct {
+// Sent is what Send notes. It holds where the turn log ended when the
+// message went out, and the time of the agent's last report then. Send
+// keeps it on the VM. Wait may run in another process or machine.
+type Sent struct {
 	ID      string    `json:"id"`
 	Skip    int       `json:"skip"`
 	Message string    `json:"message"`
@@ -73,7 +73,7 @@ func (t *Tab) mark(ctx context.Context, id, message string) error {
 	if err != nil {
 		return err
 	}
-	data, err := json.Marshal(sentRecord{ID: id, Skip: lines(log), Message: message, Before: status.UpdatedAt})
+	data, err := json.Marshal(Sent{ID: id, Skip: Log(log).Lines(), Message: message, Before: status.UpdatedAt})
 	if err != nil {
 		return err
 	}
@@ -91,21 +91,21 @@ func (t *Tab) logID(ctx context.Context) (string, error) {
 
 // recall returns the record of the last Send. There is none if the tab
 // has no turn log, or a new program took the label since.
-func (t *Tab) recall(ctx context.Context) (sentRecord, bool, error) {
+func (t *Tab) recall(ctx context.Context) (Sent, bool, error) {
 	id, err := t.logID(ctx)
 	if id == "" || err != nil {
-		return sentRecord{}, false, err
+		return Sent{}, false, err
 	}
 	data, err := petek.ReadFile(ctx, t.name, sentLog(t.Label()))
 	if errors.Is(err, os.ErrNotExist) {
-		return sentRecord{}, false, nil
+		return Sent{}, false, nil
 	}
 	if err != nil {
-		return sentRecord{}, false, err
+		return Sent{}, false, err
 	}
-	var record sentRecord
+	var record Sent
 	if json.Unmarshal([]byte(data), &record) != nil {
-		return sentRecord{}, false, nil
+		return Sent{}, false, nil
 	}
 	return record, record.ID == id, nil
 }
@@ -150,11 +150,11 @@ func (t *Tab) Wait(ctx context.Context) (Answer, error) {
 		if err != nil && !errors.Is(err, os.ErrNotExist) {
 			return Answer{}, err
 		}
-		answer, done, idle := judge(t.Label(), log, record, status)
-		if done || idle && quiet {
+		answer, outcome := record.Check(t.Label(), Log(log), status)
+		if outcome == Done || outcome == Idle && quiet {
 			return answer, nil
 		}
-		quiet = idle
+		quiet = outcome == Idle
 		select {
 		case <-ctx.Done():
 			return Answer{}, fmt.Errorf("%s: %w", t.Label(), ctx.Err())
@@ -163,13 +163,28 @@ func (t *Tab) Wait(ctx context.Context) (Answer, error) {
 	}
 }
 
-// judge reads one poll of the log and the status. done means answer is
-// final. idle means the agent stopped since the Send with no end for the
-// message in the log (ADR-0018). Wait trusts idle only on two polls in a
-// row. Between two turns the agent looks idle for a moment.
-func judge(label, log string, record sentRecord, status rex.Status) (answer Answer, done, idle bool) {
-	reply, step := replyTo(log, record.Skip, record.Message)
-	if step == ended || step == queued {
+// Outcome is what one look at a tab tells about the reply to a Send.
+type Outcome int
+
+const (
+	// Waiting means no reply yet.
+	Waiting Outcome = iota
+	// Idle means the agent stopped since the Send, with no end for the message
+	// in the log (ADR-0018). The answer holds the status, or a guessed reply.
+	Idle
+	// Done means the answer is final.
+	Done
+)
+
+func (o Outcome) String() string { return [...]string{"waiting", "idle", "done"}[o] }
+
+// Check reads one look at the tab labeled label: its log and its status.
+// Wait trusts Idle only on two looks in a row. Between two turns the
+// agent looks idle for a moment.
+func (s Sent) Check(label string, log Log, status rex.Status) (Answer, Outcome) {
+	var answer Answer
+	reply, step := log.Reply(s.Skip, s.Message)
+	if step == Ended || step == Queued {
 		state := "done"
 		if reply.Failed {
 			state = "failed"
@@ -178,24 +193,28 @@ func judge(label, log string, record sentRecord, status rex.Status) (answer Answ
 	} else {
 		answer = Answer{Label: label, Status: status}
 	}
-	if step == ended {
-		return answer, true, false
+	if step == Ended {
+		return answer, Done
 	}
-	newer := status.UpdatedAt.After(record.Before)
+	newer := status.UpdatedAt.After(s.Before)
 	if status.State == "blocked" && newer {
-		return Answer{Label: label, Status: status}, true, false
+		return Answer{Label: label, Status: status}, Done
 	}
-	return answer, false, status.State != "working" && newer
+	if status.State != "working" && newer {
+		return answer, Idle
+	}
+	return answer, Waiting
 }
 
 // ReadFile returns file on VM name. See petek.ReadFile. A stopped VM
 // gets the hint FindTab gives.
 func ReadFile(ctx context.Context, name, file string) (string, error) {
 	content, err := petek.ReadFile(ctx, name, file)
-	return content, hint(name, err)
+	return content, Hint(name, err)
 }
 
-func hint(name string, err error) error {
+// Hint adds to err the kovan command that fixes it, if there is one.
+func Hint(name string, err error) error {
 	if errors.Is(err, petek.ErrStopped) {
 		return fmt.Errorf("%w: kovan up %s", err, name)
 	}
@@ -204,7 +223,9 @@ func hint(name string, err error) error {
 
 const shellTab = "shell"
 
-func onlyAgent(name string, tabs []rex.BlockInfo) (string, error) {
+// OnlyAgent picks the label of the VM's only agent from its tabs: the one
+// tab that is not the shell.
+func OnlyAgent(name string, tabs []rex.BlockInfo) (string, error) {
 	var agents []string
 	for _, t := range tabs {
 		if t.Label != shellTab {

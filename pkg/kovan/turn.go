@@ -36,30 +36,34 @@ func (r Reply) String() string {
 	return r.Text
 }
 
-// progress is how far a turn log has got with a message.
-type progress int
+// Progress is how far a turn log has got with a message.
+type Progress int
 
 const (
-	// unseen: no prompt holds the message yet.
-	unseen progress = iota
-	// running: a turn took the message, or will. It has not ended.
-	running
-	// queued: the turn that ran at Enter ended with no tool batch. The
+	// Unseen means no prompt holds the message yet.
+	Unseen Progress = iota
+	// Running means a turn took the message, or will. It has not ended.
+	Running
+	// Queued means the turn that ran at Enter ended with no tool batch. The
 	// next turn takes the message. Its reply is a guess for when no next
 	// turn comes, as when two hooks wrote out of order.
-	queued
-	// ended: the turn that took the message ended.
-	ended
+	Queued
+	// Ended means the turn that took the message ended.
+	Ended
 )
 
-func (p progress) String() string {
+func (p Progress) String() string {
 	return [...]string{"unseen", "running", "queued", "ended"}[p]
 }
 
-// replyTo finds the end of the turn that took message. The first skip
-// lines of log were there before message was sent.
-func replyTo(log string, skip int, message string) (Reply, progress) {
-	events := parseLog(log)
+// Log is a Claude tab's turn log: one hook event per line, as the hooks
+// of Claude's command line write it.
+type Log string
+
+// Reply finds the end of the turn that took message. The first skip
+// lines of the log were there before message was sent.
+func (l Log) Reply(skip int, message string) (Reply, Progress) {
+	events := l.events()
 	at := -1
 	for i := skip; i < len(events); i++ {
 		if events[i].Name == "UserPromptSubmit" && holds(events[i].Prompt, message) {
@@ -68,7 +72,7 @@ func replyTo(log string, skip int, message string) (Reply, progress) {
 		}
 	}
 	if at < 0 {
-		return Reply{}, unseen
+		return Reply{}, Unseen
 	}
 	turn := events[at].PromptID
 	// A turn already running took the message only if a tool batch
@@ -80,16 +84,16 @@ func replyTo(log string, skip int, message string) (Reply, progress) {
 		}
 	}
 	var guess Reply
-	state := running
+	state := Running
 	for _, e := range events[at+1:] {
 		switch {
 		case e.Name == "PostToolBatch" && e.PromptID == turn:
 			taken = true
 		case e.ends() && taken:
-			return Reply{Text: e.Message, Failed: e.Name == "StopFailure"}, ended
+			return Reply{Text: e.Message, Failed: e.Name == "StopFailure"}, Ended
 		case e.ends():
 			taken = true
-			guess, state = Reply{Text: e.Message, Failed: e.Name == "StopFailure"}, queued
+			guess, state = Reply{Text: e.Message, Failed: e.Name == "StopFailure"}, Queued
 		}
 	}
 	return guess, state
@@ -105,12 +109,12 @@ func holds(prompt, message string) bool {
 	return prompt == message
 }
 
-// parseLog reads the complete lines of log. A line that does not parse
-// keeps its place as an empty event. Subagents' events are dropped the
-// same way. They are not steps of the main turn.
-func parseLog(log string) []hookEvent {
-	events := make([]hookEvent, lines(log))
-	for i, line := range strings.SplitN(log, "\n", len(events)+1)[:len(events)] {
+// events reads the complete lines of the log. A line that does not
+// parse keeps its place as an empty event. Subagents' events are dropped
+// the same way. They are not steps of the main turn.
+func (l Log) events() []hookEvent {
+	events := make([]hookEvent, l.Lines())
+	for i, line := range strings.SplitN(string(l), "\n", len(events)+1)[:len(events)] {
 		var e hookEvent
 		if json.Unmarshal([]byte(line), &e) == nil && e.AgentID == "" {
 			events[i] = e
@@ -119,8 +123,9 @@ func parseLog(log string) []hookEvent {
 	return events
 }
 
-// lines counts the complete lines of log. The hook may be writing the last.
-func lines(log string) int { return strings.Count(log, "\n") }
+// Lines counts the complete lines of the log. A hook may be writing the
+// last one.
+func (l Log) Lines() int { return strings.Count(string(l), "\n") }
 
 // Where kovan keeps a Claude tab's state, relative to the VM's home. A
 // tab's label is known only once it starts. So the log is named by a

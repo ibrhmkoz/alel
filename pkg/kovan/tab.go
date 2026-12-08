@@ -122,9 +122,8 @@ func keepAt(file string, record sentRecord) error {
 	if err != nil {
 		return err
 	}
-	if err := os.MkdirAll(filepath.Dir(file), 0o700); err != nil {
-		return err
-	}
+	// A failed MkdirAll makes WriteFile fail too, with the same cause.
+	_ = os.MkdirAll(filepath.Dir(file), 0o700)
 	return os.WriteFile(file, data, 0o600)
 }
 

@@ -100,6 +100,12 @@ func TestATornLastLineIsNotReadYet(t *testing.T) {
 	_, ok := replyTo(log, 0, "Run the tests.")
 	assert.EqualText(t, fmt.Sprint(ok), "false")
 	assert.EqualText(t, fmt.Sprint(lines(log)), "1")
+
+	log = `{"hook_event_name":"UserPromptSubmit","prompt_id":"a1","prompt":"Run the tests."}
+{"hook_event_name":"Stop","prompt_id":"a1","last_assistant_message":"All tests pass."}
+{"hook_event_name":"UserPromptSubmit","prompt_id":"b1","pro`
+	reply, ok := replyTo(log, 0, "Run the tests.")
+	assert.EqualText(t, fmt.Sprint(reply, ok), "All tests pass. true")
 }
 
 func TestClaudeHooksAppendEachEventToTheLog(t *testing.T) {

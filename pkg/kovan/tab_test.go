@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"syscall"
 	"testing"
 	"time"
 
@@ -99,4 +100,25 @@ func TestAnAnswerPrintsTheReplyUnderTheStatus(t *testing.T) {
 	`)
 	blocked := Answer{Label: "claude", Status: rex.Status{State: "blocked", Msg: "pick a branch"}}
 	assert.Prints(t, blocked, "claude [blocked]: pick a branch")
+}
+
+func TestASendRecordThatCannotBeKeptIsAnError(t *testing.T) {
+	dir := t.TempDir()
+	// A file where the record's directory should be.
+	blocker := filepath.Join(dir, "feat-a")
+	if err := os.WriteFile(blocker, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	err := keepAt(filepath.Join(blocker, "claude.json"), sentRecord{ID: "A1"})
+	assert.EqualText(t, fmt.Sprint(errors.Is(err, syscall.ENOTDIR)), "true")
+
+	// A directory where the record should be cannot be written or removed.
+	record := filepath.Join(dir, "claude.json")
+	if err := os.MkdirAll(filepath.Join(record, "x"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	err = keepAt(record, sentRecord{ID: "A1"})
+	assert.EqualText(t, fmt.Sprint(errors.Is(err, syscall.EISDIR)), "true")
+	err = keepAt(record, sentRecord{})
+	assert.EqualText(t, fmt.Sprint(err != nil), "true")
 }

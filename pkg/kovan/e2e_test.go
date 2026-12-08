@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -103,8 +104,8 @@ func TestClaudeOnARealVM(t *testing.T) {
 		t.Fatal(err)
 	}
 	assert.Prints(t, answer, "claude [done]\nECHO")
-	// The log shows the queued path ran: ECHO came before the story
-	// turn ended.
+	// The log shows ECHO waited. The story turn ended right after ECHO
+	// came, with the story.
 	id, err := kovan.ReadFile(ctx, "kovan-e2e", ".kovan/tabs/claude")
 	if err != nil {
 		t.Fatal(err)
@@ -113,9 +114,12 @@ func TestClaudeOnARealVM(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	echo, story := strings.Index(log, "reply with only the word ECHO"), strings.Index(log, "DELTA\"")
-	if echo < 0 || story < 0 || echo > story {
-		t.Errorf("ECHO was not queued behind the story:\n%s", log)
+	lines := strings.Split(log, "\n")
+	at := slices.IndexFunc(lines, func(line string) bool {
+		return strings.Contains(line, `"prompt":"Then reply with only the word ECHO."`)
+	})
+	if at < 0 || !strings.Contains(lines[at+1], `"hook_event_name":"Stop"`) || strings.Contains(lines[at+1], `"last_assistant_message":"ECHO"`) {
+		t.Errorf("ECHO did not wait behind the story:\n%s", log)
 	}
 
 	// With two agents, FindTab needs the label.

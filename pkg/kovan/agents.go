@@ -9,6 +9,7 @@ import (
 	"crypto/rand"
 	"fmt"
 
+	"github.com/ibrhmkoz/alel/pkg/claudehook"
 	"github.com/ibrhmkoz/alel/pkg/petek"
 	"github.com/ibrhmkoz/alel/pkg/rex"
 )
@@ -20,7 +21,7 @@ import (
 func Claude(task, log string) []string {
 	argv := []string{"claude", "--permission-mode", "bypassPermissions"}
 	if log != "" {
-		argv = append(argv, "--settings", claudeHooks(log))
+		argv = append(argv, "--settings", claudehook.Settings(log))
 	}
 	if task != "" {
 		argv = append(argv, "--", task)
@@ -59,5 +60,12 @@ func Start(ctx context.Context, vm *petek.VM, agent, task string) (*rex.Block, e
 		return block, err
 	}
 	// The label is known only now.
-	return block, vm.Write(ctx, tabLog(block.Label()), id+"\n")
+	return block, vm.Write(ctx, logIDFile(block.Label()), id+"\n")
 }
+
+// Where kovan keeps a Claude tab's state, relative to the VM's home. A
+// tab's label is known only once it starts. So the log is named by a
+// random id, and logIDFile(label) holds the id.
+func turnLog(id string) string      { return ".kovan/turns/" + id + ".ndjson" }
+func logIDFile(label string) string { return ".kovan/tabs/" + label }
+func sentFile(label string) string  { return ".kovan/sent/" + label }

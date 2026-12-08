@@ -292,6 +292,7 @@ func WriteFile(ctx context.Context, name, file, content string) error {
 	return boxd.Open(name).Write(ctx, file, content)
 }
 
+// Label is the tab's name in the Rex session, such as claude or claude-2.
 func (t *Tab) Label() string { return t.block.Label() }
 
 // Status returns the program's last report now. It rides out network

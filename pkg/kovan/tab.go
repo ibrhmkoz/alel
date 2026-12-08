@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/ibrhmkoz/alel/pkg/claudehook"
 	"github.com/ibrhmkoz/alel/pkg/petek"
 	"github.com/ibrhmkoz/alel/pkg/rex"
 )
@@ -73,16 +74,16 @@ func (t *Tab) mark(ctx context.Context, id, message string) error {
 	if err != nil {
 		return err
 	}
-	data, err := json.Marshal(Sent{ID: id, Skip: Log(log).Lines(), Message: message, Before: status.UpdatedAt})
+	data, err := json.Marshal(Sent{ID: id, Skip: claudehook.Log(log).Lines(), Message: message, Before: status.UpdatedAt})
 	if err != nil {
 		return err
 	}
-	return petek.WriteFile(ctx, t.name, sentLog(t.Label()), string(data))
+	return petek.WriteFile(ctx, t.name, sentFile(t.Label()), string(data))
 }
 
 // logID returns the id of the tab's turn log, or "" if it has none.
 func (t *Tab) logID(ctx context.Context) (string, error) {
-	id, err := petek.ReadFile(ctx, t.name, tabLog(t.Label()))
+	id, err := petek.ReadFile(ctx, t.name, logIDFile(t.Label()))
 	if errors.Is(err, os.ErrNotExist) {
 		return "", nil
 	}
@@ -96,7 +97,7 @@ func (t *Tab) recall(ctx context.Context) (Sent, bool, error) {
 	if id == "" || err != nil {
 		return Sent{}, false, err
 	}
-	data, err := petek.ReadFile(ctx, t.name, sentLog(t.Label()))
+	data, err := petek.ReadFile(ctx, t.name, sentFile(t.Label()))
 	if errors.Is(err, os.ErrNotExist) {
 		return Sent{}, false, nil
 	}
@@ -124,7 +125,7 @@ func (a Answer) String() string {
 	return a.BlockInfo.String() + "\n" + a.Text
 }
 
-const pollPause = 2 * time.Second
+const pollPause = 2 * time.Second //alel:ignore a pause changes no result
 
 // Wait waits for the reply to the last Send. It reads the tab's turn log.
 // A question that blocks the agent ends it too. No reply comes until
@@ -138,7 +139,7 @@ func (t *Tab) Wait(ctx context.Context) (Answer, error) {
 		info, err := t.Tab.Wait(ctx)
 		return Answer{BlockInfo: info}, err
 	}
-	quiet := false
+	watch := Watch{Label: t.Label(), Sent: record}
 	for {
 		// The log is read after the status. So it holds every event
 		// that came before that status.
@@ -150,11 +151,9 @@ func (t *Tab) Wait(ctx context.Context) (Answer, error) {
 		if err != nil && !errors.Is(err, os.ErrNotExist) {
 			return Answer{}, err
 		}
-		answer, outcome := record.Check(t.Label(), Log(log), status)
-		if outcome == Done || outcome == Idle && quiet {
+		if answer, over := watch.Look(claudehook.Log(log), status); over {
 			return answer, nil
 		}
-		quiet = outcome == Idle
 		select {
 		case <-ctx.Done():
 			return Answer{}, fmt.Errorf("%s: %w", t.Label(), ctx.Err())
@@ -163,47 +162,43 @@ func (t *Tab) Wait(ctx context.Context) (Answer, error) {
 	}
 }
 
-// Outcome is what one look at a tab tells about the reply to a Send.
-type Outcome int
+// Watch tells when the wait for the reply to a Send is over. It takes one
+// look at the tab at a time.
+type Watch struct {
+	Label string
+	Sent  Sent
+	quiet bool // the last look found the agent idle
+}
 
-const (
-	// Waiting means no reply yet.
-	Waiting Outcome = iota
-	// Idle means the agent stopped since the Send, with no end for the message
-	// in the log (ADR-0018). The answer holds the status, or a guessed reply.
-	Idle
-	// Done means the answer is final.
-	Done
-)
+// Look takes one look at the tab's turn log and status. It returns how
+// the tab stands, and true once that is the answer. An agent idle since
+// the Send, with no end for the message in the log, ends the wait too
+// (ADR-0018). Look trusts that on two looks in a row. Between two turns
+// the agent looks idle for a moment.
+func (w *Watch) Look(log claudehook.Log, status rex.Status) (Answer, bool) {
+	reply, progress := log.Reply(w.Sent.Skip, w.Sent.Message)
+	if progress == claudehook.Ended {
+		return w.replied(reply), true
+	}
+	newer := status.UpdatedAt.After(w.Sent.Before)
+	if newer && status.State == "blocked" {
+		return Answer{Label: w.Label, Status: status}, true
+	}
+	idle := newer && status.State != "working"
+	over := idle && w.quiet
+	w.quiet = idle
+	if progress == claudehook.Queued {
+		return w.replied(reply), over
+	}
+	return Answer{Label: w.Label, Status: status}, over
+}
 
-func (o Outcome) String() string { return [...]string{"waiting", "idle", "done"}[o] }
-
-// Check reads one look at the tab labeled label: its log and its status.
-// Wait trusts Idle only on two looks in a row. Between two turns the
-// agent looks idle for a moment.
-func (s Sent) Check(label string, log Log, status rex.Status) (Answer, Outcome) {
-	var answer Answer
-	reply, step := log.Reply(s.Skip, s.Message)
-	if step == Ended || step == Queued {
-		state := "done"
-		if reply.Failed {
-			state = "failed"
-		}
-		answer = Answer{Label: label, Status: rex.Status{State: state}, Text: reply.String()}
-	} else {
-		answer = Answer{Label: label, Status: status}
+func (w *Watch) replied(reply claudehook.Reply) Answer {
+	state := "done"
+	if reply.Failed {
+		state = "failed"
 	}
-	if step == Ended {
-		return answer, Done
-	}
-	newer := status.UpdatedAt.After(s.Before)
-	if status.State == "blocked" && newer {
-		return Answer{Label: label, Status: status}, Done
-	}
-	if status.State != "working" && newer {
-		return answer, Idle
-	}
-	return answer, Waiting
+	return Answer{Label: w.Label, Status: rex.Status{State: state}, Text: reply.String()}
 }
 
 // ReadFile returns file on VM name. See petek.ReadFile. A stopped VM

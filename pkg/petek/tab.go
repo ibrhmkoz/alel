@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"os"
 	"slices"
 	"strings"
 	"time"
@@ -258,29 +257,30 @@ func parseSent(content string) time.Time {
 // the home directory, as Write takes it. It does not start the VM or
 // copy anything to it. It waits like FindTab for a VM that is booting or
 // out of reach. A VM that is gone or stopped is ErrNoTab at once. A
-// missing file is os.ErrNotExist.
+// missing file is os.ErrNotExist. A directory or an unreadable file
+// fails at once, with no retry.
 func ReadFile(ctx context.Context, name, file string) (string, error) {
 	if err := checkName(name); err != nil {
 		return "", err
 	}
 	machine := boxd.Open(name)
-	// A missing file is an answer, not a drop. It comes back as a value so
-	// ride does not retry it.
+	// What the VM says about the file is an answer, not a drop. It comes
+	// back as a value so ride does not retry it.
 	type result struct {
 		content string
-		missing error
+		answer  error
 	}
 	got, err := rideVM(ctx, name, func(ctx context.Context) (result, error) {
 		content, err := machine.ReadFile(ctx, file)
-		if errors.Is(err, os.ErrNotExist) {
-			return result{missing: err}, nil
+		if boxd.IsAnswer(err) {
+			return result{answer: err}, nil
 		}
 		return result{content: content}, err
 	}, listOwn, retryPause)
 	if err != nil {
 		return "", err
 	}
-	return got.content, got.missing
+	return got.content, got.answer
 }
 
 // Screen returns what the tab shows, with its scrollback.

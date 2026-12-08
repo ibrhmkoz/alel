@@ -3,11 +3,7 @@ package kovan
 import (
 	"errors"
 	"fmt"
-	"os"
-	"path/filepath"
-	"syscall"
 	"testing"
-	"time"
 
 	"github.com/ibrhmkoz/alel/pkg/assert"
 	"github.com/ibrhmkoz/alel/pkg/petek"
@@ -61,35 +57,6 @@ func TestReadFileOfABadNameFailsBeforeAnythingRuns(t *testing.T) {
 	assert.EqualText(t, fmt.Sprint(err), `bad VM name "Feat": start with a lowercase letter, then lowercase letters, digits and dashes; do not end with a dash; 2 to 63 characters`)
 }
 
-func TestASendRecordLastsUntilTheNextSend(t *testing.T) {
-	file := filepath.Join(t.TempDir(), "feat-a", "claude.json")
-	record := sentRecord{ID: "A1", Skip: 4, Message: "go on", Before: time.Date(2026, 12, 8, 14, 0, 0, 0, time.UTC)}
-	if err := keepAt(file, record); err != nil {
-		t.Fatal(err)
-	}
-	got, ok := recallAt(file)
-	assert.EqualText(t, fmt.Sprint(got, ok), "{A1 4 go on 2026-12-08 14:00:00 +0000 UTC} true")
-
-	// A Send to a tab with no turn log leaves no record behind.
-	if err := keepAt(file, sentRecord{}); err != nil {
-		t.Fatal(err)
-	}
-	_, ok = recallAt(file)
-	assert.EqualText(t, fmt.Sprint(ok), "false")
-	if err := keepAt(file, sentRecord{}); err != nil {
-		t.Fatal(err)
-	}
-}
-
-func TestATornSendRecordIsNone(t *testing.T) {
-	file := filepath.Join(t.TempDir(), "claude.json")
-	if err := os.WriteFile(file, []byte(`{"id":"A1","sk`), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	_, ok := recallAt(file)
-	assert.EqualText(t, fmt.Sprint(ok), "false")
-}
-
 func TestAnAnswerPrintsTheReplyUnderTheStatus(t *testing.T) {
 	answer := Answer{Label: "claude", Status: rex.Status{State: "done"}, Text: "ALPHA\n\nBRAVO"}
 	assert.Prints(t, answer, `
@@ -100,25 +67,4 @@ func TestAnAnswerPrintsTheReplyUnderTheStatus(t *testing.T) {
 	`)
 	blocked := Answer{Label: "claude", Status: rex.Status{State: "blocked", Msg: "pick a branch"}}
 	assert.Prints(t, blocked, "claude [blocked]: pick a branch")
-}
-
-func TestASendRecordThatCannotBeKeptIsAnError(t *testing.T) {
-	dir := t.TempDir()
-	// A file where the record's directory should be.
-	blocker := filepath.Join(dir, "feat-a")
-	if err := os.WriteFile(blocker, nil, 0o600); err != nil {
-		t.Fatal(err)
-	}
-	err := keepAt(filepath.Join(blocker, "claude.json"), sentRecord{ID: "A1"})
-	assert.EqualText(t, fmt.Sprint(errors.Is(err, syscall.ENOTDIR)), "true")
-
-	// A directory where the record should be cannot be written or removed.
-	record := filepath.Join(dir, "claude.json")
-	if err := os.MkdirAll(filepath.Join(record, "x"), 0o700); err != nil {
-		t.Fatal(err)
-	}
-	err = keepAt(record, sentRecord{ID: "A1"})
-	assert.EqualText(t, fmt.Sprint(errors.Is(err, syscall.EISDIR)), "true")
-	err = keepAt(record, sentRecord{})
-	assert.EqualText(t, fmt.Sprint(err != nil), "true")
 }

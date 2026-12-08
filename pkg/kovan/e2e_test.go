@@ -7,6 +7,7 @@ import (
 	"os"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/ibrhmkoz/alel/pkg/assert"
 	"github.com/ibrhmkoz/alel/pkg/kovan"
@@ -92,6 +93,7 @@ func TestClaudeOnARealVM(t *testing.T) {
 		if status.State == "working" {
 			break
 		}
+		time.Sleep(200 * time.Millisecond)
 	}
 	if err := found.Send(ctx, "Then reply with only the word ECHO."); err != nil {
 		t.Fatal(err)
@@ -101,6 +103,20 @@ func TestClaudeOnARealVM(t *testing.T) {
 		t.Fatal(err)
 	}
 	assert.Prints(t, answer, "claude [done]\nECHO")
+	// The log shows the queued path ran: ECHO came before the story
+	// turn ended.
+	id, err := kovan.ReadFile(ctx, "kovan-e2e", ".kovan/tabs/claude")
+	if err != nil {
+		t.Fatal(err)
+	}
+	log, err := kovan.ReadFile(ctx, "kovan-e2e", ".kovan/turns/"+strings.TrimSpace(id)+".ndjson")
+	if err != nil {
+		t.Fatal(err)
+	}
+	echo, story := strings.Index(log, "reply with only the word ECHO"), strings.Index(log, "DELTA\"")
+	if echo < 0 || story < 0 || echo > story {
+		t.Errorf("ECHO was not queued behind the story:\n%s", log)
+	}
 
 	// With two agents, FindTab needs the label.
 	if _, err := vm.Start(ctx, "echo", "sh", "-c", `printf '\033]7501;state=done:app=echo\033\\'; sleep 600`); err != nil {

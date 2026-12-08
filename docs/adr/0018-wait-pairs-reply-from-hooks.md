@@ -38,16 +38,21 @@ Stop "ALPHA BRAVO"        id=P     Stop "ECHO"              id=Q
 ## Decision
 
 `kovan run` starts Claude with `--settings`. It adds four hooks, the
-three above and `StopFailure`. Each appends its event as one JSON line to
-`~/.kovan/turns/ID.ndjson` on the VM. The tab's label is known only after
-it starts. So `~/.kovan/tabs/LABEL` holds the random ID.
+three above and `StopFailure`. Each pipes its event through `jq` to keep
+the five fields kovan reads. A tool batch carries every tool's output,
+which would bloat the log. It appends one line to
+`~/.kovan/turns/ID.ndjson` on the VM under `flock`, since two hooks may
+run at once. The tab's label is known only after it starts. So
+`~/.kovan/tabs/LABEL` holds the random ID.
 
-`kovan send` notes how many lines the log has, the message, and the
-agent's last report time. It keeps the note in the user's cache
-directory, then sends as petek does.
+`kovan send` notes in `~/.kovan/sent/LABEL` on the VM: how many lines
+the log has, the message, and the agent's last report time. Then it
+sends as petek does. Any process on any machine can then `wait`.
 
 `kovan wait` reads the log. It finds the first `UserPromptSubmit` after
-the noted lines that holds the message. Then:
+the noted lines whose prompt is the message. Claude wraps a long paste
+in a `<pasted_content>` tag, so a wrapped prompt need only contain it.
+Then:
 
 - The turn is new: its first `Stop` holds the reply.
 - The turn ran before the message came: a `PostToolBatch` of that turn
@@ -57,20 +62,31 @@ the noted lines that holds the message. Then:
 `wait` prints the status line, then the reply. A question that blocks
 the agent also ends `wait`, as before. A subagent's events are ignored.
 
-Rex and petek do not change, except two plain accessors on `petek.Tab`:
-`Label` and `Status`.
+Some sends never end in a `Stop` for the message:
+
+- an answer to the agent's question, a slash command, or `!cmd`: no
+  `UserPromptSubmit` holds them;
+- a turn cut by Esc: no `Stop`;
+- two hooks that wrote out of order, so a taken message looks queued.
+
+So `wait` also ends when the agent reports something other than
+`working` since the send, and the log has no end for the message. It
+must see that on two polls in a row, 2 s apart. Between a turn and the
+queued turn after it, the agent looks idle for a moment. In the last
+case `wait` prints the reply of the turn it guessed. Else it prints the
+status alone.
+
+Rex does not change. petek gains `WriteFile` and two plain accessors on
+`Tab`, `Label` and `Status`. None of them takes a decision.
 
 ## Limits
 
-- A user who interrupts a turn with Esc leaves no `Stop`. `wait` then
-  waits for the next turn.
+- The VM needs `jq` and `flock`. Without them the log stays empty, and
+  `wait` ends on the status alone, as in ADR-0010.
 - agy has no such hooks that we know of. Its `wait` stays as in
   ADR-0010. So does a tab started before this change.
-- `send` and `wait` must run on the same machine, which holds the note.
-  Elsewhere `wait` falls back to ADR-0010.
-- The log grows for the VM's life. `wait` reads it whole on each poll.
-- The pairing matches the message's text. Claude wraps a long paste in
-  tags, so `wait` looks for the text inside the prompt.
+- The log grows for the VM's life, by one prompt and one reply a turn.
+  `wait` reads it whole on each poll.
 
 ## Rejected
 

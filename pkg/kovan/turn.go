@@ -3,7 +3,6 @@ package kovan
 import (
 	"bytes"
 	"encoding/json"
-	"path"
 	"strings"
 )
 
@@ -13,7 +12,7 @@ import (
 // With no tool batch left, the message waits for a turn of its own. That
 // turn has no UserPromptSubmit.
 
-// hookEvent is one line of a turn log, cut to the fields kovan reads.
+// hookEvent is one line of a turn log.
 type hookEvent struct {
 	Name     string `json:"hook_event_name"`
 	PromptID string `json:"prompt_id"`
@@ -37,46 +36,78 @@ func (r Reply) String() string {
 	return r.Text
 }
 
+// progress is how far a turn log has got with a message.
+type progress int
+
+const (
+	// unseen: no prompt holds the message yet.
+	unseen progress = iota
+	// running: a turn took the message, or will. It has not ended.
+	running
+	// queued: the turn that ran at Enter ended with no tool batch. The
+	// next turn takes the message. Its reply is a guess for when no next
+	// turn comes, as when two hooks wrote out of order.
+	queued
+	// ended: the turn that took the message ended.
+	ended
+)
+
+func (p progress) String() string {
+	return [...]string{"unseen", "running", "queued", "ended"}[p]
+}
+
 // replyTo finds the end of the turn that took message. The first skip
 // lines of log were there before message was sent.
-func replyTo(log string, skip int, message string) (Reply, bool) {
+func replyTo(log string, skip int, message string) (Reply, progress) {
 	events := parseLog(log)
-	want := strings.TrimSpace(message)
 	at := -1
 	for i := skip; i < len(events); i++ {
-		if events[i].Name == "UserPromptSubmit" && strings.Contains(events[i].Prompt, want) {
+		if events[i].Name == "UserPromptSubmit" && holds(events[i].Prompt, message) {
 			at = i
 			break
 		}
 	}
 	if at < 0 {
-		return Reply{}, false
+		return Reply{}, unseen
 	}
 	turn := events[at].PromptID
 	// A turn already running took the message only if a tool batch
-	// followed it. Else the next turn takes it.
+	// followed it.
 	taken := true
 	for _, e := range events[:at] {
 		if e.PromptID == turn {
 			taken = false
 		}
 	}
+	var guess Reply
+	state := running
 	for _, e := range events[at+1:] {
 		switch {
 		case e.Name == "PostToolBatch" && e.PromptID == turn:
 			taken = true
 		case e.ends() && taken:
-			return Reply{Text: e.Message, Failed: e.Name == "StopFailure"}, true
+			return Reply{Text: e.Message, Failed: e.Name == "StopFailure"}, ended
 		case e.ends():
 			taken = true
+			guess, state = Reply{Text: e.Message, Failed: e.Name == "StopFailure"}, queued
 		}
 	}
-	return Reply{}, false
+	return guess, state
+}
+
+// holds reports whether prompt is message. Claude wraps a long paste in
+// a <pasted_content> tag. A wrapped prompt need only contain it.
+func holds(prompt, message string) bool {
+	prompt, message = strings.TrimSpace(prompt), strings.TrimSpace(message)
+	if strings.HasPrefix(prompt, "<pasted_content") {
+		return strings.Contains(prompt, message)
+	}
+	return prompt == message
 }
 
 // parseLog reads the complete lines of log. A line that does not parse
 // keeps its place as an empty event. Subagents' events are dropped the
-// same way, since they are not steps of the main turn.
+// same way. They are not steps of the main turn.
 func parseLog(log string) []hookEvent {
 	events := make([]hookEvent, lines(log))
 	for i, line := range strings.SplitN(log, "\n", len(events)+1)[:len(events)] {
@@ -91,18 +122,24 @@ func parseLog(log string) []hookEvent {
 // lines counts the complete lines of log. The hook may be writing the last.
 func lines(log string) int { return strings.Count(log, "\n") }
 
-// Where a Claude tab logs its turns, relative to the VM's home. A tab's
-// label is known only once it starts. So the log is named by a random
-// id, and tabLog(label) holds the id.
-func turnLog(id string) string   { return ".kovan/turns/" + id + ".ndjson" }
-func tabLog(label string) string { return ".kovan/tabs/" + label }
+// Where kovan keeps a Claude tab's state, relative to the VM's home. A
+// tab's label is known only once it starts. So the log is named by a
+// random id, and tabLog(label) holds the id.
+func turnLog(id string) string    { return ".kovan/turns/" + id + ".ndjson" }
+func tabLog(label string) string  { return ".kovan/tabs/" + label }
+func sentLog(label string) string { return ".kovan/sent/" + label }
 func hookCommand(log string) string {
-	return `mkdir -p "$HOME/` + path.Dir(log) + `" && { tr -d '\n'; echo; } >> "$HOME/` + log + `" || true`
+	// jq keeps the fields kovan reads and puts the event on one line. A
+	// tool batch carries every tool's output, which would bloat the log.
+	// Two hooks may run at once. The append takes a lock.
+	return `L="$HOME/` + log + `" && mkdir -p "$(dirname "$L")" && ` +
+		`jq -c '{hook_event_name, prompt_id, agent_id, prompt, last_assistant_message}' | ` +
+		`flock "$L.lock" sh -c 'cat >> "$1"' sh "$L" || true`
 }
 
 // claudeHooks is the --settings value that appends each hook event to
-// log as one line. Claude sends the event on stdin. A JSON string never
-// holds a raw newline. Dropping them is safe.
+// log. It needs jq and flock on the VM. Without them the log stays empty.
+// Wait then ends on the status alone.
 func claudeHooks(log string) string {
 	type command struct {
 		Type    string `json:"type"`

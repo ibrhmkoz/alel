@@ -283,6 +283,15 @@ func ReadFile(ctx context.Context, name, file string) (string, error) {
 	return got.content, got.answer
 }
 
+// WriteFile puts content in file on VM name, a path relative to the home
+// directory. A reader never sees half of it. It tries once, as Send does.
+func WriteFile(ctx context.Context, name, file, content string) error {
+	if err := checkName(name); err != nil {
+		return err
+	}
+	return boxd.Open(name).Write(ctx, file, content)
+}
+
 func (t *Tab) Label() string { return t.block.Label() }
 
 // Status returns the program's last report now. It rides out network

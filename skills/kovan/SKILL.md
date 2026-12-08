@@ -18,6 +18,7 @@ number, so prefix it: `item-14-ignore-reporting`, not `14-ignore-reporting`.
 kovan run NAME claude "TASK"       # VM NAME (made if missing) + Claude on TASK
 kovan wait NAME                    # until the agent answers the last send, prints its status
 kovan screen NAME                  # what the agent's tab shows now
+kovan read NAME PATH               # a file on the VM, such as the agent's report; PATH absolute or relative to home
 kovan send NAME "MESSAGE"          # a follow-up; returns at once, prints nothing
 kovan send NAME - <<'EOF'          # a long or multi-line message, from stdin
 ...

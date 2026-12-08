@@ -14,7 +14,7 @@ and agy, and "an empty label means the VM's only agent", are about agents.
 ## Decision
 
 `pkg/petek` (Turkish: honeycomb; a kovan, a beehive, is built of petek)
-holds `Config`, `Up`, `List`, `Remove`, `VM`, `FindTab`, `Tab` and the
+holds `Config`, `Up`, `List`, `Remove`, `VM`, `FindTab`, `ReadFile`, `Tab` and the
 checks of the history (`pkg/petek/history`). It has fixed names: Rex
 host `NAME.petek`, boxd label `managed-by=petek`, lock `~/.petek/lock`,
 env vars `PETEK_E2E`, `PETEK_LOAD`, `PETEK_HISTORY`.

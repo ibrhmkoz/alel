@@ -202,7 +202,8 @@ func writeLine(file string) string {
 	return command.ShellJoin("mkdir", "-p", path.Dir(file)) + " && cat > " + temp + " && mv " + temp + " " + command.ShellJoin(file)
 }
 
-// Read returns file. A missing file reads as empty. See ReadFile.
+// Read returns file. A missing file reads as empty. A directory is an
+// error. See ReadFile.
 func (m *Machine) Read(ctx context.Context, file string) (string, error) {
 	content, err := m.ReadFile(ctx, file)
 	if errors.Is(err, os.ErrNotExist) {
@@ -212,7 +213,8 @@ func (m *Machine) Read(ctx context.Context, file string) (string, error) {
 }
 
 // ReadFile returns file, an absolute path or one relative to the home
-// directory. A missing file is a *fs.PathError that is os.ErrNotExist.
+// directory, or ~/ for it. A missing file is a *fs.PathError that is
+// os.ErrNotExist. So is a file under a directory the user can't search.
 // Any other answer of the remote shell, such as a directory or a file it
 // can't read, is a *fs.PathError too. IsAnswer tells these from an ssh
 // failure, which is worth a retry.
@@ -235,8 +237,10 @@ const (
 )
 
 // readLine puts ./ before a relative file. cat reads a file named - as
-// stdin even after --.
+// stdin even after --. A leading ~/ means the home directory, which a
+// quoted path would not expand.
 func readLine(file string) string {
+	file = strings.TrimPrefix(file, "~/")
 	if !strings.HasPrefix(file, "/") {
 		file = "./" + file
 	}
@@ -256,12 +260,19 @@ func read(ctx context.Context, file string, argv ...string) (string, error) {
 	}
 	var exit *exec.ExitError
 	if ctx.Err() != nil || !errors.As(err, &exit) || exit.ExitCode() == sshCode || exit.ExitCode() < 0 {
-		return "", fmt.Errorf("read %s: %w: %s", file, err, bytes.TrimSpace(stderr.Bytes()))
+		return "", fmt.Errorf("read %s: %w", file, withStderr(err, stderr.Bytes()))
 	}
 	if exit.ExitCode() == missingCode {
 		return "", &fs.PathError{Op: "read", Path: file, Err: fs.ErrNotExist}
 	}
-	return "", &fs.PathError{Op: "read", Path: file, Err: fmt.Errorf("%w: %s", err, bytes.TrimSpace(stderr.Bytes()))}
+	return "", &fs.PathError{Op: "read", Path: file, Err: withStderr(err, stderr.Bytes())}
+}
+
+func withStderr(err error, stderr []byte) error {
+	if msg := bytes.TrimSpace(stderr); len(msg) > 0 {
+		return fmt.Errorf("%w: %s", err, msg)
+	}
+	return err
 }
 
 // Lock holds a lock on file, a path relative to the home directory, until

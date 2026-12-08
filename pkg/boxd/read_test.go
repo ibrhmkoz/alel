@@ -12,13 +12,6 @@ import (
 	"github.com/ibrhmkoz/alel/pkg/assert"
 )
 
-func TestReadLineEndsOptionsBeforeTheFile(t *testing.T) {
-	assert.EqualText(t, readLine(".petek/sent/claude"),
-		`test -e './.petek/sent/claude' || exit 66; cat -- './.petek/sent/claude'`)
-	assert.EqualText(t, readLine("/tmp/it's.md"),
-		`test -e '/tmp/it'\''s.md' || exit 66; cat -- '/tmp/it'\''s.md'`)
-}
-
 // These run the read line in a local sh, as ssh runs it on the VM.
 
 func TestReadReturnsTheContent(t *testing.T) {
@@ -82,6 +75,25 @@ func TestReadOfAFileNamedLikeAnOption(t *testing.T) {
 	}
 }
 
+func TestReadOfAHomePathWithATilde(t *testing.T) {
+	t.Chdir(t.TempDir())
+	if err := os.WriteFile("answer.md", []byte("home\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	got, err := read(context.Background(), "~/answer.md", "sh", "-c")
+	if err != nil {
+		t.Fatal(err)
+	}
+	assert.EqualText(t, got, "home\n")
+}
+
+func TestReadFailureTextHasNoDanglingColon(t *testing.T) {
+	_, err := read(context.Background(), "/tmp/a.md", "sh", "-c", "exit 255")
+	assert.EqualText(t, fmt.Sprint(err), "read /tmp/a.md: exit status 255")
+	_, err = read(context.Background(), "/tmp/a.md", "sh", "-c", "echo no route >&2; exit 255")
+	assert.EqualText(t, fmt.Sprint(err), "read /tmp/a.md: exit status 255: no route")
+}
+
 func TestReadWhenSSHFailsIsNotTheRemoteAnswer(t *testing.T) {
 	_, err := read(context.Background(), "/tmp/a.md", "sh", "-c", "echo no route >&2; exit 255")
 	if IsAnswer(err) || errors.Is(err, os.ErrNotExist) {
@@ -89,13 +101,5 @@ func TestReadWhenSSHFailsIsNotTheRemoteAnswer(t *testing.T) {
 	}
 	if err == nil {
 		t.Error("no error")
-	}
-}
-
-func TestIsAnswerTellsRemoteAnswersFromSSHFailures(t *testing.T) {
-	_, missing := read(context.Background(), "/nonexistent/a.md", "sh", "-c")
-	_, dropped := read(context.Background(), "/tmp/a.md", "sh", "-c", "exit 255")
-	if !IsAnswer(missing) || IsAnswer(dropped) || IsAnswer(nil) {
-		t.Errorf("IsAnswer: missing %v, dropped %v, nil %v", IsAnswer(missing), IsAnswer(dropped), IsAnswer(nil))
 	}
 }

@@ -283,6 +283,24 @@ func ReadFile(ctx context.Context, name, file string) (string, error) {
 	return got.content, got.answer
 }
 
+// WriteFile puts content in file on VM name, a path relative to the home
+// directory. A reader never sees half of it. It tries once, as Send does.
+func WriteFile(ctx context.Context, name, file, content string) error {
+	if err := checkName(name); err != nil {
+		return err
+	}
+	return boxd.Open(name).Write(ctx, file, content)
+}
+
+// Label is the tab's name in the Rex session, such as claude or claude-2.
+func (t *Tab) Label() string { return t.block.Label() }
+
+// Status returns the program's last report now. It rides out network
+// drops like Wait.
+func (t *Tab) Status(ctx context.Context) (rex.Status, error) {
+	return ride(ctx, t.block.Status, t.gone, retryPause)
+}
+
 // Screen returns what the tab shows, with its scrollback.
 func (t *Tab) Screen(ctx context.Context) (string, error) {
 	return t.block.Screen(ctx)

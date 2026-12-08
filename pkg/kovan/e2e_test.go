@@ -5,8 +5,10 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/ibrhmkoz/alel/pkg/assert"
 	"github.com/ibrhmkoz/alel/pkg/kovan"
@@ -42,7 +44,7 @@ func TestClaudeOnARealVM(t *testing.T) {
 	}
 
 	// Claude reports done with no message. Read its answers off the screen.
-	claude, err := vm.Start(ctx, "claude", kovan.Claude("Reply with only the word PONG.")...)
+	claude, err := kovan.Start(ctx, vm, "claude", "Reply with only the word PONG.")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -75,13 +77,49 @@ func TestClaudeOnARealVM(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	assert.Prints(t, answer, "claude [done]")
-	screen, err = found.Screen(ctx)
+	assert.Prints(t, answer, "claude [done]\nPING-PANG")
+
+	// A message sent while Claude writes, with no tool call left, waits
+	// for a turn of its own. Wait returns that turn's reply, not the
+	// story's (ADR-0018).
+	if err := found.Send(ctx, "Without using any tools, write a 1200-word story about a lighthouse. End with the word DELTA."); err != nil {
+		t.Fatal(err)
+	}
+	// Send the second message only once the story turn runs.
+	for {
+		status, err := found.Status(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if status.State == "working" {
+			break
+		}
+		time.Sleep(200 * time.Millisecond)
+	}
+	if err := found.Send(ctx, "Then reply with only the word ECHO."); err != nil {
+		t.Fatal(err)
+	}
+	answer, err = found.Wait(ctx)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(screen, "● PING-PANG") {
-		t.Errorf("no PING-PANG after the second turn:\n%s", screen)
+	assert.Prints(t, answer, "claude [done]\nECHO")
+	// The log shows ECHO waited. The story turn ended right after ECHO
+	// came, with the story.
+	id, err := kovan.ReadFile(ctx, "kovan-e2e", ".kovan/tabs/claude")
+	if err != nil {
+		t.Fatal(err)
+	}
+	log, err := kovan.ReadFile(ctx, "kovan-e2e", ".kovan/turns/"+strings.TrimSpace(id)+".ndjson")
+	if err != nil {
+		t.Fatal(err)
+	}
+	lines := strings.Split(log, "\n")
+	at := slices.IndexFunc(lines, func(line string) bool {
+		return strings.Contains(line, `"prompt":"Then reply with only the word ECHO."`)
+	})
+	if at < 0 || !strings.Contains(lines[at+1], `"hook_event_name":"Stop"`) || strings.Contains(lines[at+1], `"last_assistant_message":"ECHO"`) {
+		t.Errorf("ECHO did not wait behind the story:\n%s", log)
 	}
 
 	// With two agents, FindTab needs the label.

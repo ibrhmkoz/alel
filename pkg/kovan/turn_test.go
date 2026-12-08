@@ -176,3 +176,25 @@ func TestClaudeHooksAppendEachEventToTheLog(t *testing.T) {
 	assert.EqualText(t, claudeHooks(".kovan/turns/A1.ndjson"),
 		`{"hooks":{"PostToolBatch":`+hook+`,"Stop":`+hook+`,"StopFailure":`+hook+`,"UserPromptSubmit":`+hook+`}}`)
 }
+
+func TestReplyToAnIdleAgentAfterEarlierTurns(t *testing.T) {
+	// A new message gets a new turn id. Earlier turns do not make it look
+	// queued, even with no tool batch.
+	log := `{"hook_event_name":"UserPromptSubmit","prompt_id":"a1","prompt":"Run the tests."}
+{"hook_event_name":"Stop","prompt_id":"a1","last_assistant_message":"All tests pass."}
+{"hook_event_name":"UserPromptSubmit","prompt_id":"b1","prompt":"Say hi."}
+{"hook_event_name":"Stop","prompt_id":"b1","last_assistant_message":"hi"}
+`
+	reply, step := replyTo(log, 2, "Say hi.")
+	assert.EqualText(t, fmt.Sprint(step, reply), "ended hi")
+}
+
+func TestJudgeEndsOnAFailedTurn(t *testing.T) {
+	sent := time.Date(2026, 12, 8, 14, 0, 0, 0, time.UTC)
+	record := sentRecord{ID: "A1", Skip: 0, Message: "Fix the build.", Before: sent}
+	log := `{"hook_event_name":"UserPromptSubmit","prompt_id":"a1","prompt":"Fix the build."}
+{"hook_event_name":"StopFailure","prompt_id":"a1"}
+`
+	answer, done, idle := judge("claude", log, record, rex.Status{State: "idle", UpdatedAt: sent.Add(time.Second)})
+	assert.EqualText(t, fmt.Sprint(answer, " | ", done, idle), "claude [failed]\n(the turn failed) | true false")
+}

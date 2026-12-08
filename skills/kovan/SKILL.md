@@ -32,10 +32,13 @@ kovan rm NAME                      # VM gone; safe to repeat
 - `send` never waits. You can send to a busy agent: it takes the
   message now, or after its turn. Use `wait` after `send` to get the
   answer. For Claude, `wait` ends at the turn that took your message,
-  even if it was queued (ADR-0018). For agy, `wait` may end at the end of the turn it was in. If
-  that answer is not to your message, `wait` again.
+  even if it was queued (ADR-0018). For agy, `wait` may end at the end
+  of the turn it was in. If that answer is not to your message, `wait`
+  again.
 - `wait` prints a line like `claude [done]` or `agy [blocked]: ...`.
-  For Claude, the reply follows on the next lines.
+  For Claude, the reply follows on the next lines. `[done]: guessed
+  reply` means the log could not confirm the pairing. Check
+  `kovan screen NAME`.
   `blocked` means the agent asks something: read `kovan screen NAME`,
   then answer with `kovan send`.
 - `wait` can take a long time. Run it in the background, one per VM,

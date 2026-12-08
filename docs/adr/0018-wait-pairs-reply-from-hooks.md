@@ -87,9 +87,10 @@ So `wait` also ends when the agent reports something other than
 `working` since the send, and the log has no end for the message. It
 must see that on two looks in a row. Between a turn and the queued turn
 after it, the agent looks idle for a moment. In the last two cases the
-message looks queued. `wait` prints the reply of the turn it waited out,
-which is the right one there. Else it prints the status alone. After
-Esc the replay heals at the next turn with a tool batch.
+message looks queued. `wait` then prints the reply of the turn it waited
+out, which is the right one there. It marks it `guessed reply`, and needs
+five looks, since a queued turn may start late. Else it prints the status
+alone. After Esc the replay heals at the next turn with a tool batch.
 
 Rex does not change. petek gains `WriteFile`, and `Label` and `Status`
 on `Tab`. None of them takes a decision.
@@ -102,6 +103,12 @@ on `Tab`. None of them takes a decision.
   ADR-0010. So does a tab started before this change.
 - The log grows for the VM's life, by one prompt and one reply a turn.
   `wait` reads it whole on each look.
+- The hook writes the prompt's line before Claude queues the message. A
+  tool batch that ends in that gap writes its line after the prompt's,
+  though it did not take the message. `wait` then returns the reply of
+  the turn before. The gap is a few milliseconds. We have not seen it.
+- Two sends of the same words, before the first reaches the log, both
+  pair with the first prompt. As in ADR-0010, only the last send counts.
 - `send` makes four more calls to the VM than petek's does. On
   2026-12-08 that was 20 s instead of 15 s. Most of the 15 s is finding
   the tab (backlog item kovan-slow-commands).

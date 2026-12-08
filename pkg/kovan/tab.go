@@ -167,38 +167,40 @@ func (t *Tab) Wait(ctx context.Context) (Answer, error) {
 type Watch struct {
 	Label string
 	Sent  Sent
-	quiet bool // the last look found the agent idle
+	quiet int // looks in a row that found the agent idle
 }
 
 // Look takes one look at the tab's turn log and status. It returns how
 // the tab stands, and true once that is the answer. An agent idle since
 // the Send, with no end for the message in the log, ends the wait too
 // (ADR-0018). Look trusts that on two looks in a row. Between two turns
-// the agent looks idle for a moment.
+// the agent looks idle for a moment. A guessed reply needs five, since a
+// queued turn may start late.
 func (w *Watch) Look(log claudehook.Log, status rex.Status) (Answer, bool) {
 	reply, progress := log.Reply(w.Sent.Skip, w.Sent.Message)
 	if progress == claudehook.Ended {
-		return w.replied(reply), true
+		return w.replied(reply, ""), true
 	}
 	newer := status.UpdatedAt.After(w.Sent.Before)
 	if newer && status.State == "blocked" {
 		return Answer{Label: w.Label, Status: status}, true
 	}
-	idle := newer && status.State != "working"
-	over := idle && w.quiet
-	w.quiet = idle
-	if progress == claudehook.Queued {
-		return w.replied(reply), over
+	w.quiet++
+	if !newer || status.State == "working" {
+		w.quiet = 0
 	}
-	return Answer{Label: w.Label, Status: status}, over
+	if progress == claudehook.Queued {
+		return w.replied(reply, "guessed reply"), w.quiet >= 5
+	}
+	return Answer{Label: w.Label, Status: status}, w.quiet >= 2
 }
 
-func (w *Watch) replied(reply claudehook.Reply) Answer {
+func (w *Watch) replied(reply claudehook.Reply, note string) Answer {
 	state := "done"
 	if reply.Failed {
 		state = "failed"
 	}
-	return Answer{Label: w.Label, Status: rex.Status{State: state}, Text: reply.String()}
+	return Answer{Label: w.Label, Status: rex.Status{State: state, Msg: note}, Text: reply.String()}
 }
 
 // ReadFile returns file on VM name. See petek.ReadFile. A stopped VM

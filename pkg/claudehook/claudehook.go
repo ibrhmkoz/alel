@@ -15,8 +15,9 @@ import (
 )
 
 // Settings is the value of claude's --settings flag that appends each
-// hook event to file, a path relative to the home directory. The hooks
-// need jq and flock. Without them the log stays empty.
+// hook event to file. file is a plain path relative to the home directory.
+// The shell reads quotes or a $ in it. The hooks need jq and flock.
+// Without them the log stays empty.
 func Settings(file string) string {
 	type command struct {
 		Type    string `json:"type"`
@@ -34,8 +35,9 @@ func Settings(file string) string {
 }
 
 func hookCommand(file string) string {
-	// jq keeps the fields Log reads and puts the event on one line. A
-	// tool batch carries every tool's output, which would bloat the log.
+	// jq keeps the fields Log reads, and prompt_id for people who read the
+	// log. It puts the event on one line. A tool batch carries every
+	// tool's output, which would bloat the log.
 	// Two hooks may run at once. The append takes a lock.
 	return `L="$HOME/` + file + `" && mkdir -p "$(dirname "$L")" && ` +
 		`jq -c '{hook_event_name, prompt_id, agent_id, prompt, last_assistant_message}' | ` +

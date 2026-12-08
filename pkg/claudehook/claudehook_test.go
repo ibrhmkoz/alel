@@ -217,3 +217,45 @@ func TestSettingsAppendEachEventToTheLog(t *testing.T) {
 	assert.EqualText(t, claudehook.Settings(".kovan/turns/A1.ndjson"),
 		`{"hooks":{"PostToolBatch":`+hook+`,"Stop":`+hook+`,"StopFailure":`+hook+`,"UserPromptSubmit":`+hook+`}}`)
 }
+
+func TestTurnsAroundTheMessageDoNotChangeItsReply(t *testing.T) {
+	queue := `{"hook_event_name":"UserPromptSubmit","prompt":"Write a story. End with DELTA."}
+{"hook_event_name":"UserPromptSubmit","prompt":"Then write a story. End with GOLF."}
+{"hook_event_name":"UserPromptSubmit","prompt":"Then reply ECHO."}
+{"hook_event_name":"Stop","last_assistant_message":"...DELTA."}
+{"hook_event_name":"UserPromptSubmit","prompt":"Then reply HOTEL."}
+{"hook_event_name":"Stop","last_assistant_message":"...GOLF ECHO"}
+{"hook_event_name":"Stop","last_assistant_message":"HOTEL"}
+`
+	batch := `{"hook_event_name":"UserPromptSubmit","prompt":"Run the tests."}
+{"hook_event_name":"UserPromptSubmit","prompt":"Also run lint."}
+{"hook_event_name":"PostToolBatch"}
+{"hook_event_name":"StopFailure","last_assistant_message":"API Error: Overloaded"}
+`
+	earlier := `{"hook_event_name":"UserPromptSubmit","prompt":"Earlier work."}
+{"hook_event_name":"PostToolBatch"}
+{"hook_event_name":"Stop","last_assistant_message":"done before"}
+`
+	later := `{"hook_event_name":"UserPromptSubmit","prompt":"Later work."}
+{"hook_event_name":"Stop","last_assistant_message":"done after"}
+`
+	cases := []struct {
+		log     string
+		skip    int
+		message string
+	}{
+		{queue, 1, "Then write a story. End with GOLF."},
+		{queue, 2, "Then reply ECHO."},
+		{queue, 4, "Then reply HOTEL."},
+		{batch, 1, "Also run lint."},
+		{batch, 0, "Run the tests."},
+	}
+	for _, c := range cases {
+		reply, progress := claudehook.Log(c.log).Reply(c.skip, c.message)
+		want := fmt.Sprint(progress, " ", reply)
+		reply, progress = claudehook.Log(earlier+c.log).Reply(c.skip+3, c.message)
+		assert.EqualText(t, fmt.Sprint(progress, " ", reply), want)
+		reply, progress = claudehook.Log(c.log+later).Reply(c.skip, c.message)
+		assert.EqualText(t, fmt.Sprint(progress, " ", reply), want)
+	}
+}

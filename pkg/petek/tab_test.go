@@ -197,3 +197,8 @@ func TestLookKeepsTryingWhenBoxdCannotTell(t *testing.T) {
 	}
 	assert.EqualText(t, got, "tabs")
 }
+
+func TestReadFileOfABadNameFailsBeforeAnythingRuns(t *testing.T) {
+	_, err := ReadFile(t.Context(), "Feat", "/tmp/answer.md")
+	assert.EqualText(t, fmt.Sprint(err), `bad VM name "Feat": start with a lowercase letter, then lowercase letters, digits and dashes; do not end with a dash; 2 to 63 characters`)
+}

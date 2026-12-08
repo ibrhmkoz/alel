@@ -23,6 +23,13 @@ func FindTab(ctx context.Context, name, label string) (*petek.Tab, error) {
 	return tab, hint(name, err)
 }
 
+// ReadFile returns file on VM name. See petek.ReadFile. A stopped VM
+// gets the hint FindTab gives.
+func ReadFile(ctx context.Context, name, file string) (string, error) {
+	content, err := petek.ReadFile(ctx, name, file)
+	return content, hint(name, err)
+}
+
 func hint(name string, err error) error {
 	if errors.Is(err, petek.ErrStopped) {
 		return fmt.Errorf("%w: kovan up %s", err, name)

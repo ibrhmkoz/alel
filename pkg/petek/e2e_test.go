@@ -64,6 +64,23 @@ func TestOnARealVM(t *testing.T) {
 	}
 	assert.EqualText(t, out, "be brief\n/home/boxd/alel\n")
 
+	// ReadFile takes a home-relative or an absolute path, and a missing
+	// file is an error, not an empty answer.
+	rules, err := petek.ReadFile(ctx, "petek-e2e", ".petek-e2e/rules.md")
+	if err != nil {
+		t.Fatal(err)
+	}
+	assert.EqualText(t, rules, "be brief\n")
+	rules, err = petek.ReadFile(ctx, "petek-e2e", "/home/boxd/.petek-e2e/rules.md")
+	if err != nil {
+		t.Fatal(err)
+	}
+	assert.EqualText(t, rules, "be brief\n")
+	_, err = petek.ReadFile(ctx, "petek-e2e", "/tmp/petek-e2e-missing.md")
+	if !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("err = %v, want ErrNotExist", err)
+	}
+
 	vm, err = petek.Up(ctx, "petek-e2e", cfg)
 	if err != nil {
 		t.Fatal(err)

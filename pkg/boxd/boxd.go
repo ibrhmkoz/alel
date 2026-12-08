@@ -30,9 +30,11 @@ import (
 	"errors"
 	"fmt"
 	"maps"
+	"os"
 	"os/exec"
 	"path"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -199,12 +201,36 @@ func writeLine(file string) string {
 	return command.ShellJoin("mkdir", "-p", path.Dir(file)) + " && cat > " + temp + " && mv " + temp + " " + command.ShellJoin(file)
 }
 
-// Read returns file, a path relative to the home directory. A missing
-// file reads as empty.
+// Read returns file. A missing file reads as empty. See ReadFile.
 func (m *Machine) Read(ctx context.Context, file string) (string, error) {
-	line := "test ! -f " + command.ShellJoin(file) + " || cat " + command.ShellJoin(file)
-	out, err := command.Exec(ctx, nil, "ssh", "-o", "BatchMode=yes", m.Host(), line)
-	return string(out), err
+	content, err := m.ReadFile(ctx, file)
+	if errors.Is(err, os.ErrNotExist) {
+		return "", nil
+	}
+	return content, err
+}
+
+// ReadFile returns file, an absolute path or one relative to the home
+// directory. A missing file is os.ErrNotExist.
+func (m *Machine) ReadFile(ctx context.Context, file string) (string, error) {
+	out, err := command.Exec(ctx, nil, "ssh", "-o", "BatchMode=yes", m.Host(), readLine(file))
+	return string(out), asMissing(err)
+}
+
+// missingCode is the remote exit code for a missing file. ssh itself exits
+// 255, which never clashes.
+const missingCode = 66
+
+func readLine(file string) string {
+	return "test -e " + command.ShellJoin(file) + " || exit " + strconv.Itoa(missingCode) + "; cat " + command.ShellJoin(file)
+}
+
+func asMissing(err error) error {
+	var exit *exec.ExitError
+	if errors.As(err, &exit) && exit.ExitCode() == missingCode {
+		return fmt.Errorf("%w: %w", os.ErrNotExist, err)
+	}
+	return err
 }
 
 // Lock holds a lock on file, a path relative to the home directory, until

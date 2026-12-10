@@ -39,11 +39,10 @@ func main() {
 func run(ctx context.Context) error {
 	base := os.Getenv("BASE")
 	if base == "" {
-		out, err := command.Exec(ctx, nil, "git", "merge-base", "HEAD", "origin/main")
-		if err != nil {
+		var err error
+		if base, err = command.Text(ctx, "git", "merge-base", "HEAD", "origin/main"); err != nil {
 			return err
 		}
-		base = strings.TrimSpace(string(out))
 	}
 	judge := cmp.Or(os.Getenv("JUDGE"), base)
 	work, err := filepath.Abs(".bench")

@@ -11,12 +11,14 @@
 package main
 
 import (
+	"context"
 	"fmt"
 	"os"
-	"os/exec"
 	"path"
 	"strconv"
 	"strings"
+
+	"github.com/ibrhmkoz/alel/pkg/command"
 )
 
 type commit struct {
@@ -108,10 +110,7 @@ type run func(args ...string) (string, error)
 
 func gitIn(dir string) run {
 	return func(args ...string) (string, error) {
-		cmd := exec.Command("git", args...)
-		cmd.Dir = dir
-		out, err := cmd.Output()
-		return strings.TrimSpace(string(out)), err
+		return command.Text(context.Background(), append([]string{"git", "-C", dir}, args...)...)
 	}
 }
 

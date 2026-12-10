@@ -75,7 +75,7 @@ Across 8 Go libraries, `alel` ran 1.6× to 14× faster than Gremlins. `go-mutest
 
 ## How it works
 
-Defaults come from measurements on 10 libraries and 3 services (`make measurements` runs [`docs/measurements.py`](docs/measurements.py)).
+Defaults come from measurements on 10 libraries and 3 services (`go run ./tool/measurements` runs [`docs/measurements.py`](docs/measurements.py)).
 
 - **5 operators:** relational (`ROR`), boolean/if (`COR`), math (`AOR`), statement deletion (`SDL`), and error handling (`ERR`).
 - **One build per package:** All mutants compile into one test binary, toggled at runtime via the `ALEL` env var. Build time across the test suite dropped from 47 min to 0.9 min.
@@ -111,7 +111,7 @@ Defaults come from measurements on 10 libraries and 3 services (`make measuremen
 | `cmd/alel` | CLI |
 | `cmd/bench` | Scores `alel` builds (see [ROADMAP.md](ROADMAP.md)) |
 | `cmd/killmatrix`, `cmd/simulate`, `cmd/faults` | Measurement tools behind `docs/` |
-| `tool/*` | The repo's own commands, one `package main` each; every `make` rule runs one (`make next-version` is `tool/release`) |
+| `tool/*` | The repo's own commands, one `package main` each; run directly with `go run ./tool/NAME` |
 
 ## Development
 
@@ -120,7 +120,7 @@ Defaults come from measurements on 10 libraries and 3 services (`make measuremen
 ```sh
 mise trust && mise install   # once per clone
 make ci                      # vet, golangci-lint, tests, then alel on the diff vs main
-make measurements            # the marimo notebook in docs/
+go run ./tool/measurements   # the marimo notebook in docs/
 ```
 
 The repo holds no shell scripts. Each `make` rule runs one Go command under [`tool/`](tool/), and `make ci` fails if a shell script or a thicker rule appears (`tool/repolint`).
@@ -129,7 +129,7 @@ Run `make` from a shell with `mise activate`, or prefix it with `mise exec --`. 
 
 To bump a tool, edit `mise.toml`, run `mise lock`, and commit both files.
 
-For a throwaway VM per feature (base snapshot → feature VM → PR → delete), see [`docs/devbox.md`](docs/devbox.md); `make vm-refresh` ([`tool/devbox`](tool/devbox)) makes the base snapshot.
+For a throwaway VM per feature (base snapshot → feature VM → PR → delete), see [`docs/devbox.md`](docs/devbox.md); `go run ./tool/devbox refresh` makes the base snapshot.
 
 ## Dataset
 

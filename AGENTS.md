@@ -42,7 +42,7 @@ assert.Prints(t, info, `
 
 ## Code that composes external tools: test against the real tools
 
-When a package only composes CLIs (boxd, rex, ssh), don't put interfaces and fakes in front of them: the interfaces mirror the CLIs and the fakes only test themselves. Call the commands directly and test against the real tools in an e2e test behind an env var (see `pkg/petek/e2e_test.go`, `make e2e`). Keep only the parts that need no tool (validation, formatting) as fast tests.
+When a package only composes CLIs (boxd, rex, ssh), don't put interfaces and fakes in front of them: the interfaces mirror the CLIs and the fakes only test themselves. Call the commands directly and test against the real tools in an e2e test behind an env var (see `pkg/petek/e2e_test.go`, `go run ./tool/ci e2e`). Keep only the parts that need no tool (validation, formatting) as fast tests.
 
 ## Naming: spell words out, avoid cryptic abbreviations
 
@@ -61,6 +61,6 @@ sessions, err := server.Sessions(ctx, rex.SessionFilter{Label: name})
 Default to no comment. Keep an invariant, a reason (what broke, what was
 tried) or a contract (units, sentinel values, zero value, idempotency). Cut
 what short code already shows. Plain words, one idea per sentence, no `;`.
-`make commentlint` checks the shape. [ADR-0017](docs/adr/0017-comment-rules.md)
+`make ci` checks the shape (`tool/commentlint`). [ADR-0017](docs/adr/0017-comment-rules.md)
 has the rules and [docs/review-comments.md](docs/review-comments.md) the
 review list.

@@ -106,7 +106,7 @@ jobs:
           mkdir -p .bench
           for run in $(seq "${{ inputs.runs }}"); do
             # No rerun (-confirm-reps 0): the band is the spread of one run.
-            make bench BASE=HEAD BENCH_OUT=$PWD/.bench/aa-$run.ndjson BENCH_FLAGS='-confirm-reps 0 -reps ${{ inputs.reps }}' | tee .bench/aa-$run.out || true
+            BASE=HEAD BENCH_OUT=$PWD/.bench/aa-$run.ndjson BENCH_FLAGS='-confirm-reps 0 -reps ${{ inputs.reps }}' go run ./tool/bench | tee .bench/aa-$run.out || true
             { echo "### A/A run $run"; echo '```'; cat .bench/aa-$run.out; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
           done
 

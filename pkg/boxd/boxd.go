@@ -310,6 +310,11 @@ func (m *Machine) Lock(ctx context.Context, file string) (unlock func() error, e
 	}, nil
 }
 
+// SaveSnapshot saves this machine's disk as snapshot.
+func (m *Machine) SaveSnapshot(ctx context.Context, snapshot string) error {
+	return command.Run(ctx, "boxd", "snapshots", "save", m.name, snapshot)
+}
+
 // Remove deletes machine name. It returns once List no longer shows it,
 // a few seconds later. A machine already gone is no error.
 func Remove(ctx context.Context, name string) error {

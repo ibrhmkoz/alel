@@ -39,6 +39,13 @@ func Run(ctx context.Context, argv ...string) error {
 	return err
 }
 
+// Text runs argv with an empty stdin and returns stdout with outer
+// whitespace trimmed.
+func Text(ctx context.Context, argv ...string) (string, error) {
+	out, err := Exec(ctx, nil, argv...)
+	return strings.TrimSpace(string(out)), err
+}
+
 // Show runs cmd with its stdout and stderr going to w, for output a person
 // reads as it comes. The caller sets cmd's Dir, Env and Stdin. A failure
 // names the program and wraps its *exec.ExitError. A caller can pass on its

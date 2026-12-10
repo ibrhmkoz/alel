@@ -57,6 +57,18 @@ func TestExecReportsTheDeadlineThatKilledTheProgram(t *testing.T) {
 	assert.EqualText(t, err.Error(), "sleep 30: context deadline exceeded")
 }
 
+func TestTextTrimsOuterWhitespace(t *testing.T) {
+	got, err := command.Text(t.Context(), "sh", "-c", "printf '  hello world  \n\n'")
+	if err != nil {
+		t.Fatal(err)
+	}
+	assert.EqualText(t, got, "hello world")
+
+	got, err = command.Text(t.Context(), "sh", "-c", "echo '  partial  '; echo 'bad input' >&2; exit 2")
+	assert.EqualText(t, got, "partial")
+	assert.EqualText(t, err.Error(), "sh -c echo '  partial  '; echo 'bad input' >&2; exit 2: exit status 2: bad input")
+}
+
 func TestRunDropsStdout(t *testing.T) {
 	if err := command.Run(t.Context(), "sh", "-c", "echo ignored"); err != nil {
 		t.Fatal(err)

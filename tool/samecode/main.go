@@ -12,13 +12,15 @@
 package main
 
 import (
+	"context"
 	"fmt"
 	"go/scanner"
 	"go/token"
 	"os"
-	"os/exec"
 	"slices"
 	"strings"
+
+	"github.com/ibrhmkoz/alel/pkg/command"
 )
 
 func main() {
@@ -27,9 +29,8 @@ func main() {
 		base = os.Args[1]
 	}
 	if base == "" {
-		out, err := exec.Command("git", "merge-base", "HEAD", "origin/main").Output()
-		base = strings.TrimSpace(string(out))
-		if err != nil {
+		var err error
+		if base, err = command.Text(context.Background(), "git", "merge-base", "HEAD", "origin/main"); err != nil {
 			base = "origin/main"
 		}
 	}
@@ -49,9 +50,9 @@ func main() {
 // check compares the working tree with base. It returns one line for each
 // file that changed more than comments.
 func check(base string) ([]string, error) {
-	out, err := exec.Command("git", "diff", "--name-status", "-z", "--no-renames", base, "--", "*.go").Output()
+	out, err := command.Exec(context.Background(), nil, "git", "diff", "--name-status", "-z", "--no-renames", base, "--", "*.go")
 	if err != nil {
-		return nil, fmt.Errorf("git diff: %w", err)
+		return nil, err
 	}
 	var problems []string
 	fields := strings.Split(strings.TrimSuffix(string(out), "\x00"), "\x00")
@@ -61,7 +62,7 @@ func check(base string) ([]string, error) {
 			problems = append(problems, fmt.Sprintf("%s: file is %s; a comment cleanup only modifies files", name, status))
 			continue
 		}
-		old, err := exec.Command("git", "show", base+":"+name).Output()
+		old, err := command.Exec(context.Background(), nil, "git", "show", base+":"+name)
 		if err != nil {
 			return nil, fmt.Errorf("%s: %w", name, err) //alel:ignore git show fails only if git is broken
 		}

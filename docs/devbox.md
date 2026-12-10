@@ -13,10 +13,10 @@ From the laptop, in this repo:
 ```sh
 boxd machine new alel-base
 ssh alel-base.boxd 'git config --global user.name "Your Name" && git config --global user.email "you@example.com"'
-make vm-refresh
+go run ./tool/devbox refresh
 ```
 
-`make vm-refresh` ([`tool/devbox`](../tool/devbox)) drives `alel-base` (Ubuntu 24.04, user `boxd`) over ssh. It installs the apt basics (git, make, curl, build-essential), gh, mise and the toolchain from `mise.lock`. It clones or pulls the repo in `~/alel` and runs `make ci`, so the snapshot carries the module and build caches. Agents skip their first-run screens. Then it installs the Rex server, seals its `host-id`, saves the snapshot `alel-base` and removes the VM. Each step is safe to rerun. On a 2 vCPU boxd VM the first run takes about 1.5 minutes.
+`go run ./tool/devbox refresh` ([`tool/devbox`](../tool/devbox)) drives `alel-base` (Ubuntu 24.04, user `boxd`) over ssh. It installs the apt basics (git, make, curl, build-essential), gh, mise and the toolchain from `mise.lock`. It clones or pulls the repo in `~/alel` and runs `make ci`, so the snapshot carries the module and build caches. Agents skip their first-run screens. Then it installs the Rex server, seals its `host-id`, saves the snapshot `alel-base` and removes the VM. Each step is safe to rerun. On a 2 vCPU boxd VM the first run takes about 1.5 minutes.
 
 `rex.socket` stays enabled in the snapshot, so each VM auto-starts `rex.service` with a fresh `host-id` on first connect (otherwise the Rex app merges VMs from the same snapshot into one host). A plan without a payment method allows only 2 machines, and the snapshot is all feature VMs need.
 
@@ -78,7 +78,7 @@ When the PR is open (or merged), from the laptop: `go run ./cmd/kovan rm feat-xy
 The snapshot's caches go stale as `main` moves; `make ci` still works, just slower on the first run. After a change to `mise.toml`/`mise.lock` or `go.sum`, or now and then, refresh from the laptop:
 
 ```sh
-make vm-refresh
+go run ./tool/devbox refresh
 ```
 
 It makes `alel-base` from the snapshot (with a 1h TTL, in case a step fails), or uses a running one, then does the steps above; about a minute. It needs a free machine slot.

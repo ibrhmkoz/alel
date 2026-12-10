@@ -18,7 +18,6 @@ import (
 	"strings"
 
 	"github.com/ibrhmkoz/alel/pkg/boxd"
-	"github.com/ibrhmkoz/alel/pkg/command"
 	"github.com/ibrhmkoz/alel/pkg/rex"
 )
 
@@ -63,7 +62,7 @@ func refresh(ctx context.Context) error {
 	}
 	// Rex's host id is sealed out of the snapshot. Each VM then gets its own
 	// on first connect. Else the Rex app merges VMs from one snapshot.
-	if err := command.Run(ctx, "rex", "server", "install", "--yes", "--label", m.Host(), "ssh://"+m.Host()); err != nil {
+	if err := rex.InstallServer(ctx, m.Host(), "ssh://"+m.Host()); err != nil {
 		return err
 	}
 	if err := rex.RemoveHost(ctx, m.Host()); err != nil {
@@ -72,7 +71,7 @@ func refresh(ctx context.Context) error {
 	if _, err := m.Exec(ctx, "/home/boxd", "systemctl --user stop rex.service && rm -f ~/.local/state/rex/host-id"); err != nil {
 		return err
 	}
-	if err := command.Run(ctx, "boxd", "snapshots", "save", base, base); err != nil {
+	if err := m.SaveSnapshot(ctx, base); err != nil {
 		return err
 	}
 	return boxd.Remove(ctx, base)

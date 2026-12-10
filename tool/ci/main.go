@@ -134,12 +134,12 @@ func argv(env []string, args ...string) func(context.Context) (*exec.Cmd, error)
 }
 
 func test(ctx context.Context) (*exec.Cmd, error) {
-	out, err := command.Exec(ctx, nil, "go", "env", "GOROOT", "GOCACHE", "GOMODCACHE", "GOPATH")
+	out, err := command.Text(ctx, "go", "env", "GOROOT", "GOCACHE", "GOMODCACHE", "GOPATH")
 	if err != nil {
 		return nil, err
 	}
 	var goroot, gocache, gomodcache, gopath string
-	if _, err := fmt.Sscan(string(out), &goroot, &gocache, &gomodcache, &gopath); err != nil {
+	if _, err := fmt.Sscan(out, &goroot, &gocache, &gomodcache, &gopath); err != nil {
 		return nil, fmt.Errorf("go env: %w", err)
 	}
 	git, err := exec.LookPath("git")
@@ -170,13 +170,12 @@ func mutate(ctx context.Context) (*exec.Cmd, error) {
 	if base == "" {
 		// Not the local main ref. A VM from an old snapshot has a stale main.
 		// Its diff took in every PR merged since.
-		out, err := command.Exec(ctx, nil, "git", "merge-base", "HEAD", "origin/main")
-		base = strings.TrimSpace(string(out))
-		if err != nil {
+		var err error
+		if base, err = command.Text(ctx, "git", "merge-base", "HEAD", "origin/main"); err != nil {
 			base = "main"
 		}
 	}
-	list, err := command.Exec(ctx, nil, "go", "list", "-f", "{{.ImportPath}} {{len .TestGoFiles}}{{len .XTestGoFiles}}", "./...")
+	list, err := command.Text(ctx, "go", "list", "-f", "{{.ImportPath}} {{len .TestGoFiles}}{{len .XTestGoFiles}}", "./...")
 	if err != nil {
 		return nil, err
 	}
@@ -187,7 +186,7 @@ func mutate(ctx context.Context) (*exec.Cmd, error) {
 	excluded := []string{"pkg/rex", "pkg/boxd", "pkg/petek", "pkg/kovan", "cmd/kovan", "tool/devbox"}
 	args := append([]string{"go", "run", "./cmd/alel"}, strings.Fields(os.Getenv("FLAGS"))...)
 	args = append(args, "-strict", "-diff", base)
-	for line := range strings.Lines(string(list)) {
+	for line := range strings.Lines(list) {
 		pkg, tests, _ := strings.Cut(strings.TrimSpace(line), " ")
 		dir := strings.TrimPrefix(pkg, "github.com/ibrhmkoz/alel/")
 		if !slices.Contains(excluded, dir) && (!strings.HasPrefix(dir, "tool/") || tests != "00") {

@@ -56,6 +56,11 @@ func EnsureHost(ctx context.Context, label, endpoint string) error {
 	return setHost(ctx, label, true, "hosts", "add", label, endpoint)
 }
 
+// InstallServer installs the Rex daemon on endpoint and records it as label.
+func InstallServer(ctx context.Context, label, endpoint string) error {
+	return command.Run(ctx, "rex", "server", "install", "--yes", "--label", label, endpoint)
+}
+
 // RemoveHost deletes host label. A host already gone is no error.
 func RemoveHost(ctx context.Context, label string) error {
 	return setHost(ctx, label, false, "hosts", "remove", label)

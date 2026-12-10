@@ -133,7 +133,7 @@ func pin(ctx context.Context, src string, r repo) error {
 	if _, err := os.Stat(src); err != nil {
 		steps = append(steps, []string{"init", "-q"}, []string{"remote", "add", "origin", r.url})
 	}
-	if head, _ := command.Exec(ctx, nil, "git", "-C", src, "rev-parse", "-q", "HEAD"); string(head) != r.commit+"\n" {
+	if head, _ := command.Text(ctx, "git", "-C", src, "rev-parse", "-q", "HEAD"); head != r.commit {
 		steps = append(steps, []string{"fetch", "-q", "--depth", "1", "origin", r.commit}, []string{"checkout", "-q", "--detach", r.commit})
 	}
 	steps = append(steps, []string{"reset", "-q", "--hard", r.commit}, []string{"clean", "-fdxq"})

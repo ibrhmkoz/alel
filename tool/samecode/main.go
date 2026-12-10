@@ -1,9 +1,9 @@
 // Command samecode checks that a change to Go files touched only comments.
 //
-//	go run ./scripts/samecode [base]
+//	go run ./tool/samecode [base]
 //
-// Each Go file that differs from base (default origin/main) is compared
-// with its version at base. A file may not be added, deleted or renamed.
+// base defaults to $BASE, else the merge-base of HEAD and origin/main.
+// Each Go file that differs from base is compared with its version there. A file may not be added, deleted or renamed.
 // The token streams must match. So must the comments that tools read,
 // each attached to the same token. These are //go: and //line lines, build
 // tags, "Code generated" lines, cgo preambles, Example output and linter
@@ -22,9 +22,16 @@ import (
 )
 
 func main() {
-	base := "origin/main"
+	base := os.Getenv("BASE")
 	if len(os.Args) > 1 {
 		base = os.Args[1]
+	}
+	if base == "" {
+		out, err := exec.Command("git", "merge-base", "HEAD", "origin/main").Output()
+		base = strings.TrimSpace(string(out))
+		if err != nil {
+			base = "origin/main"
+		}
 	}
 	problems, err := check(base)
 	if err != nil {

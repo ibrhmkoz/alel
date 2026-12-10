@@ -11,7 +11,7 @@ import (
 )
 
 // A fault is a real bug fix's package: the fixed code with the tests from
-// before the fix (docs/faulttrees.sh). Its coupled mutants are those only the
+// before the fix (tool/faulttrees). Its coupled mutants are those only the
 // fix's new tests kill, in the matrix cmd/faults -detail computes.
 type fault struct {
 	name, pkg, tree string

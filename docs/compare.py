@@ -4,7 +4,7 @@
 
 TOOLS is a comma list of mutant, mutant-all, gremlins, gremlins-all and
 gomu. TARGETS has lines "name dir pkg [repo commit]": with repo and commit
-the target is a real fault's tree (docs/faulttrees.sh), and the lines its
+the target is a real fault's tree (tool/faulttrees), and the lines its
 fix changed are computed. OUT gets one row per (tool, target) as soon as
 it is done: seconds, mutants, survivors (survived or not covered), and,
 for a fault, the survivors on the files and on the lines the fix touched;

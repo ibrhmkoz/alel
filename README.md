@@ -108,10 +108,10 @@ Defaults come from measurements on 10 libraries and 3 services (`make measuremen
 | `pkg/assert` | Text comparison helpers with readable diffs |
 | `internal/alel` | Runs mutation testing with `alel`'s choices (`Run`, `Explain`, `Passed`) |
 | `pkg/mutate` | Runs mutation testing on one loaded Go package (`Runner.Package`) or on many, merged into one matrix (`Runner.Run`) |
-| `internal/release` | Prints the next semantic release tag from git history (`make next-version`) |
 | `cmd/alel` | CLI |
 | `cmd/bench` | Scores `alel` builds (see [ROADMAP.md](ROADMAP.md)) |
 | `cmd/killmatrix`, `cmd/simulate`, `cmd/faults` | Measurement tools behind `docs/` |
+| `tool/*` | The repo's own commands, one `package main` each; every `make` rule runs one (`make next-version` is `tool/release`) |
 
 ## Development
 
@@ -123,11 +123,13 @@ make ci                      # vet, golangci-lint, tests, then alel on the diff 
 make measurements            # the marimo notebook in docs/
 ```
 
+The repo holds no shell scripts. Each `make` rule runs one Go command under [`tool/`](tool/), and `make ci` fails if a shell script or a thicker rule appears (`tool/repolint`).
+
 Run `make` from a shell with `mise activate`, or prefix it with `mise exec --`. Go's build cache is keyed by GOROOT, so switching between mise's Go and another install (like Homebrew's) rebuilds everything: `make ci` goes from ~1s to ~18s.
 
 To bump a tool, edit `mise.toml`, run `mise lock`, and commit both files.
 
-For a throwaway VM per feature (base snapshot → feature VM → PR → delete), see [`docs/devbox.md`](docs/devbox.md); [`scripts/devbox-bootstrap.sh`](scripts/devbox-bootstrap.sh) prepares the base VM.
+For a throwaway VM per feature (base snapshot → feature VM → PR → delete), see [`docs/devbox.md`](docs/devbox.md); `make vm-bootstrap` ([`tool/devbox`](tool/devbox)) prepares the base VM.
 
 ## Dataset
 

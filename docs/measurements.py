@@ -132,7 +132,7 @@ def _(mo, totals):
     # alel measurements
 
     - **Setup:** M1 Pro 16 GiB (AC power), Go 1.27.3, `killmatrix -j 8` (8 mutants in parallel; §6 compares `-j 1`). Measured 2026-11-23: two full runs (`data/`, `data-rerun/`), schemata (`data-schemata/`, §8), schemata + selection (`data-select/`, §9), and `-j 1` on two repos (`data-j1/`).
-    - **Corpus:** 13 pinned repos (`corpus.sh`). 10 libraries with full kill matrices in `data/`: 6 original (glob, go-humanize, go-version, semver, shlex, uuid) plus 4 added for M v2 (bloom, decimal, sjson, xstrings); charts name the set they use. 3 services with verdicts only, no matrix (go-retryablehttp, robfig/cron, hashicorp/yamux; §13, §17, §18). Across the 10 libraries: {totals['mutants']:,} mutants ({totals['compiled']:,} compile, {totals['repaired']} repaired), {totals['leaves']} leaf tests ({totals['excluded']} flaky/failing), {totals['results']:,} results.
+    - **Corpus:** 13 pinned repos (`tool/corpus`). 10 libraries with full kill matrices in `data/`: 6 original (glob, go-humanize, go-version, semver, shlex, uuid) plus 4 added for M v2 (bloom, decimal, sjson, xstrings); charts name the set they use. 3 services with verdicts only, no matrix (go-retryablehttp, robfig/cron, hashicorp/yamux; §13, §17, §18). Across the 10 libraries: {totals['mutants']:,} mutants ({totals['compiled']:,} compile, {totals['repaired']} repaired), {totals['leaves']} leaf tests ({totals['excluded']} flaky/failing), {totals['results']:,} results.
     - **Kill matrix:** Baseline runs compile one binary per mutant (`go test -c -vet=off -overlay`, without schemata) and invoke each top-level test separately. Columns are leaf subtests (`-test.v=test2json`). Timeout = 3× baseline + 1 s ({totals['timeouts']:,} timeouts, not counted as kills). Build errors are excluded from scores.
     - **Score:** Share of dominator mutants killed (Kurtz et al., FSE 2016). Strategies are simulated on the matrix: add random tests until every kept mutant dies, then score on all mutants. Each strategy is paired with a random control of equal size (200 test sets × 30 seeds).
     - **Terms:**
@@ -795,7 +795,7 @@ def _(alt, data, db, mo, rows, title):
             count(*) filter (where naive <> sel and 'timeout' not in (naive, sel) and naive = rerun)
         from sel
     """).fetchall()[0]
-    # Wall clock of one corpus.sh run at -j 8, from its time output.
+    # Wall clock of one corpus run at -j 8, from its time output.
     _runs = rows(db.sql("""
         with repos as (select distinct repo from sel_mutants),
         wall(setup, wall_min) as (values ('build per mutant', 14.6::double), ('schemata', 5.9), ('schemata + selection', 2.9)),
@@ -1761,19 +1761,19 @@ def _(mo):
     From the repo root.
 
     ```sh
-    # Kill matrices: about 15 minutes per full run; JOBS=8 by default
-    OUT=docs/data docs/corpus.sh
-    OUT=docs/data-rerun docs/corpus.sh
-    SCHEMATA=1 OUT=docs/data-schemata docs/corpus.sh
-    SCHEMATA=1 SELECT=1 OUT=docs/data-select docs/corpus.sh
-    JOBS=1 OUT=docs/data-j1 docs/corpus.sh go-version shlex
+    # Kill matrices: about 15 minutes per full run; -j 8 by default
+    go run ./tool/corpus -o docs/data
+    go run ./tool/corpus -o docs/data-rerun
+    go run ./tool/corpus -schemata -o docs/data-schemata
+    go run ./tool/corpus -schemata -select -o docs/data-select
+    go run ./tool/corpus -j 1 -o docs/data-j1 go-version shlex
 
     # Sections 1-3: simulate the strategies, about 15 seconds
     go run ./cmd/simulate -o docs/data docs/data/*/
 
     # Section 10: real faults, about 25 minutes over the corpus' history
     for d in shlex go-version glob uuid go-humanize semver; do
-      git -C "$CORPUS_CACHE/$d" fetch --unshallow origin   # corpus.sh clones at depth 1
+      git -C "$CORPUS_CACHE/$d" fetch --unshallow origin   # tool/corpus clones at depth 1
       go run ./cmd/faults -name $d -o docs/data-faults/$d.ndjson "$CORPUS_CACHE/$d"
     done
 
@@ -1781,11 +1781,11 @@ def _(mo):
     uv run python docs/labels/sample.py "$CORPUS_CACHE" > docs/labels/sample.ndjson
 
     # Section 12: extreme mutation, about 90 seconds, with the code as of
-    # commit ff8bb8e (removed since; see ROADMAP.md)
+    # commit ff8bb8e (removed since; see ROADMAP.md), run with that commit's docs/corpus.sh
     EXTREME=1 OUT=docs/data-extreme docs/corpus.sh
 
     # Section 13: service verdicts (about an hour), then the arid sample to label
-    SCHEMATA=1 SELECT=1 FAILFAST=1 CONFIRM=1 OUT=docs/data-verdicts docs/corpus.sh retryablehttp cron yamux
+    go run ./tool/corpus -schemata -select -failfast -confirm -o docs/data-verdicts retryablehttp cron yamux
     uv run python docs/labels/sample_arid.py "$CORPUS_CACHE" > docs/labels/arid-sample.ndjson
 
     # Section 14: with the code at tag experiment/wild-caught, cmd/faults

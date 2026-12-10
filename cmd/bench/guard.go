@@ -20,8 +20,8 @@ var judge = []string{
 	"pkg/ndjson/",
 	"docs/data",
 	"docs/labels/",
-	"docs/corpus.sh",
-	"scripts/bench",
+	"tool/corpus/",
+	"tool/bench/",
 	".github/", // workflows run or enforce the gate
 	"Makefile",
 	".golangci.yml",

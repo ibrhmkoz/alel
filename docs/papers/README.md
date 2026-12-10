@@ -2,7 +2,7 @@
 
 The sources `docs/research/the-metric.md` rests on, with the part each claim uses. Read the named part, not the whole paper.
 
-Get them: `docs/papers/fetch.sh` (or `make papers`). Three are committed (CC licenses). The rest are downloaded, and git ignores them: their licenses do not let a public repo redistribute them.
+Get them: `make papers` (`tool/papers`). Three are committed (CC licenses). The rest are downloaded, and git ignores them: their licenses do not let a public repo redistribute them.
 
 Order follows the learning roadmap, `docs/research/metric-roadmap.md`.
 

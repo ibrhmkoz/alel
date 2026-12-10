@@ -1,5 +1,5 @@
 # Licenses allow redistribution only for these (CC BY, CC BY-NC-SA).
-# The rest come from fetch.sh.
+# The rest come from tool/papers.
 *.pdf
 *.tmp
 !zhuang-2020-misaligned-ai.pdf

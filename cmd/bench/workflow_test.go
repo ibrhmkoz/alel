@@ -99,7 +99,7 @@ func TestJudgeGuardWorkflowIsSafeOnPullRequestTarget(t *testing.T) {
 			t.Errorf("judge-guard.yml lacks %q", want)
 		}
 	}
-	for _, banned := range []string{"secrets.", "write", "make ", "go run", "go test", "./scripts", "uses: ./.github/workflows"} {
+	for _, banned := range []string{"secrets.", "write", "make ", "go run", "go test", "./tool", "uses: ./.github/workflows"} {
 		if strings.Contains(text, banned) {
 			t.Errorf("judge-guard.yml contains %q: the job must not run PR code or hold a write token", banned)
 		}
@@ -117,13 +117,13 @@ func TestJudgeGuardWorkflowIsSafeOnPullRequestTarget(t *testing.T) {
 
 func TestBenchStepClearsTheScriptsVariables(t *testing.T) {
 	// mise-action exports the PR's mise.toml [env] before the bench step. The
-	// step must not trust variables the script reads.
+	// step must not trust variables tool/bench reads.
 	data, err := os.ReadFile("../../.github/workflows/bench.yml")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(string(data), "unset JUDGE NOISE BENCH_FLAGS BASH_ENV") {
-		t.Error("bench.yml's Bench step must unset JUDGE NOISE BENCH_FLAGS BASH_ENV")
+	if !strings.Contains(string(data), "unset JUDGE NOISE BENCH_FLAGS BENCH_OUT BASH_ENV") {
+		t.Error("bench.yml's Bench step must unset JUDGE NOISE BENCH_FLAGS BENCH_OUT BASH_ENV")
 	}
 }
 

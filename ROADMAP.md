@@ -36,7 +36,7 @@ HEAD, runs them in turns, and fails when:
 - HEAD reports more mutants the reference lacks ("unknown") than the
   base: they leave D and F, so renaming a mutant would hide it; or
 - the PR changes the judge (`cmd/bench`, `docs/data*`, `docs/labels`,
-  `docs/corpus.sh`, `scripts/bench`, the workflow): the gate reads the
+  `tool/corpus`, `tool/bench`, the workflow): the gate reads the
   judge from the base commit, so a human must merge such a PR.
 
 A change within twice the band is run again with 5 reps, and that run
@@ -249,7 +249,7 @@ selection, `-j 1` and extreme runs), verdicts of three services
   after parallelizing packages in `Runner.Run`, `BaselineRuns: 1` in
   `cmd/mutant`, and speeding up `mutant`/`killmatrix` tests).
 - **Corpus clones** live outside the repository (`CORPUS_CACHE`); rerun
-  `docs/corpus.sh` to get them back, and `git fetch --unshallow` before
+  `go run ./tool/corpus` to get them back, and `git fetch --unshallow` before
   `cmd/faults`, which needs history.
 
 ## Done
@@ -388,7 +388,7 @@ Kept so they are not retried without new evidence.
   single number must fix an exchange rate between faults found and noise
   read; Youden's J states it (1) and passed the control, but at 79 faults
   it resolves only 8–10 points, too coarse to gate PRs. M stays v2;
-  `cmd/bench -faults` reports R5 on `docs/faulttrees.sh`'s trees beside M
+  `cmd/bench -faults` reports R5 on `tool/faulttrees`'s trees beside M
   as a diagnostic.
 - **Per-line selection by "fewest infected", "uninfected first" or
   "tiered"** (§21): each wins one one-sided measure (D, per-line hit) and

@@ -1,6 +1,6 @@
 // Command commentlint checks the shape of Go comments against ADR-0017.
 //
-//	go run ./internal/commentlint [dir ...]
+//	go run ./tool/commentlint [dir ...]
 //
 // It prints file:line: [check] message for each finding and exits 1 if
 // there is one. With no dir it walks the current directory.

@@ -7,7 +7,7 @@
 // A commit with no line asks for patch if it touches more than docs/ and
 // Markdown, else none. The release bumps by the highest level asked for.
 //
-//	go run ./internal/release
+//	go run ./tool/release
 package main
 
 import (

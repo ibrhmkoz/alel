@@ -9,7 +9,7 @@ code stays under its own license, in [`licenses/`](licenses).
 
 ## Sources
 
-The corpus (`corpus.sh` clones each at the commit shown):
+The corpus (`tool/corpus` clones each at the commit shown):
 
 | Name | Repository | Commit | License |
 |---|---|---|---|
@@ -140,6 +140,6 @@ agreement, or a run that showed the mutant changes behavior or does not.
 ## Reproduce
 
 The commands are in the notebook's last cell. They need the corpus clones
-(`corpus.sh` makes them under `$CORPUS_CACHE`, by default
+(`tool/corpus` makes them under `$CORPUS_CACHE`, by default
 `~/.cache/alel-corpus`) and, for the real faults, the repositories' full
 history (`git fetch --unshallow`).

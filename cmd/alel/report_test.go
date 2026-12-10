@@ -771,3 +771,96 @@ func TestReportNoTimeoutBudgetLine(t *testing.T) {
 		1 mutants: 1 killed, 0 survived, 0 not covered, 0 timed out, 0 did not build
 	`)
 }
+
+func TestReportBaselineFailingWarning(t *testing.T) {
+	m := &matrix.Matrix{
+		Mutants: []matrix.Mutant{
+			{ID: 1, Path: "/src/a.go", Line: 4, Col: 6, Operator: "ROR", Original: "b > 0", Mutated: "b >= 0", Compiled: true},
+		},
+		Tests: []matrix.Test{
+			{ID: 1, Name: "TestOK", State: matrix.OK},
+			{ID: 2, Name: "TestBroken/case1", State: matrix.Failing},
+			{ID: 3, Name: "TestBroken/case2", State: matrix.Failing},
+		},
+		Results: []matrix.Result{{MutantID: 1, TestID: 1, Status: matrix.Killed}},
+	}
+	got := report(m, "/src", func(string) ([]byte, error) { return nil, nil })
+	assert.EqualText(t, got, `
+		1 mutants: 1 killed, 0 survived, 0 not covered, 0 timed out, 0 did not build
+		warning: 2 baseline tests failed and were excluded: TestBroken (2 cases) (mutants they reached may look survived)
+	`)
+}
+
+func TestReportBaselineSingularFailingAndFlakyWarnings(t *testing.T) {
+	m := &matrix.Matrix{
+		Mutants: []matrix.Mutant{
+			{ID: 1, Path: "/src/a.go", Line: 4, Col: 6, Operator: "ROR", Original: "b > 0", Mutated: "b >= 0", Compiled: true},
+		},
+		Tests: []matrix.Test{
+			{ID: 1, Name: "TestOK", State: matrix.OK},
+			{ID: 2, Name: "TestBroken", State: matrix.Failing},
+			{ID: 3, Name: "TestFlaky", State: matrix.Flaky},
+		},
+		Results: []matrix.Result{{MutantID: 1, TestID: 1, Status: matrix.Killed}},
+	}
+	got := report(m, "/src", func(string) ([]byte, error) { return nil, nil })
+	assert.EqualText(t, got, `
+		1 mutants: 1 killed, 0 survived, 0 not covered, 0 timed out, 0 did not build
+		warning: 1 baseline test failed and was excluded: TestBroken (mutants it reached may look survived)
+		warning: 1 baseline test was flaky and excluded: TestFlaky (mutants it reached may look survived)
+	`)
+}
+
+func TestReportSummaryOrdersWorstFirst(t *testing.T) {
+	m := &matrix.Matrix{
+		Mutants: []matrix.Mutant{
+			{ID: 1, Path: "/src/pkg/beta/a.go", Line: 4, Col: 6, Operator: "ROR", Original: "b > 0", Mutated: "b >= 0", Compiled: true},
+			{ID: 2, Path: "/src/root.go", Line: 4, Col: 6, Operator: "ROR", Original: "b > 0", Mutated: "b >= 0", Compiled: true},
+			{ID: 3, Path: "/src/pkg/mid/m.go", Line: 4, Col: 6, Operator: "ROR", Original: "b > 0", Mutated: "b >= 0", Compiled: true},
+			{ID: 4, Path: "/src/pkg/weak/b.go", Line: 4, Col: 6, Operator: "ROR", Original: "b > 0", Mutated: "b >= 0", Compiled: true},
+			{ID: 5, Path: "/src/pkg/weak/b.go", Line: 8, Col: 6, Operator: "COR", Original: "x", Mutated: "true", Compiled: true},
+			{ID: 6, Path: "/src/pkg/weak/b.go", Line: 12, Col: 6, Operator: "SDL", Original: "y()", Mutated: "", Compiled: true},
+			{ID: 7, Path: "/src/pkg/weak/b.go", Line: 16, Col: 6, Operator: "AOR", Original: "a+b", Mutated: "a-b", Compiled: false},
+		},
+		Tests: []matrix.Test{{ID: 1, Name: "TestA", State: matrix.OK}},
+		Results: []matrix.Result{
+			{MutantID: 1, TestID: 1, Status: matrix.Killed},
+			{MutantID: 2, TestID: 1, Status: matrix.Killed},
+			{MutantID: 4, TestID: 1, Status: matrix.Survived},
+			{MutantID: 6, TestID: 1, Status: matrix.Timeout},
+		},
+	}
+	got := render(outputSummary, m, "/src", func(string) ([]byte, error) { return nil, nil }, 2*time.Second, false)
+	assert.EqualText(t, got, `
+		pkg/weak  0/4  (1 survived, 1 not covered, 1 timed out, 1 did not build)
+		pkg/mid   0/1  (1 not covered)
+		.         1/1
+		pkg/beta  1/1
+
+		7 mutants: 2 killed, 1 survived, 2 not covered, 1 timed out, 1 did not build
+		in 2s
+	`)
+}
+
+func TestReportSummaryEmpty(t *testing.T) {
+	empty := render(outputSummary, &matrix.Matrix{}, "/src", func(string) ([]byte, error) { return nil, nil }, time.Second, false)
+	if strings.HasPrefix(empty, "\n") {
+		t.Fatalf("empty summary should not start with a blank line: %q", empty)
+	}
+	assert.EqualText(t, empty, `
+		0 mutants: 0 killed, 0 survived, 0 not covered, 0 timed out, 0 did not build
+		in 1s
+	`)
+}
+
+func TestReportSummaryRelativeRootFallback(t *testing.T) {
+	relFallback := reportSummary(&matrix.Matrix{
+		Mutants: []matrix.Mutant{{ID: 1, Path: "/abs/pkg/a.go", Line: 4, Col: 6, Operator: "ROR", Compiled: true}},
+		Results: []matrix.Result{{MutantID: 1, TestID: 1, Status: matrix.Killed}},
+	}, "relative-root")
+	assert.EqualText(t, relFallback, `
+		/abs/pkg  1/1
+
+		1 mutants: 1 killed, 0 survived, 0 not covered, 0 timed out, 0 did not build
+	`)
+}

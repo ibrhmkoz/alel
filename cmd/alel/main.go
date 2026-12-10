@@ -44,6 +44,7 @@ func main() {
 	verbose := flag.Bool("v", false, "log progress to stderr and print each file's killed/total mutants")
 	asJSON := flag.Bool("json", false, "print one JSON object per mutant, every verdict included, instead of the report")
 	asGitHub := flag.Bool("github", false, "also print a GitHub Actions warning for each mutant the report lists")
+	asSummary := flag.Bool("summary", false, "print a per-directory summary table instead of the report")
 	applyTo := flag.String("apply", "", "write mutant `file:line[:n]` (nth on the line, default 1) into the working tree to debug it, and print the undo command")
 	force := flag.Bool("force", false, "with -apply, accept a file with uncommitted changes")
 	explainAt := flag.String("explain", "", "list the tests that reach file:line and how each fares against every mutant on it")
@@ -70,7 +71,7 @@ func main() {
 	if len(patterns) == 0 {
 		patterns = []string{"./..."}
 	}
-	out, err := outputOf(*asJSON, *asGitHub)
+	out, err := outputOf(*asJSON, *asGitHub, *asSummary)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "alel:", err)
 		os.Exit(2)

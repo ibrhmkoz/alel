@@ -73,20 +73,7 @@ func report(m *matrix.Matrix, root string, read func(path string) ([]byte, error
 		before, after := lineChange(lines, mu)
 		fmt.Fprintf(&b, "\n  -%s\n  +%s\n\n", before, after)
 	}
-	of := ""
-	if m.Candidates > len(m.Mutants) {
-		of = fmt.Sprintf(" (of %d candidates; use -all for all)", m.Candidates)
-	}
-	fmt.Fprintf(&b, "%d mutants%s: %d killed, %d survived, %d not covered, %d timed out, %d did not build\n",
-		len(m.Mutants), of, count[matrix.VerdictKilled], count[matrix.VerdictSurvived], count[matrix.VerdictNotCovered],
-		count[matrix.VerdictTimeout], count[matrix.VerdictNoBuild])
-	switch m.Unrechecked {
-	case 0:
-	case 1:
-		fmt.Fprintf(&b, "timeout budget %s spent: 1 timeout was not run again. Raise -timeout-budget to check it.\n", m.TimeoutBudget)
-	default:
-		fmt.Fprintf(&b, "timeout budget %s spent: %d timeouts were not run again. Raise -timeout-budget to check them.\n", m.TimeoutBudget, m.Unrechecked)
-	}
+	writeFooter(&b, m, count)
 	return b.String()
 }
 
@@ -187,20 +174,30 @@ const (
 	outputReport output = iota
 	outputJSON
 	outputGitHub
+	outputSummary
 )
 
 func (o output) String() string {
-	return [...]string{"report", "json", "github"}[o]
+	return [...]string{"report", "json", "github", "summary"}[o]
 }
 
-func outputOf(asJSON, asGitHub bool) (output, error) {
+func outputOf(asJSON, asGitHub, asSummary bool) (output, error) {
+	selected := 0
+	for _, on := range []bool{asJSON, asGitHub, asSummary} {
+		if on {
+			selected++
+		}
+	}
+	if selected > 1 {
+		return outputReport, errors.New("-json, -github and -summary cannot be used together")
+	}
 	switch {
-	case asJSON && asGitHub:
-		return outputReport, errors.New("-json and -github cannot be used together")
 	case asJSON:
 		return outputJSON, nil
 	case asGitHub:
 		return outputGitHub, nil
+	case asSummary:
+		return outputSummary, nil
 	}
 	return outputReport, nil
 }
@@ -211,10 +208,15 @@ func render(out output, m *matrix.Matrix, root string, read func(path string) ([
 	}
 	var b strings.Builder
 	// Actions hides workflow commands from the log. The plain report follows.
-	if out == outputGitHub {
+	switch out {
+	case outputGitHub:
 		b.WriteString(reportGitHub(m, root))
+		b.WriteString(report(m, root, read))
+	case outputSummary:
+		b.WriteString(reportSummary(m, root))
+	default:
+		b.WriteString(report(m, root, read))
 	}
-	b.WriteString(report(m, root, read))
 	if verbose {
 		b.WriteString(fileLines(m, root))
 		b.WriteString(ignoredLines(m, root))
@@ -331,4 +333,129 @@ func reachingNames(names []string) string {
 		parts = append(parts, fmt.Sprintf("+%d more", len(order)-shown))
 	}
 	return ": " + strings.Join(parts, ", ")
+}
+
+func baselineWarnings(m *matrix.Matrix) string {
+	var failing, flaky []string
+	for _, test := range m.Tests {
+		switch test.State {
+		case matrix.Failing:
+			failing = append(failing, test.Name)
+		case matrix.Flaky:
+			flaky = append(flaky, test.Name)
+		}
+	}
+	var b strings.Builder
+	writeBaselineWarning(&b, failing, "failed and was excluded", "failed and were excluded")
+	writeBaselineWarning(&b, flaky, "was flaky and excluded", "were flaky and excluded")
+	return b.String()
+}
+
+func writeBaselineWarning(b *strings.Builder, names []string, singular, plural string) {
+	switch len(names) {
+	case 0:
+		return
+	case 1:
+		fmt.Fprintf(b, "warning: 1 baseline test %s%s (mutants it reached may look survived)\n", singular, reachingNames(names))
+	default:
+		fmt.Fprintf(b, "warning: %d baseline tests %s%s (mutants they reached may look survived)\n", len(names), plural, reachingNames(names))
+	}
+}
+
+func writeFooter(b *strings.Builder, m *matrix.Matrix, count map[matrix.Verdict]int) {
+	of := ""
+	if m.Candidates > len(m.Mutants) {
+		of = fmt.Sprintf(" (of %d candidates; use -all for all)", m.Candidates)
+	}
+	fmt.Fprintf(b, "%d mutants%s: %d killed, %d survived, %d not covered, %d timed out, %d did not build\n",
+		len(m.Mutants), of, count[matrix.VerdictKilled], count[matrix.VerdictSurvived], count[matrix.VerdictNotCovered],
+		count[matrix.VerdictTimeout], count[matrix.VerdictNoBuild])
+	b.WriteString(baselineWarnings(m))
+	switch m.Unrechecked {
+	case 0:
+	case 1:
+		fmt.Fprintf(b, "timeout budget %s spent: 1 timeout was not run again. Raise -timeout-budget to check it.\n", m.TimeoutBudget)
+	default:
+		fmt.Fprintf(b, "timeout budget %s spent: %d timeouts were not run again. Raise -timeout-budget to check them.\n", m.TimeoutBudget, m.Unrechecked)
+	}
+}
+
+func reportSummary(m *matrix.Matrix, root string) string {
+	verdicts := m.Verdicts()
+	count := map[matrix.Verdict]int{}
+	type dirRow struct {
+		dir        string
+		killed     int
+		survived   int
+		notCovered int
+		timedOut   int
+		noBuild    int
+		total      int
+	}
+	byDir := map[string]*dirRow{}
+	for _, mu := range m.Mutants {
+		v := verdicts[mu.ID]
+		count[v]++
+		rel, err := filepath.Rel(root, mu.Path)
+		if err != nil {
+			rel = mu.Path
+		}
+		dir := filepath.ToSlash(filepath.Dir(rel))
+		row := byDir[dir]
+		if row == nil {
+			row = &dirRow{dir: dir}
+			byDir[dir] = row
+		}
+		row.total++
+		switch v {
+		case matrix.VerdictKilled:
+			row.killed++
+		case matrix.VerdictSurvived:
+			row.survived++
+		case matrix.VerdictNotCovered:
+			row.notCovered++
+		case matrix.VerdictTimeout:
+			row.timedOut++
+		case matrix.VerdictNoBuild:
+			row.noBuild++
+		}
+	}
+	rows := make([]*dirRow, 0, len(byDir))
+	width := 0
+	for _, row := range byDir {
+		rows = append(rows, row)
+		width = max(width, len(row.dir))
+	}
+	// Timeouts pass -strict. Sort by actionable gaps first.
+	slices.SortFunc(rows, func(a, b *dirRow) int {
+		aOpen := a.survived + a.notCovered
+		bOpen := b.survived + b.notCovered
+		return cmp.Or(bOpen-aOpen, cmp.Compare(a.dir, b.dir))
+	})
+	var b strings.Builder
+	for _, row := range rows {
+		var details []string
+		if row.survived > 0 {
+			details = append(details, fmt.Sprintf("%d survived", row.survived))
+		}
+		if row.notCovered > 0 {
+			details = append(details, fmt.Sprintf("%d not covered", row.notCovered))
+		}
+		if row.timedOut > 0 {
+			details = append(details, fmt.Sprintf("%d timed out", row.timedOut))
+		}
+		if row.noBuild > 0 {
+			details = append(details, fmt.Sprintf("%d did not build", row.noBuild))
+		}
+		suffix := ""
+		if len(details) > 0 {
+			suffix = "  (" + strings.Join(details, ", ") + ")"
+		}
+		fmt.Fprintf(&b, "%-*s  %d/%d%s\n", width, row.dir, row.killed, row.total, suffix)
+	}
+	if len(rows) > 0 {
+		b.WriteByte('\n')
+	}
+	writeFooter(&b, m, count)
+	return b.String()
 }

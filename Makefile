@@ -1,9 +1,9 @@
 # Each rule runs one tool under tool/. The tool's doc comment says what it
 # does and which variables it reads. make passes command-line variables,
-# such as BASE=main or NAME=feat-xyz, to the tool as environment variables.
+# such as BASE=main or FLAGS=-v, to the tool as environment variables.
 # tool/repolint keeps this file thin, and the repo free of shell scripts.
 
-.PHONY: ci check lint vet golangci commentlint test mutate samecode e2e load aa bench measurements papers next-version snapshot vm vm-agent vm-rm vm-ls vm-refresh vm-bootstrap
+.PHONY: ci check lint vet golangci commentlint test mutate samecode e2e load aa bench measurements papers next-version snapshot vm-refresh
 
 # The checks side by side, then mutate alone.
 ci:
@@ -63,21 +63,6 @@ next-version:
 snapshot:
 	go run ./tool/snapshot
 
-# boxd dev VMs, one per feature: docs/devbox.md.
-vm:
-	go run ./tool/devbox new $(NAME)
-
-vm-agent:
-	go run ./tool/devbox agent $(NAME) $(AGENT)
-
-vm-rm:
-	go run ./tool/devbox rm $(NAME)
-
-vm-ls:
-	go run ./tool/devbox ls
-
+# The alel-base snapshot kovan starts VMs from: docs/devbox.md.
 vm-refresh:
 	go run ./tool/devbox refresh
-
-vm-bootstrap:
-	go run ./tool/devbox bootstrap $(NAME)

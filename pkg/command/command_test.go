@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"os/exec"
 	"slices"
 	"strings"
 	"testing"
@@ -119,4 +120,33 @@ func TestShellJoinRoundTripsThroughAShell(t *testing.T) {
 	if err := quick.Check(f, nil); err != nil {
 		t.Error(err)
 	}
+}
+
+func TestShowWritesBothStreamsAsTheyCome(t *testing.T) {
+	var out strings.Builder
+	cmd := exec.CommandContext(t.Context(), "sh", "-c", "echo building; echo 'warning: slow' >&2; pwd")
+	cmd.Dir = "/"
+	if err := command.Show(&out, cmd); err != nil {
+		t.Fatal(err)
+	}
+	assert.EqualText(t, out.String(), "building\nwarning: slow\n/\n")
+}
+
+func TestShowKeepsTheExitCode(t *testing.T) {
+	var out strings.Builder
+	err := command.Show(&out, exec.CommandContext(t.Context(), "sh", "-c", "echo 'M is lower'; exit 3"))
+	assert.EqualText(t, err.Error(), "sh -c echo 'M is lower'; exit 3: exit status 3")
+	exit, ok := errors.AsType[*exec.ExitError](err)
+	if !ok || exit.ExitCode() != 3 {
+		t.Errorf("Show = %v, want an *exec.ExitError with code 3", err)
+	}
+	assert.EqualText(t, out.String(), "M is lower\n")
+}
+
+func TestShowReadsAnEmptyStdinByDefault(t *testing.T) {
+	var out strings.Builder
+	if err := command.Show(&out, exec.CommandContext(t.Context(), "sh", "-c", "wc -c")); err != nil {
+		t.Fatal(err)
+	}
+	assert.EqualText(t, strings.TrimSpace(out.String()), "0")
 }

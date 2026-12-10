@@ -10,13 +10,15 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+
+	"github.com/ibrhmkoz/alel/pkg/command"
 )
 
 func main() {
 	cmd := exec.Command("uv", "run", "marimo", "run", "docs/measurements.py")
-	cmd.Stdin, cmd.Stdout, cmd.Stderr = os.Stdin, os.Stdout, os.Stderr
-	if err := cmd.Run(); err != nil {
-		fmt.Fprintln(os.Stderr, "measurements:", err)
+	cmd.Stdin = os.Stdin
+	if err := command.Show(os.Stdout, cmd); err != nil {
+		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
 	}
 }

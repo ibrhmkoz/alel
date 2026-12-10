@@ -10,34 +10,19 @@
 package main
 
 import (
-	"bufio"
+	"cmp"
 	"context"
-	"encoding/json"
 	"fmt"
 	"os"
-	"os/exec"
 	"os/signal"
 	"path"
 	"path/filepath"
 	"regexp"
 	"strings"
-)
 
-func main() {
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
-	defer stop()
-	cache, err := cacheDir()
-	if err != nil {
-		fmt.Fprintln(os.Stderr, "faulttrees:", err)
-		os.Exit(1)
-	}
-	for _, rows := range os.Args[1:] {
-		if err := prepare(ctx, cache, rows); err != nil {
-			fmt.Fprintln(os.Stderr, "faulttrees:", err)
-			os.Exit(1)
-		}
-	}
-}
+	"github.com/ibrhmkoz/alel/pkg/command"
+	"github.com/ibrhmkoz/alel/pkg/ndjson"
+)
 
 type fault struct {
 	Commit  string `json:"commit"`
@@ -46,67 +31,74 @@ type fault struct {
 	Coupled int    `json:"coupled"`
 }
 
-func prepare(ctx context.Context, cache, rows string) error {
-	name := strings.TrimSuffix(filepath.Base(rows), ".ndjson")
-	repo := filepath.Join(cache, name)
-	if _, err := os.Stat(filepath.Join(repo, ".git")); err != nil {
-		repo = filepath.Join(cache, "heldout", name)
+func main() {
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
+	defer stop()
+	if err := run(ctx, os.Args[1:]); err != nil {
+		fmt.Fprintln(os.Stderr, "faulttrees:", err)
+		os.Exit(1)
 	}
-	f, err := os.Open(rows)
+}
+
+func run(ctx context.Context, files []string) error {
+	home, err := os.UserHomeDir()
 	if err != nil {
 		return err
 	}
-	defer func() { _ = f.Close() }()
-	scanner := bufio.NewScanner(f)
-	scanner.Buffer(nil, 64<<20)
-	for scanner.Scan() {
-		var row fault
-		if err := json.Unmarshal(scanner.Bytes(), &row); err != nil {
-			return fmt.Errorf("%s: %w", rows, err)
-		}
-		if row.Status != "ok" || row.Coupled == 0 {
-			continue
-		}
-		tree, err := makeTree(ctx, cache, repo, name, row)
+	cache := cmp.Or(os.Getenv("CORPUS_CACHE"), filepath.Join(home, ".cache", "alel-corpus"))
+	for _, file := range files {
+		faults, err := ndjson.ReadFile[fault](file)
 		if err != nil {
 			return err
 		}
-		cmd := exec.CommandContext(ctx, "go", "test", "-count=1", "-run", "^$", "./"+row.Pkg)
-		cmd.Dir = tree
-		if cmd.Run() == nil {
-			fmt.Println(name, row.Pkg, tree)
-		} else {
-			fmt.Fprintf(os.Stderr, "%s %s: old tests do not build\n", name, row.Commit[:12])
+		name := strings.TrimSuffix(filepath.Base(file), ".ndjson")
+		repo := filepath.Join(cache, name)
+		if _, err := os.Stat(filepath.Join(repo, ".git")); err != nil {
+			repo = filepath.Join(cache, "heldout", name)
+		}
+		for _, f := range faults {
+			if f.Status != "ok" || f.Coupled == 0 {
+				continue
+			}
+			tree, err := makeTree(ctx, cache, repo, name, f)
+			if err != nil {
+				return err
+			}
+			if command.Run(ctx, "go", "-C", tree, "test", "-count=1", "-run", "^$", "./"+f.Pkg) == nil {
+				fmt.Println(name, f.Pkg, tree)
+			} else {
+				fmt.Fprintf(os.Stderr, "%s %s: old tests do not build\n", name, f.Commit[:12])
+			}
 		}
 	}
-	return scanner.Err()
+	return nil
 }
 
-// makeTree returns the fix commit's tree with row.Pkg's tests from before
+// makeTree returns the fix commit's tree with f.Pkg's tests from before
 // the fix. A tree serves every package of its commit. Each call restores
 // this package's tests. A second package of the commit gets its own.
-func makeTree(ctx context.Context, cache, repo, name string, row fault) (string, error) {
-	tree := filepath.Join(cache, "faults", name+"-"+row.Commit[:12])
-	if _, err := os.Stat(tree); os.IsNotExist(err) {
-		if _, err := git(ctx, repo, "worktree", "add", "-q", "--detach", tree, row.Commit); err != nil {
+func makeTree(ctx context.Context, cache, repo, name string, f fault) (string, error) {
+	git := func(args ...string) (string, error) {
+		out, err := command.Exec(ctx, nil, append([]string{"git", "-C", repo}, args...)...)
+		return string(out), err
+	}
+	tree := filepath.Join(cache, "faults", name+"-"+f.Commit[:12])
+	if _, err := os.Stat(tree); err != nil {
+		if _, err := git("worktree", "add", "-q", "--detach", tree, f.Commit); err != nil {
 			return "", err
 		}
-		if err := ensureGoMod(ctx, repo, tree); err != nil {
+		if err := ensureGoMod(tree, git); err != nil {
 			return "", err
 		}
 	}
-	parent, err := git(ctx, repo, "rev-parse", row.Commit+"^")
-	if err != nil {
-		return "", err
-	}
-	parent = strings.TrimSpace(parent)
-	diff, err := git(ctx, repo, "diff", "--name-status", "--no-renames", parent, row.Commit, "--", row.Pkg)
+	parent := f.Commit + "^"
+	diff, err := git("diff", "--name-status", "--no-renames", parent, f.Commit, "--", f.Pkg)
 	if err != nil {
 		return "", err
 	}
 	for line := range strings.Lines(diff) {
 		status, file, _ := strings.Cut(strings.TrimSpace(line), "\t")
-		if !strings.HasSuffix(file, "_test.go") || path.Dir(file) != row.Pkg {
+		if !strings.HasSuffix(file, "_test.go") || path.Dir(file) != f.Pkg {
 			continue
 		}
 		dst := filepath.Join(tree, file)
@@ -116,7 +108,7 @@ func makeTree(ctx context.Context, cache, repo, name string, row fault) (string,
 			}
 			continue
 		}
-		old, err := git(ctx, repo, "show", parent+":"+file)
+		old, err := git("show", parent+":"+file)
 		if err != nil {
 			return "", err
 		}
@@ -127,50 +119,21 @@ func makeTree(ctx context.Context, cache, repo, name string, row fault) (string,
 	return tree, nil
 }
 
-var majorSuffix = regexp.MustCompile(`/v[0-9]+$`)
+var module = regexp.MustCompile(`(?m)^module\s+(\S+?)(/v[0-9]+)?\s*$`)
 
 // ensureGoMod gives a commit from before go.mod one, as cmd/faults does:
 // the module at HEAD without its major version suffix, Go 1.16.
-func ensureGoMod(ctx context.Context, repo, tree string) error {
+func ensureGoMod(tree string, git func(...string) (string, error)) error {
 	if _, err := os.Stat(filepath.Join(tree, "go.mod")); err == nil {
 		return nil
 	}
-	head, err := git(ctx, repo, "show", "HEAD:go.mod")
+	head, err := git("show", "HEAD:go.mod")
 	if err != nil {
 		return err
 	}
-	var module string
-	for line := range strings.Lines(head) {
-		if rest, ok := strings.CutPrefix(line, "module"); ok {
-			module = majorSuffix.ReplaceAllString(strings.TrimSpace(rest), "")
-			break
-		}
+	m := module.FindStringSubmatch(head)
+	if m == nil {
+		return fmt.Errorf("%s: no module line in HEAD's go.mod", tree)
 	}
-	return os.WriteFile(filepath.Join(tree, "go.mod"), fmt.Appendf(nil, "module %s\n\ngo 1.16\n", module), 0o644)
-}
-
-// cacheDir is where tool/corpus keeps its clones: $CORPUS_CACHE, else
-// $XDG_CACHE_HOME/alel-corpus, else ~/.cache/alel-corpus.
-func cacheDir() (string, error) {
-	if dir := os.Getenv("CORPUS_CACHE"); dir != "" {
-		return dir, nil
-	}
-	if dir := os.Getenv("XDG_CACHE_HOME"); dir != "" {
-		return filepath.Join(dir, "alel-corpus"), nil
-	}
-	home, err := os.UserHomeDir()
-	if err != nil {
-		return "", err
-	}
-	return filepath.Join(home, ".cache", "alel-corpus"), nil
-}
-
-func git(ctx context.Context, dir string, args ...string) (string, error) {
-	cmd := exec.CommandContext(ctx, "git", append([]string{"-C", dir}, args...)...)
-	cmd.Stderr = os.Stderr
-	out, err := cmd.Output()
-	if err != nil {
-		return "", fmt.Errorf("git %s: %w", strings.Join(args, " "), err)
-	}
-	return string(out), nil
+	return os.WriteFile(filepath.Join(tree, "go.mod"), fmt.Appendf(nil, "module %s\n\ngo 1.16\n", m[1]), 0o644)
 }

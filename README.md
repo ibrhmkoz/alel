@@ -129,7 +129,7 @@ Run `make` from a shell with `mise activate`, or prefix it with `mise exec --`. 
 
 To bump a tool, edit `mise.toml`, run `mise lock`, and commit both files.
 
-For a throwaway VM per feature (base snapshot → feature VM → PR → delete), see [`docs/devbox.md`](docs/devbox.md); `make vm-bootstrap` ([`tool/devbox`](tool/devbox)) prepares the base VM.
+For a throwaway VM per feature (base snapshot → feature VM → PR → delete), see [`docs/devbox.md`](docs/devbox.md); `make vm-refresh` ([`tool/devbox`](tool/devbox)) makes the base snapshot.
 
 ## Dataset
 

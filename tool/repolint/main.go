@@ -16,12 +16,14 @@ package main
 import (
 	"bufio"
 	"bytes"
+	"context"
 	"fmt"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"regexp"
 	"strings"
+
+	"github.com/ibrhmkoz/alel/pkg/command"
 )
 
 func main() {
@@ -40,11 +42,9 @@ func main() {
 
 // check returns the problems of the git repository at dir.
 func check(dir string) ([]string, error) {
-	cmd := exec.Command("git", "ls-files", "-z")
-	cmd.Dir = dir
-	out, err := cmd.Output()
+	out, err := command.Exec(context.Background(), nil, "git", "-C", dir, "ls-files", "-z")
 	if err != nil {
-		return nil, fmt.Errorf("git ls-files: %w", err)
+		return nil, err
 	}
 	var problems []string
 	for name := range strings.SplitSeq(strings.TrimSuffix(string(out), "\x00"), "\x00") {

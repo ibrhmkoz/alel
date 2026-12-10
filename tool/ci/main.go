@@ -4,10 +4,10 @@
 //
 // With no step it runs check, then mutate. Steps:
 //
-//	check        vet golangci commentlint repolint test, side by side
-//	lint         vet golangci, side by side
+//	check        vet golangci commentlint repolint test
+//	lint         vet golangci
 //	vet golangci commentlint repolint test
-//	mutate       alel on the lines changed since BASE
+//	mutate       alel on the lines changed since BASE, with FLAGS added
 //	e2e          pkg/rex, pkg/boxd, pkg/petek and pkg/kovan against real Rex and boxd
 //	load         petek's commands from several workers, with faults, on real VMs
 //	aa           the DuckDB scripts under docs/ against their tests (needs uv)
@@ -15,9 +15,6 @@
 // The steps given run side by side. Each one's output prints whole when it
 // ends. mutate, e2e, load and aa run after the rest, one at a time, and
 // stream their output. Their timings break under load.
-//
-// mutate reads BASE and FLAGS (extra alel flags) from the environment.
-// BASE defaults to the merge-base of HEAD and origin/main.
 package main
 
 import (
@@ -32,29 +29,28 @@ import (
 	"slices"
 	"strings"
 	"sync"
+
+	"github.com/ibrhmkoz/alel/pkg/command"
 )
 
 type step struct {
 	alone bool
-	run   func(ctx context.Context, out io.Writer) error
+	cmd   func(ctx context.Context) (*exec.Cmd, error)
 }
 
 var steps = map[string]step{
-	"vet":         {run: command("go", "vet", "./...")},
-	"golangci":    {run: command("golangci-lint", "run", "./...")},
-	"commentlint": {run: command("go", "run", "./tool/commentlint", "cmd", "internal", "pkg", "tool")},
-	"repolint":    {run: command("go", "run", "./tool/repolint")},
-	"test":        {run: test},
-	"mutate":      {alone: true, run: mutate},
-	"e2e": {alone: true, run: withEnv(
-		[]string{"REX_E2E=1", "BOXD_E2E=1", "PETEK_E2E=1", "KOVAN_E2E=1"},
-		// -p 1: each package makes a VM, and a no-payment org has two slots.
+	"vet":         {cmd: argv(nil, "go", "vet", "./...")},
+	"golangci":    {cmd: argv(nil, "golangci-lint", "run", "./...")},
+	"commentlint": {cmd: argv(nil, "go", "run", "./tool/commentlint", "cmd", "internal", "pkg", "tool")},
+	"repolint":    {cmd: argv(nil, "go", "run", "./tool/repolint")},
+	"test":        {cmd: test},
+	"mutate":      {alone: true, cmd: mutate},
+	// -p 1: each package makes a VM, and a no-payment org has two slots.
+	"e2e": {alone: true, cmd: argv([]string{"REX_E2E=1", "BOXD_E2E=1", "PETEK_E2E=1", "KOVAN_E2E=1"},
 		"go", "test", "-count=1", "-race", "-p", "1", "./pkg/rex", "./pkg/boxd", "./pkg/petek", "./pkg/kovan")},
-	"load": {alone: true, run: withEnv(
-		[]string{"PETEK_LOAD=1"},
+	"load": {alone: true, cmd: argv([]string{"PETEK_LOAD=1"},
 		"go", "test", "-count=1", "-race", "-timeout", "40m", "-run", "TestLoad$", "-v", "./pkg/petek")},
-	"aa": {alone: true, run: withEnv(
-		[]string{"AA_REQUIRE_UV=1"},
+	"aa": {alone: true, cmd: argv([]string{"AA_REQUIRE_UV=1"},
 		"go", "test", "-count=1", "-run", "TestAANoiseTable|TestMetricMarginUsesMeasuredTimeNoise", "./cmd/bench")},
 }
 
@@ -72,11 +68,11 @@ func main() {
 	}
 	var together, alone []string
 	for _, name := range names {
-		expanded := groups[name]
-		if expanded == nil {
-			expanded = []string{name}
+		group, ok := groups[name]
+		if !ok {
+			group = []string{name}
 		}
-		for _, name := range expanded {
+		for _, name := range group {
 			s, ok := steps[name]
 			switch {
 			case !ok:
@@ -84,144 +80,119 @@ func main() {
 				os.Exit(2)
 			case s.alone:
 				alone = append(alone, name)
-			default:
+			case !slices.Contains(together, name):
 				together = append(together, name)
 			}
 		}
 	}
-	slices.Sort(together)
-	together = slices.Compact(together)
-	if !runTogether(ctx, together) {
+
+	var mu sync.Mutex
+	var wg sync.WaitGroup
+	failed := false
+	for _, name := range together {
+		wg.Go(func() {
+			var out bytes.Buffer
+			err := run(ctx, &out, name)
+			mu.Lock()
+			defer mu.Unlock()
+			fmt.Print(out.String())
+			failed = failed || err != nil
+		})
+	}
+	wg.Wait()
+	if failed {
 		os.Exit(1)
 	}
 	for _, name := range alone {
-		fmt.Printf("== %s\n", name)
-		if err := steps[name].run(ctx, os.Stdout); err != nil {
-			fmt.Printf("ci: %s: %v\n", name, err)
+		if run(ctx, os.Stdout, name) != nil {
 			os.Exit(1)
 		}
 	}
 }
 
-func runTogether(ctx context.Context, names []string) bool {
-	var mu sync.Mutex
-	var wg sync.WaitGroup
-	ok := true
-	for _, name := range names {
-		wg.Go(func() {
-			var out bytes.Buffer
-			err := steps[name].run(ctx, &out)
-			mu.Lock()
-			defer mu.Unlock()
-			fmt.Printf("== %s\n%s", name, out.Bytes())
-			if err != nil {
-				fmt.Printf("ci: %s: %v\n", name, err)
-				ok = false
-			}
-		})
+func run(ctx context.Context, w io.Writer, name string) error {
+	_, _ = fmt.Fprintf(w, "== %s\n", name)
+	cmd, err := steps[name].cmd(ctx)
+	if err == nil {
+		_, _ = fmt.Fprintf(w, "+ %s\n", strings.Join(cmd.Args, " "))
+		err = command.Show(w, cmd)
 	}
-	wg.Wait()
-	return ok
+	if err != nil {
+		_, _ = fmt.Fprintf(w, "ci: %s: %v\n", name, err)
+	}
+	return err
 }
 
-func command(name string, args ...string) func(context.Context, io.Writer) error {
-	return withEnv(nil, name, args...)
-}
-
-func withEnv(env []string, name string, args ...string) func(context.Context, io.Writer) error {
-	return func(ctx context.Context, out io.Writer) error {
-		cmd := exec.CommandContext(ctx, name, args...)
+func argv(env []string, args ...string) func(context.Context) (*exec.Cmd, error) {
+	return func(ctx context.Context) (*exec.Cmd, error) {
+		cmd := exec.CommandContext(ctx, args[0], args[1:]...)
 		if env != nil {
 			cmd.Env = append(os.Environ(), env...)
 		}
-		return run(cmd, out)
+		return cmd, nil
 	}
 }
 
-func run(cmd *exec.Cmd, out io.Writer) error {
-	_, _ = fmt.Fprintf(out, "+ %s\n", strings.Join(cmd.Args, " "))
-	cmd.Stdout = out
-	cmd.Stderr = out
-	return cmd.Run()
-}
-
-func test(ctx context.Context, out io.Writer) error {
-	goEnv, err := exec.CommandContext(ctx, "go", "env", "GOROOT", "GOCACHE", "GOMODCACHE", "GOPATH").Output()
+func test(ctx context.Context) (*exec.Cmd, error) {
+	out, err := command.Exec(ctx, nil, "go", "env", "GOROOT", "GOCACHE", "GOMODCACHE", "GOPATH")
 	if err != nil {
-		return fmt.Errorf("go env: %w", err)
+		return nil, err
 	}
-	values := strings.Split(strings.TrimSpace(string(goEnv)), "\n")
-	if len(values) != 4 {
-		return fmt.Errorf("go env printed %q", goEnv)
+	var goroot, gocache, gomodcache, gopath string
+	if _, err := fmt.Sscan(string(out), &goroot, &gocache, &gomodcache, &gopath); err != nil {
+		return nil, fmt.Errorf("go env: %w", err)
 	}
-	goroot := values[0]
 	git, err := exec.LookPath("git")
 	if err != nil {
-		return err
-	}
-	// Go's test cache keys on every env var a test reads. Ours read PATH and
-	// GODEBUG, and shells disagree on both. A fixed environment lets results
-	// carry across shells and from a boxd snapshot to its VMs.
-	tmp := os.Getenv("TMPDIR")
-	if tmp == "" {
-		tmp = "/tmp"
+		return nil, err
 	}
 	goBin := filepath.Join(goroot, "bin")
 	cmd := exec.CommandContext(ctx, filepath.Join(goBin, "go"), "test", "./...")
+	// Go's test cache keys on every env var a test reads. Ours read PATH and
+	// GODEBUG, and shells disagree on both. A fixed environment lets results
+	// carry across shells and from a boxd snapshot to its VMs.
 	cmd.Env = []string{
 		"HOME=" + os.Getenv("HOME"),
-		"TMPDIR=" + tmp,
+		"TMPDIR=" + os.TempDir(),
 		"PATH=" + goBin + ":" + filepath.Dir(git) + ":/usr/bin:/bin",
-		"GOCACHE=" + values[1],
-		"GOMODCACHE=" + values[2],
-		"GOPATH=" + values[3],
+		"GOCACHE=" + gocache,
+		"GOMODCACHE=" + gomodcache,
+		"GOPATH=" + gopath,
 		"GOTOOLCHAIN=local",
 		"ASSERT_COLOR=1",
 	}
-	return run(cmd, out)
+	return cmd, nil
 }
 
-// mutate runs alel on itself over the lines changed since BASE. It fails
-// when a mutant survives or no test reaches it.
-func mutate(ctx context.Context, out io.Writer) error {
+// mutate fails when a mutant survives or no test reaches it.
+func mutate(ctx context.Context) (*exec.Cmd, error) {
 	base := os.Getenv("BASE")
 	if base == "" {
-		base = mergeBase(ctx)
+		// Not the local main ref. A VM from an old snapshot has a stale main.
+		// Its diff took in every PR merged since.
+		out, err := command.Exec(ctx, nil, "git", "merge-base", "HEAD", "origin/main")
+		base = strings.TrimSpace(string(out))
+		if err != nil {
+			base = "main"
+		}
 	}
-	list, err := exec.CommandContext(ctx, "go", "list", "-f", "{{.ImportPath}} {{len .TestGoFiles}} {{len .XTestGoFiles}}", "./...").Output()
+	list, err := command.Exec(ctx, nil, "go", "list", "-f", "{{.ImportPath}} {{len .TestGoFiles}}{{len .XTestGoFiles}}", "./...")
 	if err != nil {
-		return fmt.Errorf("go list: %w", err)
+		return nil, err
 	}
-	const module = "github.com/ibrhmkoz/alel/"
 	// These run real Rex, boxd or ssh. A VM per mutant is too slow.
 	// pkg/petek/history stays: it reads only a history. cmd/kovan is out: a
 	// mutant of its dispatch turns the usage test "up a b" into a real "up a".
 	// A tool without tests only composes commands. No test kills its mutants.
 	excluded := []string{"pkg/rex", "pkg/boxd", "pkg/petek", "pkg/kovan", "cmd/kovan", "tool/devbox"}
-	var pkgs []string
-	for line := range strings.Lines(string(list)) {
-		fields := strings.Fields(line)
-		dir := strings.TrimPrefix(fields[0], module)
-		untested := fields[1] == "0" && fields[2] == "0"
-		if slices.Contains(excluded, dir) || strings.HasPrefix(dir, "tool/") && untested {
-			continue
-		}
-		pkgs = append(pkgs, fields[0])
-	}
-	args := []string{"run", "./cmd/alel"}
-	args = append(args, strings.Fields(os.Getenv("FLAGS"))...)
+	args := append([]string{"go", "run", "./cmd/alel"}, strings.Fields(os.Getenv("FLAGS"))...)
 	args = append(args, "-strict", "-diff", base)
-	args = append(args, pkgs...)
-	return run(exec.CommandContext(ctx, "go", args...), out)
-}
-
-// mergeBase is the branch point with origin/main, not the local main ref.
-// A VM from an old snapshot has a stale main. Its diff took in every PR
-// merged since, and mutate ran minutes instead of a second.
-func mergeBase(ctx context.Context) string {
-	out, err := exec.CommandContext(ctx, "git", "merge-base", "HEAD", "origin/main").Output()
-	if err != nil {
-		return "main"
+	for line := range strings.Lines(string(list)) {
+		pkg, tests, _ := strings.Cut(strings.TrimSpace(line), " ")
+		dir := strings.TrimPrefix(pkg, "github.com/ibrhmkoz/alel/")
+		if !slices.Contains(excluded, dir) && (!strings.HasPrefix(dir, "tool/") || tests != "00") {
+			args = append(args, pkg)
+		}
 	}
-	return strings.TrimSpace(string(out))
+	return argv(nil, args...)(ctx)
 }

@@ -14,10 +14,8 @@ import (
 	"io"
 	"net/http"
 	"os"
-	"os/exec"
 	"os/signal"
 	"path/filepath"
-	"strings"
 	"time"
 )
 
@@ -39,15 +37,9 @@ var papers = []struct{ file, url string }{
 func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
 	defer stop()
-	root, err := exec.CommandContext(ctx, "git", "rev-parse", "--show-toplevel").Output()
-	if err != nil {
-		fmt.Fprintln(os.Stderr, "papers: git rev-parse:", err)
-		os.Exit(1)
-	}
-	dir := filepath.Join(strings.TrimSpace(string(root)), "docs", "papers")
 	failed := false
 	for _, paper := range papers {
-		dst := filepath.Join(dir, paper.file)
+		dst := filepath.Join("docs", "papers", paper.file)
 		if info, err := os.Stat(dst); err == nil && info.Size() > 0 {
 			continue
 		}

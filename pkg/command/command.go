@@ -39,6 +39,19 @@ func Run(ctx context.Context, argv ...string) error {
 	return err
 }
 
+// Show runs cmd with its stdout and stderr going to w, for output a person
+// reads as it comes. The caller sets cmd's Dir, Env and Stdin. A failure
+// names the program and wraps its *exec.ExitError. A caller can pass on its
+// exit code.
+func Show(w io.Writer, cmd *exec.Cmd) error {
+	cmd.Stdout = w
+	cmd.Stderr = w
+	if err := cmd.Run(); err != nil {
+		return fmt.Errorf("%s: %w", strings.Join(cmd.Args, " "), err)
+	}
+	return nil
+}
+
 // Decode runs argv as Exec does and decodes its JSON stdout into v.
 func Decode(ctx context.Context, v any, argv ...string) error {
 	out, err := Exec(ctx, nil, argv...)

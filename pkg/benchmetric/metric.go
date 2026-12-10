@@ -16,14 +16,14 @@ const (
 	weightTimeout = 0.5
 	weightBuild   = 2.0
 
-	// Guardrail ceilings on hidden gaps.
-	maxGlobalHidden = 0.01
-	maxRepoHidden   = 0.03
+	// Guardrail ceilings expressed as integer percentages to avoid float rounding drift.
+	maxGlobalHiddenPct = 1
+	maxRepoHiddenPct   = 3
+	maxRepoUnknownPct  = 5
 
-	// Speed curve parameters: 2s is the go command floor, 30s is the 0.50 midpoint.
+	// Speed curve parameters: 2s is the go command floor, 30s is the exact 0.50 midpoint.
 	speedFloorSeconds = 2.0
 	speedMidSeconds   = 30.0
-	speedExponent     = 0.75
 
 	// Branch weights preserve alel's 0.18 speed price against 0.82 quality.
 	weightQuality = 0.82
@@ -59,18 +59,18 @@ type Divergence struct {
 
 // Evaluation is the full Metric DAG breakdown for one benchmark run.
 type Evaluation struct {
-	Score            float64
-	GuardrailFactor  float64
-	UtilityScore     float64
-	QualityUtility   float64
-	DetectionUtility float64
-	FidelityUtility  float64
-	SpeedUtility     float64
-	PooledFidelity   float64
-	WorstRepoFidel   float64
-	UnknownTotal     int
-	Guardrails       []Guardrail
-	Divergences      []Divergence
+	Score             float64
+	GuardrailFactor   float64
+	UtilityScore      float64
+	QualityUtility    float64
+	DetectionUtility  float64
+	FidelityUtility   float64
+	SpeedUtility      float64
+	PooledFidelity    float64
+	WorstRepoFidelity float64
+	UnknownTotal      int
+	Guardrails        []Guardrail
+	Divergences       []Divergence
 }
 
 // Evaluate computes the composable Metric DAG (M v3) across repositories.
@@ -80,17 +80,22 @@ func Evaluate(runs []RepoRun) Evaluation {
 	}
 
 	var (
-		logD, logF, logS float64
-		zeroD, zeroF     bool
-		totalStable      int
-		totalHidden      int
-		totalErrors      float64
-		worstHiddenRate  float64
-		worstHiddenRepo  string
-		worstFidel       = 1.0
-		worstFidelRepo   string
-		unknownTotal     int
-		brokenContracts  []string
+		logD, logF, logS    float64
+		zeroD, zeroF, zeroS bool
+		totalStable         int
+		totalHidden         int
+		totalErrors         float64
+		worstHiddenRepo     string
+		worstHiddenCount    int
+		worstHiddenStable   int
+		worstUnknownRepo    string
+		worstUnknownCount   int
+		worstUnknownStable  int
+		missingStableRepo   string
+		worstFidel          = 1.0
+		worstFidelRepo      string
+		unknownTotal        int
+		brokenContracts     []string
 	)
 
 	for _, run := range runs {
@@ -113,19 +118,37 @@ func Evaluate(runs []RepoRun) Evaluation {
 		}
 
 		uS := speedUtility(run.WallSeconds)
-		logS += math.Log(uS)
+		if uS == 0 {
+			zeroS = true
+		} else {
+			logS += math.Log(uS)
+		}
 
-		if run.Stable > 0 {
+		hidden := max(run.Hidden, 0)
+		unknown := max(run.Unknown, 0)
+		unknownTotal += unknown
+
+		if run.Stable <= 0 {
+			if missingStableRepo == "" {
+				missingStableRepo = run.Repo
+			}
+		} else {
 			totalStable += run.Stable
-			totalHidden += max(run.Hidden, 0)
+			totalHidden += hidden
 			totalErrors += weightedErrors(run)
-			rate := float64(max(run.Hidden, 0)) / float64(run.Stable)
-			if rate > worstHiddenRate {
-				worstHiddenRate = rate
+			if hidden*100 > run.Stable*maxRepoHiddenPct &&
+				(worstHiddenStable == 0 || hidden*worstHiddenStable > worstHiddenCount*run.Stable) {
 				worstHiddenRepo = run.Repo
+				worstHiddenCount = hidden
+				worstHiddenStable = run.Stable
+			}
+			if unknown*100 > run.Stable*maxRepoUnknownPct &&
+				(worstUnknownStable == 0 || unknown*worstUnknownStable > worstUnknownCount*run.Stable) {
+				worstUnknownRepo = run.Repo
+				worstUnknownCount = unknown
+				worstUnknownStable = run.Stable
 			}
 		}
-		unknownTotal += max(run.Unknown, 0)
 		for _, c := range run.Contracts {
 			brokenContracts = append(brokenContracts, run.Repo+": "+c)
 		}
@@ -140,7 +163,10 @@ func Evaluate(runs []RepoRun) Evaluation {
 	if !zeroF {
 		fidelUtil = clamp01(math.Exp(logF / n))
 	}
-	speedUtil := clamp01(math.Exp(logS / n))
+	speedUtil := 0.0
+	if !zeroS {
+		speedUtil = clamp01(math.Exp(logS / n))
+	}
 	qualityUtil := harmonic(detUtil, fidelUtil)
 
 	pooledFidel := 0.0
@@ -148,7 +174,13 @@ func Evaluate(runs []RepoRun) Evaluation {
 		pooledFidel = clamp01(1 - totalErrors/float64(totalStable))
 	}
 
-	guardrails := evalGuardrails(brokenContracts, totalHidden, totalStable, worstHiddenRate, worstHiddenRepo)
+	guardrails := evalGuardrails(
+		brokenContracts,
+		missingStableRepo,
+		totalHidden, totalStable,
+		worstHiddenRepo, worstHiddenCount, worstHiddenStable,
+		worstUnknownRepo, worstUnknownCount, worstUnknownStable,
+	)
 	guardFactor := 1.0
 	for _, g := range guardrails {
 		guardFactor *= clamp01(g.Factor)
@@ -162,18 +194,18 @@ func Evaluate(runs []RepoRun) Evaluation {
 	divergences := detectDivergences(qualityUtil, speedUtil, pooledFidel, worstFidel, worstFidelRepo, unknownTotal)
 
 	return Evaluation{
-		Score:            clamp01(guardFactor * utilScore),
-		GuardrailFactor:  guardFactor,
-		UtilityScore:     utilScore,
-		QualityUtility:   qualityUtil,
-		DetectionUtility: detUtil,
-		FidelityUtility:  fidelUtil,
-		SpeedUtility:     speedUtil,
-		PooledFidelity:   pooledFidel,
-		WorstRepoFidel:   worstFidel,
-		UnknownTotal:     unknownTotal,
-		Guardrails:       guardrails,
-		Divergences:      divergences,
+		Score:             clamp01(guardFactor * utilScore),
+		GuardrailFactor:   guardFactor,
+		UtilityScore:      utilScore,
+		QualityUtility:    qualityUtil,
+		DetectionUtility:  detUtil,
+		FidelityUtility:   fidelUtil,
+		SpeedUtility:      speedUtil,
+		PooledFidelity:    pooledFidel,
+		WorstRepoFidelity: worstFidel,
+		UnknownTotal:      unknownTotal,
+		Guardrails:        guardrails,
+		Divergences:       divergences,
 	}
 }
 
@@ -202,7 +234,13 @@ func (e Evaluation) String() string {
 	return b.String()
 }
 
-func evalGuardrails(broken []string, totalHidden, totalStable int, worstHiddenRate float64, worstHiddenRepo string) []Guardrail {
+func evalGuardrails(
+	broken []string,
+	missingStableRepo string,
+	totalHidden, totalStable int,
+	worstHiddenRepo string, worstHiddenCount, worstHiddenStable int,
+	worstUnknownRepo string, worstUnknownCount, worstUnknownStable int,
+) []Guardrail {
 	contract := Guardrail{Name: "contracts", Factor: 1, Reason: "ok"}
 	if len(broken) > 0 {
 		contract.Factor = 0
@@ -210,21 +248,27 @@ func evalGuardrails(broken []string, totalHidden, totalStable int, worstHiddenRa
 	}
 
 	globalHidden := Guardrail{Name: "global_hidden", Factor: 1, Reason: "ok"}
-	if totalStable == 0 {
+	if totalStable == 0 || missingStableRepo != "" {
 		globalHidden.Factor = 0
-		globalHidden.Reason = "no stable reference mutants"
-	} else if float64(totalHidden) > maxGlobalHidden*float64(totalStable) {
+		globalHidden.Reason = fmt.Sprintf("repo %s has no stable reference mutants", missingStableRepo)
+	} else if totalHidden*100 > totalStable*maxGlobalHiddenPct {
 		globalHidden.Factor = 0
-		globalHidden.Reason = fmt.Sprintf("%.2f%% hidden gaps exceeds 1.00%% ceiling", float64(totalHidden)*100/float64(totalStable))
+		globalHidden.Reason = fmt.Sprintf("%.2f%% hidden gaps exceeds %d.00%% ceiling", float64(totalHidden)*100/float64(totalStable), maxGlobalHiddenPct)
 	}
 
 	repoHidden := Guardrail{Name: "repo_hidden", Factor: 1, Reason: "ok"}
-	if worstHiddenRate > maxRepoHidden {
+	if worstHiddenStable > 0 {
 		repoHidden.Factor = 0
-		repoHidden.Reason = fmt.Sprintf("%s has %.2f%% hidden gaps (ceiling 3.00%%)", worstHiddenRepo, worstHiddenRate*100)
+		repoHidden.Reason = fmt.Sprintf("%s has %.2f%% hidden gaps (ceiling %d.00%%)", worstHiddenRepo, float64(worstHiddenCount)*100/float64(worstHiddenStable), maxRepoHiddenPct)
 	}
 
-	return []Guardrail{contract, globalHidden, repoHidden}
+	repoUnknown := Guardrail{Name: "repo_unknown", Factor: 1, Reason: "ok"}
+	if worstUnknownStable > 0 {
+		repoUnknown.Factor = 0
+		repoUnknown.Reason = fmt.Sprintf("%s has %.2f%% unknown mutants (ceiling %d.00%%)", worstUnknownRepo, float64(worstUnknownCount)*100/float64(worstUnknownStable), maxRepoUnknownPct)
+	}
+
+	return []Guardrail{contract, globalHidden, repoHidden, repoUnknown}
 }
 
 func detectDivergences(quality, speed, pooledFidel, worstFidel float64, worstRepo string, unknownTotal int) []Divergence {
@@ -264,15 +308,17 @@ func weightedErrors(run RepoRun) float64 {
 		weightBuild*float64(max(run.Build, 0))
 }
 
+// speedUtility maps wall seconds to [0, 1] with finite slope at the 2s floor
+// and exact 0.50 midpoint at 30s. Negative or non-finite values fail closed.
 func speedUtility(seconds float64) float64 {
-	if math.IsNaN(seconds) || math.IsInf(seconds, 1) {
+	if math.IsNaN(seconds) || math.IsInf(seconds, 0) || seconds < 0 {
 		return 0
 	}
 	if seconds <= speedFloorSeconds {
 		return 1
 	}
-	ratio := (seconds - speedFloorSeconds) / speedMidSeconds
-	return clamp01(1 / (1 + math.Pow(ratio, speedExponent)))
+	ratio := (seconds - speedFloorSeconds) / (speedMidSeconds - speedFloorSeconds)
+	return clamp01(1 / (1 + ratio))
 }
 
 func harmonic(a, b float64) float64 {

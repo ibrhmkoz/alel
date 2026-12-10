@@ -245,3 +245,60 @@ func TestLayer5DivergencesAndString(t *testing.T) {
 		}
 	}
 }
+
+func TestBlindReviewHardening(t *testing.T) {
+	// Negative and -Inf wall times must fail closed to Score == 0.
+	for _, badTime := range []float64{-5, -0.001, math.Inf(-1), math.Inf(1), math.NaN()} {
+		e := benchmetric.Evaluate([]benchmetric.RepoRun{{Repo: "a", D: 1, Stable: 100, WallSeconds: badTime}})
+		if e.Score != 0 {
+			t.Errorf("WallSeconds=%v must fail closed to 0, got %.4f", badTime, e.Score)
+		}
+	}
+
+	// Exact 0.50 speed utility at 30.0s, and gentle finite slope at 2.0s -> 2.1s (< 0.004 drop).
+	at30 := benchmetric.Evaluate([]benchmetric.RepoRun{{Repo: "a", D: 1, Stable: 100, WallSeconds: 30.0}})
+	if math.Abs(at30.SpeedUtility-0.50) > 1e-9 {
+		t.Errorf("SpeedUtility(30s) = %.6f, want 0.500000", at30.SpeedUtility)
+	}
+	at2 := benchmetric.Evaluate([]benchmetric.RepoRun{{Repo: "a", D: 1, Stable: 100, WallSeconds: 2.0}})
+	at21 := benchmetric.Evaluate([]benchmetric.RepoRun{{Repo: "a", D: 1, Stable: 100, WallSeconds: 2.1}})
+	if drop := at2.SpeedUtility - at21.SpeedUtility; drop >= 0.005 {
+		t.Errorf("2.0s -> 2.1s jitter dropped SpeedUtility too steeply: %.5f", drop)
+	}
+
+	// Exact integer guardrail boundaries: 1/100 passes global_hidden, 2/100 trips.
+	at1Pct := benchmetric.Evaluate([]benchmetric.RepoRun{{Repo: "a", D: 0.9, Stable: 100, Hidden: 1, WallSeconds: 5}})
+	if at1Pct.GuardrailFactor != 1 {
+		t.Errorf("1/100 hidden must pass 1%% global ceiling, got factor %.2f", at1Pct.GuardrailFactor)
+	}
+	at2Pct := benchmetric.Evaluate([]benchmetric.RepoRun{{Repo: "a", D: 0.9, Stable: 100, Hidden: 2, WallSeconds: 5}})
+	if at2Pct.GuardrailFactor != 0 {
+		t.Errorf("2/100 hidden must trip 1%% global ceiling, got factor %.2f", at2Pct.GuardrailFactor)
+	}
+
+	// Per-repo hidden boundary: 3/100 passes when global <= 1%, 4/100 trips repo_hidden.
+	repo3 := []benchmetric.RepoRun{
+		{Repo: "big", D: 0.9, Stable: 1000, WallSeconds: 5},
+		{Repo: "small", D: 0.9, Stable: 100, Hidden: 3, WallSeconds: 5},
+	}
+	if e := benchmetric.Evaluate(repo3); e.GuardrailFactor != 1 {
+		t.Errorf("3/100 per-repo hidden must pass 3%% ceiling, got factor %.2f", e.GuardrailFactor)
+	}
+	repo4 := []benchmetric.RepoRun{
+		{Repo: "big", D: 0.9, Stable: 1000, WallSeconds: 5},
+		{Repo: "small", D: 0.9, Stable: 100, Hidden: 4, WallSeconds: 5},
+	}
+	if e := benchmetric.Evaluate(repo4); e.GuardrailFactor != 0 || !strings.Contains(e.String(), "[TRIP 0.00]") {
+		t.Errorf("4/100 per-repo hidden must trip repo_hidden and render [TRIP 0.00]:\n%s", e.String())
+	}
+
+	// Unknown mutants exploit: 5/100 passes, 6/100 trips repo_unknown guardrail.
+	unk5 := benchmetric.Evaluate([]benchmetric.RepoRun{{Repo: "a", D: 0.9, Stable: 100, Unknown: 5, WallSeconds: 5}})
+	if unk5.GuardrailFactor != 1 {
+		t.Errorf("5/100 unknown must pass 5%% ceiling, got factor %.2f", unk5.GuardrailFactor)
+	}
+	unk6 := benchmetric.Evaluate([]benchmetric.RepoRun{{Repo: "a", D: 0.9, Stable: 100, Unknown: 6, WallSeconds: 5}})
+	if unk6.Score != 0 || unk6.GuardrailFactor != 0 {
+		t.Errorf("6/100 unknown must trip repo_unknown guardrail, got score=%.4f", unk6.Score)
+	}
+}

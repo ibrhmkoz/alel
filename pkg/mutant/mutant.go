@@ -383,6 +383,9 @@ func (f *finder) binary(n *ast.BinaryExpr) {
 	case slices.Contains(relational, n.Op):
 		f.replaceOp(ROR, n, relational)
 	case slices.Contains(arithmetic, n.Op):
+		if f.isDurationLiteral(n) {
+			break
+		}
 		if ops := f.arithmeticFor(n); ops != nil {
 			f.replaceOp(AOR, n, ops)
 		}
@@ -709,4 +712,43 @@ func Negate(op token.Token) token.Token {
 		return token.NEQ
 	}
 	return token.EQL
+}
+
+// isDurationLiteral reports whether n writes a duration literal such as
+// 5 * time.Second. Swapping * to +, - or / mixes raw nanoseconds with units.
+func (f *finder) isDurationLiteral(n *ast.BinaryExpr) bool {
+	if n.Op != token.MUL {
+		return false
+	}
+	return (isNumLit(n.X) && f.isTimeUnit(n.Y)) || (isNumLit(n.Y) && f.isTimeUnit(n.X))
+}
+
+func isNumLit(e ast.Expr) bool {
+	e = ast.Unparen(e)
+	if u, ok := e.(*ast.UnaryExpr); ok && (u.Op == token.SUB || u.Op == token.ADD) {
+		e = ast.Unparen(u.X)
+	}
+	lit, ok := e.(*ast.BasicLit)
+	return ok && lit.Kind == token.INT
+}
+
+func (f *finder) isTimeUnit(e ast.Expr) bool {
+	var id *ast.Ident
+	switch e := ast.Unparen(e).(type) {
+	case *ast.SelectorExpr:
+		id = e.Sel
+	case *ast.Ident:
+		id = e
+	default:
+		return false
+	}
+	cnst, ok := f.info.Uses[id].(*types.Const)
+	if !ok {
+		return false
+	}
+	if cnst.Pkg() == nil || cnst.Pkg().Path() != "time" {
+		return false
+	}
+	named, ok := types.Unalias(cnst.Type()).(*types.Named)
+	return ok && named.Obj().Name() == "Duration"
 }

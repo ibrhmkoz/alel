@@ -949,3 +949,76 @@ func f(n int) int {
 	mutant.MarkIgnored(fset, file, []byte(src), mutants, "tool:ignore")
 	assert.EqualText(t, tags(mutants), `map[6:tool:ignore/same result either way 7:tool:ignore/ 9:tool:ignore/alone above 10:tool:ignore/block 13:tool:ignore/two lines 14:tool:ignore/even a logging line 16:/ 17:/]`)
 }
+
+func TestDurationLiteralSkipsAOR(t *testing.T) {
+	src := `package p
+
+import "time"
+
+type box struct{ n int }
+
+func f(n time.Duration, d1, d2 time.Duration, b box) time.Duration {
+	_ = 5 * time.Second
+	_ = -5 * time.Second
+	_ = (+5) * time.Second
+	_ = time.Millisecond * 100
+	_ = 2 * time.January
+	_ = 5 * b.n
+	_ = time.Second / 2
+	_ = n * time.Second
+	return d1 + d2
+}
+`
+	var aors strings.Builder
+	for _, m := range find(t, "d.go", src) {
+		if m.Operator == mutant.AOR {
+			fmt.Fprintln(&aors, m)
+		}
+	}
+	assert.EqualText(t, aors.String(), `
+		d.go:12:8 AOR 2 * time.January → 2 + time.January
+		d.go:12:8 AOR 2 * time.January → 2 - time.January
+		d.go:12:8 AOR 2 * time.January → 2 / time.January
+		d.go:12:8 AOR 2 * time.January → 2 % time.January
+		d.go:13:8 AOR 5 * b.n → 5 + b.n
+		d.go:13:8 AOR 5 * b.n → 5 - b.n
+		d.go:13:8 AOR 5 * b.n → 5 / b.n
+		d.go:13:8 AOR 5 * b.n → 5 % b.n
+		d.go:14:18 AOR time.Second / 2 → time.Second + 2
+		d.go:14:18 AOR time.Second / 2 → time.Second - 2
+		d.go:14:18 AOR time.Second / 2 → time.Second * 2
+		d.go:14:18 AOR time.Second / 2 → time.Second % 2
+		d.go:15:8 AOR n * time.Second → n + time.Second
+		d.go:15:8 AOR n * time.Second → n - time.Second
+		d.go:15:8 AOR n * time.Second → n / time.Second
+		d.go:15:8 AOR n * time.Second → n % time.Second
+		d.go:16:12 AOR d1 + d2 → d1 - d2
+		d.go:16:12 AOR d1 + d2 → d1 * d2
+		d.go:16:12 AOR d1 + d2 → d1 / d2
+		d.go:16:12 AOR d1 + d2 → d1 % d2
+	`)
+}
+
+func TestDurationLiteralDotImportSkipsAOR(t *testing.T) {
+	src := `package p
+
+import . "time"
+
+func f(n Duration) Duration {
+	_ = 5 * Second
+	return n * Second
+}
+`
+	var aors strings.Builder
+	for _, m := range find(t, "dot.go", src) {
+		if m.Operator == mutant.AOR {
+			fmt.Fprintln(&aors, m)
+		}
+	}
+	assert.EqualText(t, aors.String(), `
+		dot.go:7:11 AOR n * Second → n + Second
+		dot.go:7:11 AOR n * Second → n - Second
+		dot.go:7:11 AOR n * Second → n / Second
+		dot.go:7:11 AOR n * Second → n % Second
+	`)
+}

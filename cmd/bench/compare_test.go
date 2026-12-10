@@ -88,9 +88,9 @@ func TestCLIComparesTwoBuilds(t *testing.T) {
 	if err := refMatrix(true).Write(filepath.Join(rerun, "m")); err != nil {
 		t.Fatal(err)
 	}
-	writeFile(t, filepath.Join(corpus, "m", "good.json"), line(reported(1, "p.go", "killed"))+line(reported(3, "sub/s.go", "survived")))
+	writeFile(t, filepath.Join(corpus, "m", "good.json"), line(reported(1, "p.go", "killed"))+line(reported(3, "sub/s.go", "survived"))+line(reported(4, "sub/s.go", "survived")))
 	writeFile(t, filepath.Join(corpus, "m", "hiding.json"), line(reported(1, "p.go", "killed"))+line(reported(4, "sub/s.go", "killed")))
-	writeFile(t, filepath.Join(corpus, "m", "renamed.json"), line(reported(1, "p.go", "killed"))+line(reported(3, "sub/s.go", "survived"))+line(reported(9, "zz.go", "killed")))
+	writeFile(t, filepath.Join(corpus, "m", "renamed.json"), line(reported(1, "p.go", "killed"))+line(reported(3, "sub/s.go", "survived"))+line(reported(4, "sub/s.go", "survived"))+line(reported(9, "zz.go", "killed")))
 	flags := []string{"-corpus", corpus, "-ref", ref, "-rerun", rerun, "-repos", "m", "-reps", "1", "-j", "1", "-seeds", "2", "-noise", "0.05"}
 	good, hiding := fakeMutant(t, "good"), fakeMutant(t, "hiding")
 
@@ -138,7 +138,7 @@ func TestCLIRerunsWithMoreRepsWhenDeltaIsNearTheBand(t *testing.T) {
 	if err := refMatrix(true).Write(filepath.Join(rerun, "m")); err != nil {
 		t.Fatal(err)
 	}
-	writeFile(t, filepath.Join(corpus, "m", "good.json"), line(reported(1, "p.go", "killed"))+line(reported(3, "sub/s.go", "survived")))
+	writeFile(t, filepath.Join(corpus, "m", "good.json"), line(reported(1, "p.go", "killed"))+line(reported(3, "sub/s.go", "survived"))+line(reported(4, "sub/s.go", "survived")))
 	writeFile(t, filepath.Join(corpus, "m", "hiding.json"), line(reported(1, "p.go", "killed"))+line(reported(4, "sub/s.go", "killed")))
 	flags := []string{"-corpus", corpus, "-ref", ref, "-rerun", rerun, "-repos", "m", "-reps", "1", "-confirm-reps", "3", "-j", "1", "-seeds", "2", "-noise", "0.05"}
 
@@ -213,7 +213,7 @@ func TestCLIRerunDecides(t *testing.T) {
 	if err := refMatrix(true).Write(filepath.Join(rerun, "m")); err != nil {
 		t.Fatal(err)
 	}
-	good := line(reported(1, "p.go", "killed")) + line(reported(3, "sub/s.go", "survived"))
+	good := line(reported(1, "p.go", "killed")) + line(reported(3, "sub/s.go", "survived")) + line(reported(4, "sub/s.go", "survived"))
 	hiding := line(reported(1, "p.go", "killed")) + line(reported(4, "sub/s.go", "killed"))
 	writeFile(t, filepath.Join(corpus, "m", "good.json"), good)
 	writeFile(t, filepath.Join(corpus, "m", "hiding.json"), hiding)
@@ -296,7 +296,7 @@ func TestCLIScoresTheWorstRep(t *testing.T) {
 	if err := refMatrix(true).Write(filepath.Join(rerun, "m")); err != nil {
 		t.Fatal(err)
 	}
-	writeFile(t, filepath.Join(corpus, "m", "good.json"), line(reported(1, "p.go", "killed"))+line(reported(3, "sub/s.go", "survived")))
+	writeFile(t, filepath.Join(corpus, "m", "good.json"), line(reported(1, "p.go", "killed"))+line(reported(3, "sub/s.go", "survived"))+line(reported(4, "sub/s.go", "survived")))
 	writeFile(t, filepath.Join(corpus, "m", "hiding.json"), line(reported(1, "p.go", "killed"))+line(reported(4, "sub/s.go", "killed")))
 	dir := t.TempDir()
 	count := filepath.Join(dir, "count")
@@ -312,5 +312,55 @@ func TestCLIScoresTheWorstRep(t *testing.T) {
 		"base=" + fakeMutant(t, "good"), "new=" + filepath.Join(dir, "early")}, &stdout, &stderr)
 	if code != 3 {
 		t.Errorf("a gap hidden in rep 1 only: exit %d, want 3: %s%s", code, stdout.String(), stderr.String())
+	}
+}
+
+func TestComparisonRejectsSwappedUnknownMutantKey(t *testing.T) {
+	corpus, ref, rerun := t.TempDir(), t.TempDir(), t.TempDir()
+	writeFile(t, filepath.Join(corpus, "m", "go.mod"), "module example.com/m\n\ngo 1.21\n")
+	if err := refMatrix(false).Write(filepath.Join(ref, "m")); err != nil {
+		t.Fatal(err)
+	}
+	if err := refMatrix(true).Write(filepath.Join(rerun, "m")); err != nil {
+		t.Fatal(err)
+	}
+	baseJSON := line(reported(1, "p.go", "killed")) + line(reported(4, "sub/s.go", "survived")) +
+		line(reported(98, "old_a.go", "killed")) + line(reported(99, "old_b.go", "killed"))
+	swapJSON := line(reported(1, "p.go", "killed")) + line(reported(4, "sub/s.go", "survived")) +
+		line(reported(88, "new_a.go", "killed")) + line(reported(89, "new_b.go", "killed"))
+	writeFile(t, filepath.Join(corpus, "m", "base_unk.json"), baseJSON)
+	writeFile(t, filepath.Join(corpus, "m", "swap_unk.json"), swapJSON)
+	baseBin := fakeMutant(t, "base_unk")
+	swapBin := fakeMutant(t, "swap_unk")
+	flags := []string{"-corpus", corpus, "-ref", ref, "-rerun", rerun, "-repos", "m", "-reps", "1", "-confirm-reps", "0", "-j", "1", "-seeds", "1", "-noise", "0.05"}
+
+	// Same unknown keys against itself must pass.
+	var stdout, stderr strings.Builder
+	if code := cli(t.Context(), append(flags, "base="+baseBin, "new="+baseBin), &stdout, &stderr); code != 0 {
+		t.Fatalf("same unknown keys failed: exit %d\n%s%s", code, stdout.String(), stderr.String())
+	}
+
+	// Swapping two unknown keys while keeping count 2 -> 2 must fail and compact repo name once.
+	stdout.Reset()
+	stderr.Reset()
+	code := cli(t.Context(), append(flags, "base="+baseBin, "new="+swapBin), &stdout, &stderr)
+	if code != 3 || !strings.Contains(stdout.String(), "more unknown mutants than base (m new key)") {
+		t.Fatalf("swapped unknown keys: exit %d\n%s%s", code, stdout.String(), stderr.String())
+	}
+
+	// Swapping an unknown key only on rep 2 (not the worst rep) must still be caught.
+	dir := t.TempDir()
+	cnt := filepath.Join(dir, "count")
+	flicker := filepath.Join(dir, "flicker_swap")
+	script := "#!/bin/sh\nn=$(cat " + cnt + " 2>/dev/null || echo 0)\necho $((n+1)) > " + cnt + "\n" +
+		"if [ $n -eq 2 ]; then cat " + corpus + "/m/swap_unk.json; else cat " + corpus + "/m/base_unk.json; fi\n"
+	if err := os.WriteFile(flicker, []byte(script), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	stdout.Reset()
+	stderr.Reset()
+	code = cli(t.Context(), []string{"-corpus", corpus, "-ref", ref, "-rerun", rerun, "-repos", "m", "-reps", "2", "-confirm-reps", "0", "-j", "1", "-seeds", "1", "-noise", "0.05", "base=" + baseBin, "new=" + flicker}, &stdout, &stderr)
+	if code != 3 || !strings.Contains(stdout.String(), "more unknown mutants than base (m new key)") {
+		t.Fatalf("rep-2 key swap escaped: exit %d\n%s%s", code, stdout.String(), stderr.String())
 	}
 }

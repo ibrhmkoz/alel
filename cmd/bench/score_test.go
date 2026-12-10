@@ -5,9 +5,11 @@ import (
 	"fmt"
 	"math"
 	"math/rand/v2"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/ibrhmkoz/alel/pkg/assert"
 	"github.com/ibrhmkoz/alel/pkg/matrix"
@@ -51,7 +53,8 @@ func TestGrade(t *testing.T) {
 	ref := newReference("example.com/m", refMatrix(false), refMatrix(true))
 	grade := func(vs ...verdict) string {
 		s := ref.grade("m", vs, 5)
-		return fmt.Sprintf("reported %d unknown %d stable %d hidden %d false %d timeout %d build %d", s.Reported, s.Unknown, s.Stable, s.Hidden, s.False, s.Timeout, s.Build)
+		return fmt.Sprintf("reported %d unknown %d stable %d ref_stable %d gaps %d/%d hidden %d false %d timeout %d build %d",
+			s.Reported, s.Unknown, s.Stable, s.RefStable, s.FoundGaps, s.RefGaps, s.Hidden, s.False, s.Timeout, s.Build)
 	}
 	assert.EqualText(t, grade(
 		reported(1, "p.go", "killed"),
@@ -59,17 +62,21 @@ func TestGrade(t *testing.T) {
 		reported(3, "sub/s.go", "survived"), // unstable: not counted
 		reported(4, "sub/s.go", "not covered"),
 		reported(5, "p.go", "timeout"),
-	), "reported 5 unknown 0 stable 4 hidden 0 false 0 timeout 0 build 0")
+	), "reported 5 unknown 0 stable 4 ref_stable 6 gaps 1/2 hidden 0 false 0 timeout 0 build 0")
 	assert.EqualText(t, grade(
 		reported(1, "p.go", "survived"),       // false gap
 		reported(2, "p.go", "timeout"),        // kill read as a timeout
 		reported(4, "sub/s.go", "killed"),     // hidden gap
-		reported(5, "p.go", "build error"),    // build regression
+		reported(5, "p.go", "build error"),    // build regression on timeout
 		reported(9, "p.go", "killed"),         // not in the reference
 		reported(4, "other/s.go", "survived"), // another package
 		reported(6, "p.go", "build error"),    // also failed to build in ref
 		reported(7, "p.go", "killed"),         // ambiguous key in ref
-	), "reported 8 unknown 4 stable 4 hidden 1 false 1 timeout 1 build 1")
+	), "reported 8 unknown 4 stable 4 ref_stable 6 gaps 0/2 hidden 1 false 1 timeout 1 build 1")
+	// Reporting a reference gap as a build error hides the gap and counts toward Hidden.
+	assert.EqualText(t, grade(
+		reported(4, "sub/s.go", "build error"),
+	), "reported 1 unknown 0 stable 1 ref_stable 6 gaps 0/2 hidden 1 false 0 timeout 0 build 0")
 	// Packages are told apart by their whole directory. A mutant reported twice
 	// counts once. A verdict the mutant tool does not define hides a gap.
 	assert.EqualText(t, grade(
@@ -77,9 +84,10 @@ func TestGrade(t *testing.T) {
 		reported(9, "b/util/u.go", "survived"),
 		reported(9, "b/util/u.go", "survived"),
 		reported(1, "p.go", "dead"),
-	), "reported 4 unknown 1 stable 3 hidden 1 false 0 timeout 0 build 0")
+	), "reported 4 unknown 1 stable 3 ref_stable 6 gaps 1/2 hidden 1 false 0 timeout 0 build 0")
 	// A kill where the reference timed out is no error.
-	assert.EqualText(t, grade(reported(5, "p.go", "killed")), "reported 1 unknown 0 stable 1 hidden 0 false 0 timeout 0 build 0")
+	assert.EqualText(t, grade(reported(5, "p.go", "killed")),
+		"reported 1 unknown 0 stable 1 ref_stable 6 gaps 0/2 hidden 0 false 0 timeout 0 build 0")
 }
 
 func TestGradeOrder(t *testing.T) {
@@ -110,16 +118,18 @@ func TestGradeOrder(t *testing.T) {
 }
 
 func TestWorse(t *testing.T) {
-	a := score{D: 0.9, False: 1}
+	a := score{D: 0.9, FoundGaps: 2, False: 1}
 	for _, c := range []struct {
 		b    score
 		want bool
 	}{
-		{score{D: 0.9, False: 2}, true},
-		{score{D: 0.8, False: 1}, true},
-		{score{D: 0.9, False: 1}, false},
-		{score{D: 0.95, False: 1}, false},
-		{score{D: 0.1, False: 0}, false},
+		{score{D: 0.9, FoundGaps: 1, False: 0}, true},
+		{score{D: 0.9, FoundGaps: 3, False: 5}, false},
+		{score{D: 0.9, FoundGaps: 2, False: 2}, true},
+		{score{D: 0.8, FoundGaps: 2, False: 1}, true},
+		{score{D: 0.9, FoundGaps: 2, False: 1}, false},
+		{score{D: 0.95, FoundGaps: 2, False: 1}, false},
+		{score{D: 0.1, FoundGaps: 2, False: 0}, false},
 	} {
 		if got := c.b.worse(a); got != c.want {
 			t.Errorf("%+v worse than %+v: %v", c.b, a, got)
@@ -128,36 +138,34 @@ func TestWorse(t *testing.T) {
 }
 
 func TestCombine(t *testing.T) {
-	perfect := []score{{D: 1, Stable: 10}, {D: 1, Stable: 10}}
-	if m := combine("x", perfect, T0).M; math.Abs(m-1) > 1e-12 {
-		t.Errorf("anchor M = %v", m)
+	perfect := []score{{D: 1, RefStable: 100}, {D: 1, RefStable: 100}}
+	if m := combine("x", perfect, 0).M; math.Abs(m-1) > 1e-12 {
+		t.Errorf("zero-time perfect M = %v, want 1", m)
 	}
-	slow := combine("x", []score{{D: 0.9, Stable: 10}}, 100)
-	q := 0.9 * math.Pow(2, -Gamma)
-	fast := combine("x", []score{{D: q, Stable: 10}}, (100+Floor)/2-Floor)
-	if math.Abs(fast.M-slow.M) > 1e-9 {
-		t.Errorf("break-even: slow %v, fast %v", slow.M, fast.M)
+	paired := combine("x", []score{{D: 1, RefStable: 100, wall: 12, baseWall: 12}}, 12)
+	if math.Abs(paired.S-0.5) > 1e-12 {
+		t.Errorf("paired S = %v, want 0.5", paired.S)
 	}
-	if d := combine("x", []score{{D: 0.25, Stable: 1}, {D: 1, Stable: 1}}, 1).D; math.Abs(d-0.5) > 1e-12 {
+	if d := combine("x", []score{{D: 0.25, RefStable: 10}, {D: 1, RefStable: 10}}, 2).D; math.Abs(d-0.5) > 1e-12 {
 		t.Errorf("D of 0.25 and 1: %v, want their geometric mean 0.5", d)
 	}
 	if m := combine("x", nil, 1); m.D != 0 || m.M != 0 {
 		t.Errorf("no repository: %+v", m)
 	}
-	if m := combine("x", []score{{D: 1, Stable: 10}, {D: 0, Stable: 10}}, 1).M; m != 0 {
+	if m := combine("x", []score{{D: 1, RefStable: 10}, {D: 0, RefStable: 10}}, 1).M; m != 0 {
 		t.Errorf("a repository with D 0: M = %v", m)
 	}
 	if f := combine("x", []score{{D: 1}}, 1).F; f != 0 {
 		t.Errorf("no stable mutant reported: F = %v, want 0", f)
 	}
-	if f := combine("x", []score{{D: 1, Stable: 100, False: 10}}, 1).F; f != 0.8 {
-		t.Errorf("10 false gaps in 100 stable mutants: F = %v, want 1 - 2·10/100", f)
+	if f := combine("x", []score{{D: 1, RefStable: 100, False: 10}}, 1).F; math.Abs(f-0.8) > 1e-12 {
+		t.Errorf("10 false gaps in 100 stable lines: F = %v, want 0.8", f)
 	}
-	if m := combine("x", []score{{D: 1, Stable: 200, Hidden: 3}}, 1).M; m != 0 {
-		t.Errorf("1.5%% of stable mutants hide a gap: M = %v, want 0", m)
+	if m := combine("x", []score{{D: 1, RefStable: 200, Hidden: 3}}, 1).M; m != 0 {
+		t.Errorf("1.5%% of stable lines hide a gap: M = %v, want 0", m)
 	}
-	if f := combine("x", []score{{D: 1, Stable: 200, Hidden: 2}}, 1).F; f != 1-10.0/200 {
-		t.Errorf("1%% of stable mutants hide a gap, the most allowed: F = %v", f)
+	if f := combine("x", []score{{D: 1, RefStable: 200, Hidden: 2}}, 1).F; math.Abs(f-(1-10.0/200)) > 1e-12 {
+		t.Errorf("1%% of stable lines hide a gap: F = %v", f)
 	}
 }
 
@@ -183,7 +191,7 @@ func TestCounter(t *testing.T) {
 		        unknown build   killed  timeout gap
 		killed  hidden  build   -       timeout false
 		timeout hidden  build   -       -       false
-		gap     hidden  build   hidden  hidden  -
+		gap     hidden  hidden  hidden  hidden  -
 	`)
 }
 
@@ -194,11 +202,14 @@ func TestCombineKeepsUnknownMutantsByRepository(t *testing.T) {
 	}
 }
 
-func TestReferenceCountsOnlyKillsTowardD(t *testing.T) {
+func TestReferenceCountsOnlyReportedKillsTowardD(t *testing.T) {
 	m := &matrix.Matrix{
 		Mutants: []matrix.Mutant{
 			{ID: 1, Pkg: "example.com/m", File: "p.go", Line: 1, Col: 1, Operator: "ROR", Original: "a > b", Mutated: "a >= b", Compiled: true},
+			{ID: 5, Pkg: "example.com/m", File: "p.go", Line: 1, Col: 5, Operator: "ROR", Original: "x > y", Mutated: "x >= y", Compiled: true},
 			{ID: 2, Pkg: "example.com/m", File: "p.go", Line: 2, Col: 1, Operator: "ROR", Original: "a > b", Mutated: "a >= b", Compiled: true},
+			{ID: 3, Pkg: "example.com/m", File: "p.go", Line: 3, Col: 1, Operator: "ROR", Original: "a > b", Mutated: "a >= b", Compiled: true},
+			{ID: 4, Pkg: "example.com/m", File: "p.go", Line: 3, Col: 5, Operator: "ROR", Original: "c > d", Mutated: "c >= d", Compiled: true},
 		},
 		Tests: []matrix.Test{
 			{ID: 1, Name: "T1", State: matrix.OK},
@@ -208,10 +219,85 @@ func TestReferenceCountsOnlyKillsTowardD(t *testing.T) {
 			{MutantID: 1, TestID: 1, Status: matrix.Killed},
 			{MutantID: 1, TestID: 2, Status: matrix.Survived},
 			{MutantID: 2, TestID: 2, Status: matrix.Killed},
+			{MutantID: 3, TestID: 1, Status: matrix.Survived},
+			{MutantID: 4, TestID: 1, Status: matrix.Survived},
 		},
 	}
 	ref := newReference("example.com/m", m, nil)
 	if got := ref.grade("m", []verdict{reported(1, "p.go", "killed")}, 5).D; math.Abs(got-0.5) > 1e-12 {
 		t.Errorf("D = %v, want 0.5 (only T1 kills M1, leaving M2 alive)", got)
+	}
+	// Skipping the slow test and reporting timeout, survived, or build error gets 0 D credit.
+	for _, nonKill := range []string{"survived", "not covered", "timeout", "build error"} {
+		if got := ref.grade("m", []verdict{reported(1, "p.go", nonKill)}, 5).D; got != 0 {
+			t.Errorf("verdict %q earned D = %v, want 0", nonKill, got)
+		}
+	}
+	// Reporting two gap mutants on the same pure-gap line 3 counts FoundGaps once.
+	g1 := reported(3, "p.go", "survived")
+	g2 := verdict{File: "p.go", Line: 3, Col: 5, Operator: "ROR", Original: "c > d", Mutated: "c >= d", Verdict: "not covered"}
+	if s := ref.grade("m", []verdict{g1, g2}, 1); s.RefGaps != 1 || s.FoundGaps != 1 {
+		t.Errorf("same-line pure gaps: FoundGaps=%d RefGaps=%d, want 1/1", s.FoundGaps, s.RefGaps)
+	}
+}
+
+func TestMeasurePairsBaseWallAboveFloor(t *testing.T) {
+	corpus, ref, rerun := t.TempDir(), t.TempDir(), t.TempDir()
+	writeFile(t, filepath.Join(corpus, "m", "go.mod"), "module example.com/m\n\ngo 1.21\n")
+	if err := refMatrix(false).Write(filepath.Join(ref, "m")); err != nil {
+		t.Fatal(err)
+	}
+	if err := refMatrix(true).Write(filepath.Join(rerun, "m")); err != nil {
+		t.Fatal(err)
+	}
+	whole := line(reported(1, "p.go", "killed")) + line(reported(4, "sub/s.go", "survived"))
+	writeFile(t, filepath.Join(corpus, "m", "base.json"), whole)
+	writeFile(t, filepath.Join(corpus, "m", "slow.json"), whole)
+	baseBin := fakeMutant(t, "base")
+	slowBin := fakeMutant(t, "slow")
+
+	// Single build at 10s uses standalone 30s midpoint (S = 30 / 40 = 0.7500).
+	singleTicks := []time.Duration{0, 0, 0, 10 * time.Second}
+	singleIdx := 0
+	var stdout, stderr strings.Builder
+	single := bench{
+		corpus: corpus, ref: ref, rerun: rerun,
+		reps: 1, jobs: 1, seeds: 1, noise: 0.01,
+		repos: []string{"m"}, stdout: &stdout, stderr: &stderr,
+		now: func() time.Time { d := singleTicks[singleIdx]; singleIdx++; return time.Unix(0, int64(d)) },
+	}
+	if err := single.run(t.Context(), []bin{{"base", baseBin}}); err != nil || !strings.Contains(stdout.String(), "S 0.7500") {
+		t.Fatalf("single build speed: err=%v\n%s", err, stdout.String())
+	}
+
+	// Paired builds at base=100ms (exact floor) and slow=300ms pair against base (base S = 0.5000, slow trips 2.5x).
+	pairTicks := []time.Duration{0, 0, 0, 0, 0, 300 * time.Millisecond, 300 * time.Millisecond, 400 * time.Millisecond}
+	pairIdx := 0
+	stdout.Reset()
+	stderr.Reset()
+	paired := bench{
+		corpus: corpus, ref: ref, rerun: rerun,
+		reps: 1, jobs: 1, seeds: 1, noise: 0.01,
+		repos: []string{"m"}, stdout: &stdout, stderr: &stderr,
+		now: func() time.Time { d := pairTicks[pairIdx]; pairIdx++; return time.Unix(0, int64(d)) },
+	}
+	err := paired.run(t.Context(), []bin{{"base", baseBin}, {"slow", slowBin}})
+	if err == nil || !strings.Contains(stdout.String(), "S 0.5000") || !strings.Contains(stdout.String(), "worse beyond noise") {
+		t.Fatalf("paired speed at 100ms floor: err=%v\n%s", err, stdout.String())
+	}
+
+	// Sub-floor 50ms runs stay unpaired (S > 0.99 instead of 0.5000) to avoid mock fork jitter.
+	subTicks := []time.Duration{0, 0, 0, 0, 0, 50 * time.Millisecond, 50 * time.Millisecond, 100 * time.Millisecond}
+	subIdx := 0
+	stdout.Reset()
+	stderr.Reset()
+	sub := bench{
+		corpus: corpus, ref: ref, rerun: rerun,
+		reps: 1, jobs: 1, seeds: 1, noise: 0.01,
+		repos: []string{"m"}, stdout: &stdout, stderr: &stderr,
+		now: func() time.Time { d := subTicks[subIdx]; subIdx++; return time.Unix(0, int64(d)) },
+	}
+	if err := sub.run(t.Context(), []bin{{"base", baseBin}, {"slow", slowBin}}); err != nil || !strings.Contains(stdout.String(), "S 0.9983") {
+		t.Fatalf("sub-floor 50ms runs should stay standalone: err=%v\n%s", err, stdout.String())
 	}
 }

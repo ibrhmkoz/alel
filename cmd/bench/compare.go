@@ -45,6 +45,15 @@ func (c comparison) moreUnknownIn() []string {
 			more = append(more, fmt.Sprintf("%s %d -> %d", repo, c.base.UnknownIn[repo], c.build.UnknownIn[repo]))
 		}
 	}
+	if len(more) == 0 && len(c.base.unknownKeys) > 0 {
+		for _, k := range slices.Sorted(maps.Keys(c.build.unknownKeys)) {
+			if !c.base.unknownKeys[k] {
+				repo, _, _ := strings.Cut(k, " ")
+				more = append(more, repo+" new key")
+			}
+		}
+		more = slices.Compact(more)
+	}
 	return more
 }
 

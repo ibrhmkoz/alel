@@ -37,7 +37,10 @@ var repos = []string{"glob", "go-humanize", "go-version", "semver", "shlex", "uu
 
 // defaultNoise is the band where two runs of one build can differ (ROADMAP,
 // "The metric").
-const defaultNoise = 0.005
+const (
+	defaultNoise    = 0.005
+	pairedWallFloor = 0.1
+)
 
 func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
@@ -214,6 +217,7 @@ func (b bench) measure(ctx context.Context, bins []bin, refs map[string]*referen
 	walls := map[[2]string][]float64{}
 	worst := map[[2]string]score{}
 	mostUnknown := map[[2]string]int{}
+	allUnknownKeys := map[[2]string][]string{}
 	allRuns := map[[2]string][]verdict{}
 	warm := map[[2]string][]string{} // contracts the untimed rep broke
 	// Rep 0 is not timed. It warms the file cache and the module cache.
@@ -253,12 +257,21 @@ func (b bench) measure(ctx context.Context, bins []bin, refs map[string]*referen
 					worst[k] = s
 				}
 				mostUnknown[k] = max(mostUnknown[k], s.Unknown)
+				allUnknownKeys[k] = merged(allUnknownKeys[k], s.unknownKeys)
 				b.emit(timing{bn.name, repo, rep, wall})
 				_, _ = fmt.Fprintf(b.stderr, "rep %d %-12s %-6s %6.2fs\n", rep, repo, bn.name, wall)
 			}
 		}
 	}
 	_, _ = fmt.Fprintf(b.stdout, "%-6s %-12s %5s %5s %6s %6s %5s %5s %5s %5s %7s\n", "bin", "repo", "rep", "unk", "D", "stable", "hide", "false", "tout", "build", "T")
+	baseWalls := map[string]float64{}
+	if len(bins) > 1 {
+		for _, repo := range b.repos {
+			if med := median(walls[[2]string{bins[0].name, repo}]); med >= pairedWallFloor {
+				baseWalls[repo] = med
+			}
+		}
+	}
 	for _, bn := range bins {
 		var scores []score
 		total := 0.0
@@ -266,9 +279,12 @@ func (b bench) measure(ctx context.Context, bins []bin, refs map[string]*referen
 			k := [2]string{bn.name, repo}
 			s := worst[k]
 			s.Unknown = mostUnknown[k]
+			s.unknownKeys = allUnknownKeys[k]
 			s.Contract = merged(s.Contract, warm[k])
 			s.Bin = bn.name
 			med := median(walls[k])
+			s.wall = med
+			s.baseWall = baseWalls[repo]
 			total += med
 			scores = append(scores, s)
 			b.emit(s)
@@ -284,7 +300,7 @@ func (b bench) measure(ctx context.Context, bins []bin, refs map[string]*referen
 		}
 		b.emit(m)
 		metrics = append(metrics, m)
-		_, _ = fmt.Fprintf(b.stdout, "%-6s M = %.4f  (D %.4f, R %.4f, F %.4f, T %.2fs)\n", bn.name, m.M, m.D, m.R, m.F, m.T)
+		_, _ = fmt.Fprintf(b.stdout, "%-6s M = %.4f  (D %.4f, C %.4f, R %.4f, F %.4f, S %.4f, T %.2fs)\n", bn.name, m.M, m.D, m.C, m.R, m.F, m.S, m.T)
 	}
 	return metrics, nil
 }

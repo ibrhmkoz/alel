@@ -65,6 +65,7 @@ jobs:
             pkg/adequacy/**
             pkg/arid/**
             pkg/baseline/**
+            pkg/benchmetric/**
             pkg/fingerprint/**
             pkg/gotest/**
             pkg/kill/**

@@ -2,24 +2,14 @@ package main
 
 import (
 	"fmt"
-	"math"
 	"math/rand/v2"
 	"path"
 	"slices"
 	"strings"
 
 	"github.com/ibrhmkoz/alel/pkg/adequacy"
+	"github.com/ibrhmkoz/alel/pkg/benchmetric"
 	"github.com/ibrhmkoz/alel/pkg/matrix"
-)
-
-// The metric's frozen constants. T0 is the naive exhaustive runner's time on
-// the corpus at -j 8 (§9). M = 1 there. Floor is the go command's own overhead.
-// No speedup is worth more than reaching it. Gamma prices speed against
-// quality. Twice as fast makes up for at most 1 - 2^-0.18 = 11.7% less of it.
-const (
-	T0    = 876.0
-	Floor = 2.0
-	Gamma = 0.18
 )
 
 // Weights of verdict errors by what each costs a developer. A hidden gap is a
@@ -30,9 +20,6 @@ const (
 	wFalse   = 2
 	wTimeout = 0.5
 	wBuild   = 2
-	// maxHidden is the share of stable mutants a build may call killed though
-	// no test kills them. Above it M is 0. No speed buys back gaps.
-	maxHidden = 0.01
 )
 
 type verdict struct {
@@ -52,14 +39,21 @@ func key(dir, file string, line, col int, op, original, mutated string) string {
 // reference is one repository's exhaustive kill matrix, the ground truth for
 // scoring.
 type reference struct {
-	keys    map[string]int // key → index into compiled
-	stable  map[int]bool   // compiled index → two exhaustive runs agree
-	verdict []matrix.Verdict
-	matrix  *adequacy.Matrix
+	keys        map[string]int // key → index into compiled
+	stable      map[int]bool   // compiled index → two exhaustive runs agree
+	verdict     []matrix.Verdict
+	sites       []site
+	stableLines int
+	gapLines    map[site]bool
+	matrix      *adequacy.Matrix
 }
 
 func newReference(module string, m, rerun *matrix.Matrix) *reference {
-	ref := &reference{keys: map[string]int{}, stable: map[int]bool{}}
+	ref := &reference{
+		keys:     map[string]int{},
+		stable:   map[int]bool{},
+		gapLines: map[site]bool{},
+	}
 	refKey := func(mu matrix.Mutant) string {
 		return key(strings.TrimPrefix(mu.Pkg, module), mu.File, mu.Line, mu.Col, mu.Operator, mu.Original, mu.Mutated)
 	}
@@ -77,6 +71,8 @@ func newReference(module string, m, rerun *matrix.Matrix) *reference {
 		testIndex[t.ID] = i
 	}
 	index := map[int]int{}
+	var compiledKeys []string
+	nonGapSite := map[site]bool{}
 	for _, mu := range m.Mutants {
 		if !mu.Compiled {
 			continue
@@ -84,15 +80,34 @@ func newReference(module string, m, rerun *matrix.Matrix) *reference {
 		i := len(ref.verdict)
 		index[mu.ID] = i
 		k := refKey(mu)
+		compiledKeys = append(compiledKeys, k)
 		if _, dup := ref.keys[k]; dup {
 			ref.keys[k] = -1 // ambiguous: score neither
 		} else {
 			ref.keys[k] = i
 		}
 		ref.verdict = append(ref.verdict, vs[mu.ID])
+		dir := strings.TrimPrefix(mu.Pkg, module)
+		st := site{path.Join("/", dir, mu.File)[1:], mu.Line}
+		ref.sites = append(ref.sites, st)
+		if class(vs[mu.ID]) != gap {
+			nonGapSite[st] = true
+		}
 		v, ok := again[k]
 		ref.stable[i] = rerun == nil || ok && class(v) == class(vs[mu.ID])
 	}
+	stableSites := map[site]bool{}
+	for i, k := range compiledKeys {
+		if !ref.stable[i] || ref.keys[k] < 0 {
+			continue
+		}
+		st := ref.sites[i]
+		stableSites[st] = true
+		if !nonGapSite[st] {
+			ref.gapLines[st] = true
+		}
+	}
+	ref.stableLines = len(stableSites)
 	kills := make([]adequacy.Set, len(ref.verdict))
 	// A matrix holds results only for built mutants and tests in it.
 	for _, r := range m.Results {
@@ -131,26 +146,32 @@ func class(v matrix.Verdict) kind {
 }
 
 type score struct {
-	Bin      string  `json:"bin"`
-	Repo     string  `json:"repo"`
-	Reported int     `json:"reported"`
-	Unknown  int     `json:"unknown"` // reported mutants the reference lacks
-	D        float64 `json:"d"`
-	Stable   int     `json:"stable"`
-	Hidden   int     `json:"hidden"`
-	False    int     `json:"false"`
-	Timeout  int     `json:"timeout"`
-	Build    int     `json:"build"`
+	Bin       string  `json:"bin"`
+	Repo      string  `json:"repo"`
+	Reported  int     `json:"reported"`
+	Unknown   int     `json:"unknown"` // reported mutants the reference lacks
+	D         float64 `json:"d"`
+	Stable    int     `json:"stable"`
+	RefStable int     `json:"ref_stable"`
+	RefGaps   int     `json:"ref_gaps"`
+	FoundGaps int     `json:"found_gaps"`
+	Hidden    int     `json:"hidden"`
+	False     int     `json:"false"`
+	Timeout   int     `json:"timeout"`
+	Build     int     `json:"build"`
 	// Contract lists the contracts the run broke (contract.go).
-	Contract []string `json:"contract,omitempty"`
+	Contract    []string `json:"contract,omitempty"`
+	unknownKeys []string
+	wall        float64
+	baseWall    float64
 }
 
 // counter returns the error count that got adds to when the reference says
-// want, or nil if got is right. The reference holds built mutants only. An
-// undefined verdict hides a gap.
+// want, or nil if got is right. The reference holds built mutants only. Any
+// non-gap verdict on a reference gap hides that gap from the developer.
 func (s *score) counter(want, got kind) *int {
 	return map[[2]kind]*int{
-		{gap, unknown}: &s.Hidden, {gap, noBuild}: &s.Build, {gap, dead}: &s.Hidden, {gap, hung}: &s.Hidden,
+		{gap, unknown}: &s.Hidden, {gap, noBuild}: &s.Hidden, {gap, dead}: &s.Hidden, {gap, hung}: &s.Hidden,
 		{dead, unknown}: &s.Hidden, {dead, noBuild}: &s.Build, {dead, hung}: &s.Timeout, {dead, gap}: &s.False,
 		{hung, unknown}: &s.Hidden, {hung, noBuild}: &s.Build, {hung, gap}: &s.False,
 	}[[2]kind{want, got}]
@@ -160,6 +181,9 @@ func (s score) worse(t score) bool {
 	if len(s.Contract) != len(t.Contract) {
 		return len(s.Contract) > len(t.Contract)
 	}
+	if s.FoundGaps != t.FoundGaps {
+		return s.FoundGaps < t.FoundGaps
+	}
 	return s.errors() > t.errors() || s.errors() == t.errors() && s.D < t.D
 }
 
@@ -167,27 +191,42 @@ func (s score) errors() float64 {
 	return wHidden*float64(s.Hidden) + wFalse*float64(s.False) + wTimeout*float64(s.Timeout) + wBuild*float64(s.Build)
 }
 
-// grade scores a run's verdicts against ref. D is the dominator score of tests
-// written until every reported mutant is dead, averaged over seeds (Kurtz et
-// al., FSE 2016). Errors count only where two exhaustive runs agreed. A mutant
-// reported twice counts once. An undefined verdict counts as a hidden gap.
+// grade scores a run's verdicts against ref. Only mutants reported as killed
+// enter D (Kurtz et al., FSE 2016). Errors count where two exhaustive runs
+// agreed against ref's fixed stable-line denominator.
 func (ref *reference) grade(repo string, vs []verdict, seeds int) score {
-	s := score{Repo: repo, Reported: len(vs), Contract: crowded(vs)}
+	s := score{
+		Repo:      repo,
+		Reported:  len(vs),
+		RefStable: ref.stableLines,
+		RefGaps:   len(ref.gapLines),
+		Contract:  crowded(vs),
+	}
 	var picks []int
 	seen := map[int]bool{}
+	seenGap := map[site]bool{}
 	for _, v := range vs {
-		i, ok := ref.keys[toolKey(v)]
+		tk := toolKey(v)
+		i, ok := ref.keys[tk]
 		if !ok || i < 0 || seen[i] {
 			s.Unknown++
+			s.unknownKeys = append(s.unknownKeys, repo+" "+tk)
 			continue
 		}
 		seen[i] = true
-		picks = append(picks, i)
+		got := class(matrix.Verdict(v.Verdict))
+		if got == dead {
+			picks = append(picks, i)
+		}
+		if got == gap && ref.gapLines[ref.sites[i]] && !seenGap[ref.sites[i]] {
+			seenGap[ref.sites[i]] = true
+			s.FoundGaps++
+		}
 		if !ref.stable[i] {
 			continue
 		}
 		s.Stable++
-		if c := s.counter(class(ref.verdict[i]), class(matrix.Verdict(v.Verdict))); c != nil {
+		if c := s.counter(class(ref.verdict[i]), got); c != nil {
 			*c++
 		}
 	}
@@ -202,11 +241,13 @@ func (ref *reference) grade(repo string, vs []verdict, seeds int) score {
 type metric struct {
 	Bin string  `json:"bin"`
 	D   float64 `json:"d"`
+	C   float64 `json:"c"`
 	// R is R_5 over the real faults, or -1 when none were run. A
 	// diagnostic. It rewards reporting fewer survivors whatever they are
 	// (measurements §21). M does not use it.
 	R float64 `json:"r"`
 	F float64 `json:"f"`
+	S float64 `json:"s"`
 	T float64 `json:"t"`
 	M float64 `json:"m"`
 	// Unknown sums the repositories' Unknown. Mutants the reference lacks leave
@@ -217,36 +258,56 @@ type metric struct {
 	UnknownIn map[string]int `json:"unknown_in"`
 	// Contract lists the broken contracts as "repo: what". Any entry fails
 	// the build, whatever its M.
-	Contract []string `json:"contract,omitempty"`
+	Contract    []string `json:"contract,omitempty"`
+	unknownKeys map[string]bool
 }
 
-// combine is M = D·F·S(T). D is the geometric mean of the repositories' D.
-// Giving up on one gives up everything. F is one minus the weighted verdict
-// errors per stable mutant. T is the summed seconds. A build that hides more
-// than 1% of the gaps scores 0, however fast it is.
+// combine evaluates per-repository scores through pkg/benchmetric (M v3).
 func combine(bin string, scores []score, seconds float64) metric {
-	logD, errs, stable, hidden, unknown := 0.0, 0.0, 0, 0, 0
+	unknown := 0
 	unknownIn := map[string]int{}
+	unknownKeys := map[string]bool{}
 	var broken []string
+	runs := make([]benchmetric.RepoRun, 0, len(scores))
 	for _, s := range scores {
 		for _, c := range s.Contract {
 			broken = append(broken, s.Repo+": "+c)
 		}
-		logD += math.Log(s.D)
-		errs += s.errors()
-		stable += s.Stable
-		hidden += s.Hidden
 		unknown += s.Unknown
 		unknownIn[s.Repo] = s.Unknown
+		for _, uk := range s.unknownKeys {
+			unknownKeys[uk] = true
+		}
+		runs = append(runs, benchmetric.RepoRun{
+			Repo:            s.Repo,
+			D:               s.D,
+			Stable:          s.Stable,
+			RefStable:       s.RefStable,
+			RefGaps:         s.RefGaps,
+			FoundGaps:       s.FoundGaps,
+			Hidden:          s.Hidden,
+			False:           s.False,
+			Timeout:         s.Timeout,
+			Build:           s.Build,
+			Unknown:         s.Unknown,
+			WallSeconds:     s.wall,
+			BaseWallSeconds: s.baseWall,
+			Contracts:       s.Contract,
+		})
 	}
-	m := metric{Bin: bin, T: seconds, Unknown: unknown, UnknownIn: unknownIn, Contract: broken}
-	if len(scores) > 0 {
-		m.D = math.Exp(logD / float64(len(scores)))
+	ev := benchmetric.Evaluate(runs)
+	return metric{
+		Bin:         bin,
+		D:           ev.DetectionUtility,
+		C:           ev.CoverageUtility,
+		R:           -1,
+		F:           ev.FidelityUtility,
+		S:           ev.SpeedUtility,
+		T:           seconds,
+		M:           ev.Score,
+		Unknown:     unknown,
+		UnknownIn:   unknownIn,
+		Contract:    broken,
+		unknownKeys: unknownKeys,
 	}
-	if stable > 0 && float64(hidden) <= maxHidden*float64(stable) {
-		m.F = max(0, 1-errs/float64(stable))
-	}
-	m.R = -1
-	m.M = m.D * m.F * math.Pow((T0+Floor)/(seconds+Floor), Gamma)
-	return m
 }

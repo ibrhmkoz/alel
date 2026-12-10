@@ -1,6 +1,6 @@
 // Package benchmetric evaluates alel benchmark runs with a composable Metric DAG.
-// Every branch normalizes raw measurements to [0, 1] before composition, and hard
-// guardrails gate the final score.
+// Every branch normalizes raw measurements to [0, 1] before composition.
+// Hard guardrails gate the final score.
 package benchmetric
 
 import (
@@ -10,38 +10,51 @@ import (
 )
 
 const (
-	// Error weights match cmd/bench/score.go by developer cost.
+	// Error weights reflect developer cost per stable reference line.
 	weightHidden  = 5.0
 	weightFalse   = 2.0
 	weightTimeout = 0.5
 	weightBuild   = 2.0
+	weightUnknown = 2.0
 
-	// Guardrail ceilings expressed as integer percentages to avoid float rounding drift.
-	maxGlobalHiddenPct = 1
-	maxRepoHiddenPct   = 3
-	maxRepoUnknownPct  = 5
+	// Guardrail ceilings use integer percentages to avoid float rounding drift.
+	maxGlobalHiddenPct  = 1
+	maxRepoHiddenPct    = 3
+	maxRepoUnknownPct   = 5
+	maxGlobalMissGapPct = 20
+	maxRepoMissGapPct   = 25
+	minGapFloorLines    = 2
+	minUnknownFloor     = 1
 
-	// Speed curve parameters: 2s is the go command floor, 30s is the exact 0.50 midpoint.
-	speedFloorSeconds = 2.0
-	speedMidSeconds   = 30.0
+	minRepoFidelity      = 0.80
+	maxRepoSlowdown      = 2.5
+	slowdownFloorSeconds = 1.0
 
-	// Branch weights preserve alel's 0.18 speed price against 0.82 quality.
-	weightQuality = 0.82
-	weightSpeed   = 0.18
+	// Standalone runs use 30s as the 0.50 midpoint when BaseWallSeconds is 0.
+	speedMidSeconds = 30.0
+
+	// Branch weights calibrate paired elasticities at r=1 to e_Q=0.80 and e_T=-0.10.
+	weightQuality  = 0.80
+	weightSpeed    = 0.20
+	weightCoverage = 0.30
 )
 
 // RepoRun holds raw atomic signals for one repository in a benchmark run.
 type RepoRun struct {
-	Repo        string
-	D           float64 // dominator detection score in [0, 1]
-	Stable      int     // mutants where reference runs agree
-	Hidden      int     // gaps falsely reported as killed
-	False       int     // kills falsely reported as gaps
-	Timeout     int     // kills reported as timeouts
-	Build       int     // mutants that failed to build
-	Unknown     int     // reported mutants absent from reference
-	WallSeconds float64 // median wall time in seconds
-	Contracts   []string
+	Repo            string
+	D               float64 // dominator detection score in [0, 1]
+	Stable          int     // reported mutants where reference runs agree
+	RefStable       int     // reference stable lines (0 falls back to Stable)
+	RefGaps         int     // reference pure-gap lines
+	FoundGaps       int     // reference pure-gap lines reported as gaps
+	Hidden          int     // gaps reported as killed, timeout, or build error
+	False           int     // kills falsely reported as gaps
+	Timeout         int     // kills reported as timeouts
+	Build           int     // kills or timeouts that failed to build
+	Unknown         int     // reported mutants absent from reference
+	WallSeconds     float64 // median wall time in seconds
+	BaseWallSeconds float64 // paired base wall time on the same host (0 uses 30s)
+	Contracts       []string
 }
 
 // Guardrail is a hard constraint that gates the overall score.
@@ -64,6 +77,7 @@ type Evaluation struct {
 	UtilityScore      float64
 	QualityUtility    float64
 	DetectionUtility  float64
+	CoverageUtility   float64
 	FidelityUtility   float64
 	SpeedUtility      float64
 	PooledFidelity    float64
@@ -73,6 +87,29 @@ type Evaluation struct {
 	Divergences       []Divergence
 }
 
+type guardrailState struct {
+	broken            []string
+	missingStableRepo string
+	totalHidden       int
+	totalStable       int
+	worstHiddenRepo   string
+	worstHiddenCount  int
+	worstHiddenDenom  int
+	worstUnknownRepo  string
+	worstUnknownCount int
+	worstUnknownDenom int
+	totalRefGaps      int
+	totalFoundGaps    int
+	worstGapRepo      string
+	worstGapFound     int
+	worstGapRef       int
+	lowFidelityRepo   string
+	lowFidelityValue  float64
+	slowRepo          string
+	slowRepoWall      float64
+	slowRepoBase      float64
+}
+
 // Evaluate computes the composable Metric DAG (M v3) across repositories.
 func Evaluate(runs []RepoRun) Evaluation {
 	if len(runs) == 0 {
@@ -80,129 +117,124 @@ func Evaluate(runs []RepoRun) Evaluation {
 	}
 
 	var (
-		logD, logF, logS    float64
-		zeroD, zeroF, zeroS bool
-		totalStable         int
-		totalHidden         int
-		totalErrors         float64
-		worstHiddenRepo     string
-		worstHiddenCount    int
-		worstHiddenStable   int
-		worstUnknownRepo    string
-		worstUnknownCount   int
-		worstUnknownStable  int
-		missingStableRepo   string
-		worstFidel          = 1.0
-		worstFidelRepo      string
-		unknownTotal        int
-		brokenContracts     []string
+		logD, logC, logF, logS float64
+		totalErrors            float64
+		worstFidelity          = 2.0
+		worstFidelityRepo      string
+		unknownTotal           int
+		state                  guardrailState
 	)
+	state.lowFidelityValue = 2.0
 
 	for _, run := range runs {
-		uD := clamp01(run.D)
-		if uD == 0 {
-			zeroD = true
-		} else {
-			logD += math.Log(uD)
-		}
+		logD += math.Log(clamp01(run.D))
+		logC += math.Log(repoCoverage(run))
 
-		uF := repoFidelity(run)
-		if uF < worstFidel {
-			worstFidel = uF
-			worstFidelRepo = run.Repo
+		denom := stableDenom(run)
+		utilityF := repoFidelity(run, denom)
+		if utilityF < worstFidelity {
+			worstFidelity = utilityF
+			worstFidelityRepo = run.Repo
 		}
-		if uF == 0 {
-			zeroF = true
-		} else {
-			logF += math.Log(uF)
-		}
-
-		uS := speedUtility(run.WallSeconds)
-		if uS == 0 {
-			zeroS = true
-		} else {
-			logS += math.Log(uS)
-		}
+		logF += math.Log(utilityF)
+		logS += math.Log(speedUtility(run.WallSeconds, run.BaseWallSeconds))
 
 		hidden := max(run.Hidden, 0)
 		unknown := max(run.Unknown, 0)
 		unknownTotal += unknown
 
-		if run.Stable <= 0 {
-			if missingStableRepo == "" {
-				missingStableRepo = run.Repo
+		if denom <= 0 {
+			if state.missingStableRepo == "" {
+				state.missingStableRepo = run.Repo
 			}
 		} else {
-			totalStable += run.Stable
-			totalHidden += hidden
-			totalErrors += weightedErrors(run)
-			if hidden*100 > run.Stable*maxRepoHiddenPct &&
-				(worstHiddenStable == 0 || hidden*worstHiddenStable > worstHiddenCount*run.Stable) {
-				worstHiddenRepo = run.Repo
-				worstHiddenCount = hidden
-				worstHiddenStable = run.Stable
+			state.totalStable += denom
+			state.totalHidden += hidden
+			errs := weightedErrors(run)
+			totalErrors += errs
+			if hidden*100 > denom*maxRepoHiddenPct &&
+				hidden*max(state.worstHiddenDenom, 1) > state.worstHiddenCount*denom {
+				state.worstHiddenRepo = run.Repo
+				state.worstHiddenCount = hidden
+				state.worstHiddenDenom = denom
 			}
-			if unknown*100 > run.Stable*maxRepoUnknownPct &&
-				(worstUnknownStable == 0 || unknown*worstUnknownStable > worstUnknownCount*run.Stable) {
-				worstUnknownRepo = run.Repo
-				worstUnknownCount = unknown
-				worstUnknownStable = run.Stable
+			if unknown*100 > max(denom*maxRepoUnknownPct, minUnknownFloor*100) &&
+				unknown*max(state.worstUnknownDenom, 1) > state.worstUnknownCount*denom {
+				state.worstUnknownRepo = run.Repo
+				state.worstUnknownCount = unknown
+				state.worstUnknownDenom = denom
+			}
+			if errs > weightFalse && utilityF < minRepoFidelity && utilityF < state.lowFidelityValue {
+				state.lowFidelityRepo = run.Repo
+				state.lowFidelityValue = utilityF
 			}
 		}
-		for _, c := range run.Contracts {
-			brokenContracts = append(brokenContracts, run.Repo+": "+c)
+
+		if run.RefGaps > 0 {
+			found := min(max(run.FoundGaps, 0), run.RefGaps)
+			missed := run.RefGaps - found
+			state.totalRefGaps += run.RefGaps
+			state.totalFoundGaps += found
+			if (found == 0 || missed*100 > max(run.RefGaps*maxRepoMissGapPct, minGapFloorLines*100)) &&
+				state.worstGapRef == 0 {
+				state.worstGapRepo = run.Repo
+				state.worstGapFound = found
+				state.worstGapRef = run.RefGaps
+			}
+		}
+
+		if run.BaseWallSeconds >= slowdownFloorSeconds &&
+			run.WallSeconds > maxRepoSlowdown*run.BaseWallSeconds &&
+			state.slowRepo == "" {
+			state.slowRepo = run.Repo
+			state.slowRepoWall = run.WallSeconds
+			state.slowRepoBase = run.BaseWallSeconds
+		}
+
+		for _, contract := range run.Contracts {
+			state.broken = append(state.broken, run.Repo+": "+contract)
 		}
 	}
 
-	n := float64(len(runs))
-	detUtil := 0.0
-	if !zeroD {
-		detUtil = clamp01(math.Exp(logD / n))
-	}
-	fidelUtil := 0.0
-	if !zeroF {
-		fidelUtil = clamp01(math.Exp(logF / n))
-	}
-	speedUtil := 0.0
-	if !zeroS {
-		speedUtil = clamp01(math.Exp(logS / n))
-	}
-	qualityUtil := harmonic(detUtil, fidelUtil)
+	count := float64(len(runs))
+	detectionUtility := math.Exp(logD / count)
+	coverageUtility := math.Exp(logC / count)
+	fidelityUtility := math.Exp(logF / count)
+	speedUtilityVal := math.Exp(logS / count)
+	qualityUtility := harmonic(detectionUtility, fidelityUtility) * math.Pow(coverageUtility, weightCoverage)
 
-	pooledFidel := 0.0
-	if totalStable > 0 {
-		pooledFidel = clamp01(1 - totalErrors/float64(totalStable))
+	pooledFidelity := 0.0
+	if state.totalStable > 0 {
+		pooledFidelity = max(0.0, 1-totalErrors/float64(state.totalStable))
 	}
 
-	guardrails := evalGuardrails(
-		brokenContracts,
-		missingStableRepo,
-		totalHidden, totalStable,
-		worstHiddenRepo, worstHiddenCount, worstHiddenStable,
-		worstUnknownRepo, worstUnknownCount, worstUnknownStable,
-	)
+	guardrails := evalGuardrails(state)
 	guardFactor := 1.0
 	for _, g := range guardrails {
-		guardFactor *= clamp01(g.Factor)
+		guardFactor *= g.Factor
 	}
 
-	utilScore := 0.0
-	if qualityUtil > 0 && speedUtil > 0 {
-		utilScore = clamp01(math.Pow(qualityUtil, weightQuality) * math.Pow(speedUtil, weightSpeed))
-	}
-
-	divergences := detectDivergences(qualityUtil, speedUtil, pooledFidel, worstFidel, worstFidelRepo, unknownTotal)
+	utilityScore := math.Pow(qualityUtility, weightQuality) * math.Pow(speedUtilityVal, weightSpeed)
+	divergences := detectDivergences(
+		qualityUtility,
+		speedUtilityVal,
+		pooledFidelity,
+		worstFidelity,
+		worstFidelityRepo,
+		unknownTotal,
+	)
 
 	return Evaluation{
-		Score:             clamp01(guardFactor * utilScore),
+		Score:             guardFactor * utilityScore,
 		GuardrailFactor:   guardFactor,
-		UtilityScore:      utilScore,
-		QualityUtility:    qualityUtil,
-		DetectionUtility:  detUtil,
-		FidelityUtility:   fidelUtil,
-		SpeedUtility:      speedUtil,
-		PooledFidelity:    pooledFidel,
-		WorstRepoFidelity: worstFidel,
+		UtilityScore:      utilityScore,
+		QualityUtility:    qualityUtility,
+		DetectionUtility:  detectionUtility,
+		CoverageUtility:   coverageUtility,
+		FidelityUtility:   fidelityUtility,
+		SpeedUtility:      speedUtilityVal,
+		PooledFidelity:    pooledFidelity,
+		WorstRepoFidelity: worstFidelity,
 		UnknownTotal:      unknownTotal,
 		Guardrails:        guardrails,
 		Divergences:       divergences,
@@ -213,7 +245,8 @@ func Evaluate(runs []RepoRun) Evaluation {
 func (e Evaluation) String() string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "M_v3: %.4f (Guardrails: %.2f | Utility: %.4f)\n", e.Score, e.GuardrailFactor, e.UtilityScore)
-	fmt.Fprintf(&b, "  Quality:   %.4f (w=%.2f, harmonic(D=%.4f, F=%.4f))\n", e.QualityUtility, weightQuality, e.DetectionUtility, e.FidelityUtility)
+	fmt.Fprintf(&b, "  Quality:   %.4f (w=%.2f, harmonic(D=%.4f, F=%.4f)*C^%.2f, C=%.4f)\n",
+		e.QualityUtility, weightQuality, e.DetectionUtility, e.FidelityUtility, weightCoverage, e.CoverageUtility)
 	fmt.Fprintf(&b, "  Speed:     %.4f (w=%.2f, geom per-repo)\n", e.SpeedUtility, weightSpeed)
 	if len(e.Guardrails) > 0 {
 		b.WriteString("Guardrails:\n")
@@ -234,41 +267,59 @@ func (e Evaluation) String() string {
 	return b.String()
 }
 
-func evalGuardrails(
-	broken []string,
-	missingStableRepo string,
-	totalHidden, totalStable int,
-	worstHiddenRepo string, worstHiddenCount, worstHiddenStable int,
-	worstUnknownRepo string, worstUnknownCount, worstUnknownStable int,
-) []Guardrail {
+func evalGuardrails(state guardrailState) []Guardrail {
 	contract := Guardrail{Name: "contracts", Factor: 1, Reason: "ok"}
-	if len(broken) > 0 {
+	if len(state.broken) > 0 {
 		contract.Factor = 0
-		contract.Reason = fmt.Sprintf("%d broken (%s)", len(broken), broken[0])
+		contract.Reason = fmt.Sprintf("%d broken (%s)", len(state.broken), state.broken[0])
 	}
 
 	globalHidden := Guardrail{Name: "global_hidden", Factor: 1, Reason: "ok"}
-	if totalStable == 0 || missingStableRepo != "" {
+	if state.missingStableRepo != "" {
 		globalHidden.Factor = 0
-		globalHidden.Reason = fmt.Sprintf("repo %s has no stable reference mutants", missingStableRepo)
-	} else if totalHidden*100 > totalStable*maxGlobalHiddenPct {
+		globalHidden.Reason = fmt.Sprintf("repo %s has no stable reference mutants", state.missingStableRepo)
+	} else if state.totalHidden*100 > state.totalStable*maxGlobalHiddenPct {
 		globalHidden.Factor = 0
-		globalHidden.Reason = fmt.Sprintf("%.2f%% hidden gaps exceeds %d.00%% ceiling", float64(totalHidden)*100/float64(totalStable), maxGlobalHiddenPct)
+		pct := float64(state.totalHidden) * 100 / float64(state.totalStable)
+		globalHidden.Reason = fmt.Sprintf("%.2f%% hidden gaps exceeds %d.00%% ceiling", pct, maxGlobalHiddenPct)
 	}
 
 	repoHidden := Guardrail{Name: "repo_hidden", Factor: 1, Reason: "ok"}
-	if worstHiddenStable > 0 {
+	if state.worstHiddenDenom > 0 {
 		repoHidden.Factor = 0
-		repoHidden.Reason = fmt.Sprintf("%s has %.2f%% hidden gaps (ceiling %d.00%%)", worstHiddenRepo, float64(worstHiddenCount)*100/float64(worstHiddenStable), maxRepoHiddenPct)
+		pct := float64(state.worstHiddenCount) * 100 / float64(state.worstHiddenDenom)
+		repoHidden.Reason = fmt.Sprintf("%s has %.2f%% hidden gaps (ceiling %d.00%%)", state.worstHiddenRepo, pct, maxRepoHiddenPct)
 	}
 
 	repoUnknown := Guardrail{Name: "repo_unknown", Factor: 1, Reason: "ok"}
-	if worstUnknownStable > 0 {
+	if state.worstUnknownDenom > 0 {
 		repoUnknown.Factor = 0
-		repoUnknown.Reason = fmt.Sprintf("%s has %.2f%% unknown mutants (ceiling %d.00%%)", worstUnknownRepo, float64(worstUnknownCount)*100/float64(worstUnknownStable), maxRepoUnknownPct)
+		pct := float64(state.worstUnknownCount) * 100 / float64(state.worstUnknownDenom)
+		repoUnknown.Reason = fmt.Sprintf("%s has %.2f%% unknown mutants (ceiling %d.00%%)", state.worstUnknownRepo, pct, maxRepoUnknownPct)
 	}
 
-	return []Guardrail{contract, globalHidden, repoHidden, repoUnknown}
+	gapCoverage := Guardrail{Name: "gap_coverage", Factor: 1, Reason: "ok"}
+	if state.worstGapRef > 0 {
+		gapCoverage.Factor = 0
+		gapCoverage.Reason = fmt.Sprintf("%s covered %d/%d gap lines", state.worstGapRepo, state.worstGapFound, state.worstGapRef)
+	} else if (state.totalRefGaps-state.totalFoundGaps)*100 > max(state.totalRefGaps*maxGlobalMissGapPct, minGapFloorLines*100) {
+		gapCoverage.Factor = 0
+		gapCoverage.Reason = fmt.Sprintf("covered %d/%d global gap lines", state.totalFoundGaps, state.totalRefGaps)
+	}
+
+	repoFidel := Guardrail{Name: "repo_fidelity", Factor: 1, Reason: "ok"}
+	if state.lowFidelityRepo != "" {
+		repoFidel.Factor = 0
+		repoFidel.Reason = fmt.Sprintf("%s fidelity %.2f below %.2f floor", state.lowFidelityRepo, state.lowFidelityValue, minRepoFidelity)
+	}
+
+	repoSlow := Guardrail{Name: "repo_slowdown", Factor: 1, Reason: "ok"}
+	if state.slowRepo != "" {
+		repoSlow.Factor = 0
+		repoSlow.Reason = fmt.Sprintf("%s slowed %.2fs vs %.2fs base", state.slowRepo, state.slowRepoWall, state.slowRepoBase)
+	}
+
+	return []Guardrail{contract, globalHidden, repoHidden, repoUnknown, gapCoverage, repoFidel, repoSlow}
 }
 
 func detectDivergences(quality, speed, pooledFidel, worstFidel float64, worstRepo string, unknownTotal int) []Divergence {
@@ -294,38 +345,63 @@ func detectDivergences(quality, speed, pooledFidel, worstFidel float64, worstRep
 	return out
 }
 
-func repoFidelity(run RepoRun) float64 {
-	if run.Stable <= 0 {
+func stableDenom(run RepoRun) int {
+	if run.RefStable > 0 {
+		return run.RefStable
+	}
+	return run.Stable
+}
+
+func repoCoverage(run RepoRun) float64 {
+	if run.RefGaps <= 0 {
+		return 1
+	}
+	if run.FoundGaps <= 0 {
 		return 0
 	}
-	return clamp01(1 - weightedErrors(run)/float64(run.Stable))
+	if run.FoundGaps >= run.RefGaps {
+		return 1
+	}
+	return float64(run.FoundGaps+minGapFloorLines) / float64(run.RefGaps+minGapFloorLines)
+}
+
+func repoFidelity(run RepoRun, denom int) float64 {
+	if denom <= 0 {
+		return 0
+	}
+	return max(0.0, 1-weightedErrors(run)/float64(denom))
 }
 
 func weightedErrors(run RepoRun) float64 {
 	return weightHidden*float64(max(run.Hidden, 0)) +
 		weightFalse*float64(max(run.False, 0)) +
 		weightTimeout*float64(max(run.Timeout, 0)) +
-		weightBuild*float64(max(run.Build, 0))
+		weightBuild*float64(max(run.Build, 0)) +
+		weightUnknown*float64(max(run.Unknown, 0))
 }
 
-// speedUtility maps wall seconds to [0, 1] with finite slope at the 2s floor
-// and exact 0.50 midpoint at 30s. Negative or non-finite values fail closed.
-func speedUtility(seconds float64) float64 {
+// speedUtility maps wall time to (0, 1] without a flat sub-2s ceiling.
+// Paired runs normalize by BaseWallSeconds for hardware scale invariance.
+// Negative or non-finite inputs fail closed to 0.
+func speedUtility(seconds, baseSeconds float64) float64 {
 	if math.IsNaN(seconds) || math.IsInf(seconds, 0) || seconds < 0 {
 		return 0
 	}
-	if seconds <= speedFloorSeconds {
-		return 1
+	if math.IsNaN(baseSeconds) || math.IsInf(baseSeconds, 0) || baseSeconds < 0 {
+		return 0
 	}
-	ratio := (seconds - speedFloorSeconds) / (speedMidSeconds - speedFloorSeconds)
-	return clamp01(1 / (1 + ratio))
+	ref := speedMidSeconds
+	if baseSeconds > 0 {
+		ref = baseSeconds
+	}
+	return 1 / (1 + seconds/ref)
 }
 
 func harmonic(a, b float64) float64 {
 	if a <= 0 || b <= 0 {
 		return 0
 	}
-	return clamp01(2 * a * b / (a + b))
+	return 2 * a * b / (a + b)
 }
 
 func clamp01(v float64) float64 {

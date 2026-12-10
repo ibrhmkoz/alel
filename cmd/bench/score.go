@@ -262,7 +262,7 @@ type metric struct {
 	unknownKeys map[string]bool
 }
 
-// combine evaluates per-repository scores through pkg/benchmetric (M v3).
+// combine evaluates per-repository scores through pkg/benchmetric (M v4).
 func combine(bin string, scores []score, seconds float64) metric {
 	unknown := 0
 	unknownIn := map[string]int{}

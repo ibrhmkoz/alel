@@ -110,7 +110,7 @@ type guardrailState struct {
 	slowRepoBase      float64
 }
 
-// Evaluate computes the composable Metric DAG (M v3) across repositories.
+// Evaluate computes the composable Metric DAG (M v4) across repositories.
 func Evaluate(runs []RepoRun) Evaluation {
 	if len(runs) == 0 {
 		return Evaluation{}
@@ -244,7 +244,7 @@ func Evaluate(runs []RepoRun) Evaluation {
 // String renders the Evaluation DAG for CLI inspection and snapshot tests.
 func (e Evaluation) String() string {
 	var b strings.Builder
-	fmt.Fprintf(&b, "M_v3: %.4f (Guardrails: %.2f | Utility: %.4f)\n", e.Score, e.GuardrailFactor, e.UtilityScore)
+	fmt.Fprintf(&b, "M_v4: %.4f (Guardrails: %.2f | Utility: %.4f)\n", e.Score, e.GuardrailFactor, e.UtilityScore)
 	fmt.Fprintf(&b, "  Quality:   %.4f (w=%.2f, harmonic(D=%.4f, F=%.4f)*C^%.2f, C=%.4f)\n",
 		e.QualityUtility, weightQuality, e.DetectionUtility, e.FidelityUtility, weightCoverage, e.CoverageUtility)
 	fmt.Fprintf(&b, "  Speed:     %.4f (w=%.2f, geom per-repo)\n", e.SpeedUtility, weightSpeed)

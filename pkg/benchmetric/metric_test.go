@@ -200,7 +200,7 @@ func TestLayer2ExploitSimulations(t *testing.T) {
 			gamed[idx].WallSeconds += 1.5
 		}
 		if benchmetric.Evaluate(gamed).Score >= benchmetric.Evaluate(base).Score {
-			t.Fatalf("slowing 6 small repos to shave 2 big repos must lower M_v3: gamed=%.4f base=%.4f",
+			t.Fatalf("slowing 6 small repos to shave 2 big repos must lower M_v4: gamed=%.4f base=%.4f",
 				benchmetric.Evaluate(gamed).Score, benchmetric.Evaluate(base).Score)
 		}
 	})
@@ -421,7 +421,7 @@ func TestLayer5DivergencesAndString(t *testing.T) {
 	}
 	rendered := e.String()
 	for _, want := range []string{
-		"M_v3:",
+		"M_v4:",
 		"Quality:",
 		"Speed:",
 		"Guardrails:",
@@ -605,7 +605,7 @@ func TestEvaluationStringSnapshots(t *testing.T) {
 		t.Fatalf("unexpected 2-repo CoverageUtility: %.4f", tripped.CoverageUtility)
 	}
 	wantTripped := strings.Join([]string{
-		"M_v3: 0.0000 (Guardrails: 0.00 | Utility: 0.4294)",
+		"M_v4: 0.0000 (Guardrails: 0.00 | Utility: 0.4294)",
 		"  Quality:   0.4989 (w=0.80, harmonic(D=0.8485, F=0.4643)*C^0.30, C=0.5401)",
 		"  Speed:     0.2357 (w=0.20, geom per-repo)",
 		"Guardrails:",

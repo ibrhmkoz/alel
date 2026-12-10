@@ -32,7 +32,7 @@ import (
 	"github.com/ibrhmkoz/alel/pkg/ndjson"
 )
 
-// repos is the corpus of M v2. M v1 (to 2026-11-24) ran the first six.
+// repos is the corpus of M v2..v4. M v1 (to 2026-11-24) ran the first six.
 var repos = []string{"glob", "go-humanize", "go-version", "semver", "shlex", "uuid", "bloom", "sjson", "decimal", "xstrings"}
 
 // defaultNoise is the band where two runs of one build can differ (ROADMAP,

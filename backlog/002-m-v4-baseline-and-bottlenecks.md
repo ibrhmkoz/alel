@@ -1,16 +1,16 @@
-# 002 — M v3 Baseline & Optimization Bottlenecks (10-Repo Corpus)
+# 002 — M v4 Baseline & Optimization Bottlenecks (10-Repo Corpus)
 
 Measured on `alel` (`HEAD` after wiring `pkg/benchmetric` into `cmd/bench`, 2026-12-11) across the 10-repository corpus (`-j 8`).
 
-- **Standalone `M_v3` (`30s` midpoint):** **`0.9069`**
-- **Paired gate anchor `M_v3` (`T == T_base`, hardware-invariant `S = 0.5000`):** **`0.8272`**
+- **Standalone `M_v4` (`30s` midpoint):** **`0.9069`**
+- **Paired gate anchor `M_v4` (`T == T_base`, hardware-invariant `S = 0.5000`):** **`0.8272`**
 - **Guardrails:** **`1.00` (7/7 `OK`)**
 
 ## Branch Breakdown
 
 | Branch | Score | Measured Summary |
 | --- | ---: | --- |
-| **`M_v3` (Standalone / Paired)** | **`0.9069` / `0.8272`** | `Guardrails = 1.00` (all 7 guardrails `OK`) |
+| **`M_v4` (Standalone / Paired)** | **`0.9069` / `0.8272`** | `Guardrails = 1.00` (all 7 guardrails `OK`) |
 | **Quality (`w = 0.80`)** | `0.9382` | `harmonic(D, F) * C^0.30` |
 | ├─ **Detection `D`** | `0.9065` | Verdict-aware (only reported `"killed"` mutants enter `picks`) |
 | ├─ **Coverage `C`** | `0.9984` | **446 / 448** reference pure-gap lines covered (9 of 10 repos at `100%`) |

@@ -3,7 +3,6 @@ package main
 import (
 	"cmp"
 	"fmt"
-	"math"
 	"math/rand/v2"
 	"path"
 	"slices"
@@ -11,7 +10,7 @@ import (
 
 	"github.com/ibrhmkoz/alel/pkg/adequacy"
 	"github.com/ibrhmkoz/alel/pkg/matrix"
-	"github.com/ibrhmkoz/alel/pkg/themetric"
+	pkgscore "github.com/ibrhmkoz/alel/pkg/score"
 )
 
 // Weights of verdict errors by what each costs a developer. A hidden gap is a
@@ -271,7 +270,7 @@ const (
 	minCorpusGapFloor   = 2
 )
 
-// combine evaluates each repository with pkg/themetric and aggregates the
+// combine evaluates each repository with Evaluate and aggregates the
 // corpus with geometric means and pooled hidden-gap and gap-coverage limits.
 func combine(bin string, scores []score, seconds float64) metric {
 	unknown := 0
@@ -279,12 +278,12 @@ func combine(bin string, scores []score, seconds float64) metric {
 	unknownKeys := map[string]bool{}
 	var (
 		broken         []string
-		rigorScores    = make([]float64, 0, len(scores))
-		detectScores   = make([]float64, 0, len(scores))
-		coverageScores = make([]float64, 0, len(scores))
-		fidelityScores = make([]float64, 0, len(scores))
-		speedScores    = make([]float64, 0, len(scores))
-		totalScores    = make([]float64, 0, len(scores))
+		rigorNodes     = make([]pkgscore.Node, 0, len(scores))
+		detectNodes    = make([]pkgscore.Node, 0, len(scores))
+		coverageNodes  = make([]pkgscore.Node, 0, len(scores))
+		fidelityNodes  = make([]pkgscore.Node, 0, len(scores))
+		speedNodes     = make([]pkgscore.Node, 0, len(scores))
+		totalNodes     = make([]pkgscore.Node, 0, len(scores))
 		totalStable    int
 		totalHidden    int
 		totalRefGaps   int
@@ -301,7 +300,7 @@ func combine(bin string, scores []score, seconds float64) metric {
 		}
 		crowdedLines, outsideAll := splitContracts(s.Contract)
 		stable := cmp.Or(s.RefStable, s.Stable)
-		evaluated := themetric.Evaluate(themetric.Run{
+		evaluated := Evaluate(Run{
 			D:               s.D,
 			Crowded:         crowdedLines,
 			OutsideAll:      outsideAll,
@@ -316,12 +315,12 @@ func combine(bin string, scores []score, seconds float64) metric {
 			WallSeconds:     s.wall,
 			BaseWallSeconds: s.baseWall,
 		})
-		rigorScores = append(rigorScores, evaluated.At(themetric.Rigor).Score())
-		detectScores = append(detectScores, evaluated.At(themetric.Detection).Score())
-		coverageScores = append(coverageScores, evaluated.At(themetric.Coverage).Score())
-		fidelityScores = append(fidelityScores, evaluated.At(themetric.Fidelity).Score())
-		speedScores = append(speedScores, evaluated.At(themetric.Speed).Score())
-		totalScores = append(totalScores, evaluated.Score())
+		rigorNodes = append(rigorNodes, evaluated.At(Rigor))
+		detectNodes = append(detectNodes, evaluated.At(Detection))
+		coverageNodes = append(coverageNodes, evaluated.At(Coverage))
+		fidelityNodes = append(fidelityNodes, evaluated.At(Fidelity))
+		speedNodes = append(speedNodes, evaluated.At(Speed))
+		totalNodes = append(totalNodes, evaluated)
 
 		totalStable += max(stable, 0)
 		totalHidden += max(s.Hidden, 0)
@@ -329,10 +328,10 @@ func combine(bin string, scores []score, seconds float64) metric {
 		totalRefGaps += refGaps
 		totalFoundGaps += min(max(s.FoundGaps, 0), refGaps)
 	}
-	rigorScore := geomean(rigorScores)
-	coverageScore := geomean(coverageScores)
-	fidelityScore := geomean(fidelityScores)
-	totalScore := geomean(totalScores)
+	rigorScore := pkgscore.Geometric(Rigor, rigorNodes...).Score()
+	coverageScore := pkgscore.Geometric(Coverage, coverageNodes...).Score()
+	fidelityScore := pkgscore.Geometric(Fidelity, fidelityNodes...).Score()
+	totalScore := pkgscore.Geometric(M, totalNodes...).Score()
 	if len(scores) >= 2 {
 		if totalHidden*corpusHiddenScale > totalStable {
 			fidelityScore = 0
@@ -348,11 +347,11 @@ func combine(bin string, scores []score, seconds float64) metric {
 	return metric{
 		Bin:         bin,
 		Rigor:       rigorScore,
-		D:           geomean(detectScores),
+		D:           pkgscore.Geometric(Detection, detectNodes...).Score(),
 		C:           coverageScore,
 		R:           -1,
 		F:           fidelityScore,
-		S:           geomean(speedScores),
+		S:           pkgscore.Geometric(Speed, speedNodes...).Score(),
 		T:           seconds,
 		M:           totalScore,
 		Unknown:     unknown,
@@ -360,17 +359,6 @@ func combine(bin string, scores []score, seconds float64) metric {
 		Contract:    broken,
 		unknownKeys: unknownKeys,
 	}
-}
-
-func geomean(values []float64) float64 {
-	if len(values) == 0 {
-		return 0
-	}
-	var logSum float64
-	for _, value := range values {
-		logSum += math.Log(value)
-	}
-	return math.Exp(logSum / float64(len(values)))
 }
 
 func splitContracts(contracts []string) (crowded, outsideAll []string) {

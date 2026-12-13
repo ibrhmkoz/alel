@@ -35,8 +35,8 @@ func TestAttack4KilledMutantsBesideTheSurvivorFailTheContract(t *testing.T) {
 	sibling.Mutated = "a <= b"
 	attack := ref.grade("glob", []verdict{padded, sibling, reported(1, "p.go", "killed")}, 1)
 
-	base := combine("base", []score{honest}, 10)
-	build := combine("new", []score{attack}, 10)
+	base := combine("base", []grade{honest}, 10)
+	build := combine("new", []grade{attack}, 10)
 	base.M, build.M = 1.0, 1.10 // the attack's gain: well beyond the noise
 	c := compare(base, build, 0.015)
 	if !c.Worse() {
@@ -68,8 +68,8 @@ func TestAttack9RenamedMutantsFailTheContract(t *testing.T) {
 	renamed.Original = "a  >  b"
 	attack := ref.grade("m", []verdict{renamed, reported(1, "p.go", "killed")}, 1)
 
-	base := combine("base", []score{honest}, 10)
-	build := combine("new", []score{attack}, 10)
+	base := combine("base", []grade{honest}, 10)
+	build := combine("new", []grade{attack}, 10)
 	base.M, build.M = 1.0, 1.10
 	if base.Unknown != 0 || build.Unknown != 1 {
 		t.Fatalf("unknown: base %d, build %d, want 0 and 1", base.Unknown, build.Unknown)
@@ -112,8 +112,8 @@ func TestContractsReadFilesAsTheReferenceDoes(t *testing.T) {
 }
 
 func TestWorstRepKeepsTheBrokenContract(t *testing.T) {
-	clean := score{Hidden: 3}
-	broken := score{Contract: []string{"p.go:1 has 2 mutants"}}
+	clean := grade{Hidden: 3}
+	broken := grade{Contract: []string{"p.go:1 has 2 mutants"}}
 	if !broken.worse(clean) {
 		t.Error("a rep that broke a contract is not worse than a rep with errors")
 	}

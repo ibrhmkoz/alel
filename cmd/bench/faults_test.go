@@ -73,7 +73,7 @@ func TestReadFaults(t *testing.T) {
 }
 
 func TestNoFaults(t *testing.T) {
-	if r := combine("x", []score{{D: 1, Stable: 1}}, 1).R; r != -1 {
+	if r := combine("x", []grade{{D: 1, Stable: 1}}, 1).R; r != -1 {
 		t.Errorf("R without faults = %v, want -1", r)
 	}
 }

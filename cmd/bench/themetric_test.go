@@ -6,7 +6,7 @@ import (
 	"testing"
 
 	"github.com/ibrhmkoz/alel/pkg/assert"
-	pkgscore "github.com/ibrhmkoz/alel/pkg/score"
+	"github.com/ibrhmkoz/alel/pkg/score"
 )
 
 func healthyRun() Run {
@@ -24,7 +24,7 @@ func healthyRun() Run {
 }
 
 func TestLayer1BoundaryMonotonicityAndScaleInvariance(t *testing.T) {
-	var zero pkgscore.Node
+	var zero score.Node
 	if zero.Score() != 0 || zero.Name() != "" || zero.String() != "" || zero.At(Rigor).Score() != 0 {
 		t.Fatalf("zero Metric must return safe empty values: score=%.4f name=%q str=%q", zero.Score(), zero.Name(), zero.String())
 	}
@@ -73,7 +73,7 @@ func TestLayer1BoundaryMonotonicityAndScaleInvariance(t *testing.T) {
 	}
 
 	over := Evaluate(Run{D: 2.5, RefStable: 100, WallSeconds: 0})
-	if over.Name() != "M" || over.At(pkgscore.Key("")).Score() != 0 || over.At(pkgscore.Key("")).Name() != "" || over.At(pkgscore.Key("")).String() != "" {
+	if over.Name() != "M" || over.At(score.Key("")).Score() != 0 || over.At(score.Key("")).Name() != "" || over.At(score.Key("")).String() != "" {
 		t.Fatalf("unexpected Name or missing Key lookup: name=%q", over.Name())
 	}
 	assert.Prints(t, over, `

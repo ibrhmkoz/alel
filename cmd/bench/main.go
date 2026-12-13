@@ -215,7 +215,7 @@ func (b bench) run(ctx context.Context, bins []bin) error {
 func (b bench) measure(ctx context.Context, bins []bin, refs map[string]*reference) ([]metric, error) {
 	var metrics []metric
 	walls := map[[2]string][]float64{}
-	worst := map[[2]string]score{}
+	worst := map[[2]string]grade{}
 	mostUnknown := map[[2]string]int{}
 	allUnknownKeys := map[[2]string][]string{}
 	allRuns := map[[2]string][]verdict{}
@@ -273,7 +273,7 @@ func (b bench) measure(ctx context.Context, bins []bin, refs map[string]*referen
 		}
 	}
 	for _, bn := range bins {
-		var scores []score
+		var scores []grade
 		total := 0.0
 		for _, repo := range b.repos {
 			k := [2]string{bn.name, repo}

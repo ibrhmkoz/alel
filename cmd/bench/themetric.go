@@ -4,7 +4,7 @@ import (
 	"cmp"
 	"math"
 
-	pkgscore "github.com/ibrhmkoz/alel/pkg/score"
+	"github.com/ibrhmkoz/alel/pkg/score"
 )
 
 const (
@@ -30,18 +30,18 @@ const (
 )
 
 const (
-	M         pkgscore.Key = "M"
-	Rigor     pkgscore.Key = "Rigor"
-	Diagnosis pkgscore.Key = "Diagnosis"
-	Detection pkgscore.Key = "Detection"
-	Coverage  pkgscore.Key = "Coverage"
-	Fidelity  pkgscore.Key = "Fidelity"
-	Hidden    pkgscore.Key = "Hidden"
-	Unknown   pkgscore.Key = "Unknown"
-	False     pkgscore.Key = "False"
-	Build     pkgscore.Key = "Build"
-	Timeout   pkgscore.Key = "Timeout"
-	Speed     pkgscore.Key = "Speed"
+	M         score.Key = "M"
+	Rigor     score.Key = "Rigor"
+	Diagnosis score.Key = "Diagnosis"
+	Detection score.Key = "Detection"
+	Coverage  score.Key = "Coverage"
+	Fidelity  score.Key = "Fidelity"
+	Hidden    score.Key = "Hidden"
+	Unknown   score.Key = "Unknown"
+	False     score.Key = "False"
+	Build     score.Key = "Build"
+	Timeout   score.Key = "Timeout"
+	Speed     score.Key = "Speed"
 )
 
 // Run holds raw atomic measurements for one alel run.
@@ -62,56 +62,56 @@ type Run struct {
 }
 
 // Evaluate maps a Run's raw signals to [0, 1] leaves and composes the M tree.
-func Evaluate(run Run) pkgscore.Node {
-	diagnosisNode := pkgscore.Harmonic(
+func Evaluate(run Run) score.Node {
+	diagnosisNode := score.Harmonic(
 		Diagnosis,
 		detectionMetric(run),
 		fidelityMetric(run),
 	)
 
-	rigorNode := pkgscore.Product(
+	rigorNode := score.Product(
 		Rigor,
 		diagnosisNode,
 		coverageMetric(run),
 	)
 
-	return pkgscore.WeightedGeometric(
+	return score.WeightedGeometric(
 		M,
-		pkgscore.Weight(rigorNode, weightRigor),
-		pkgscore.Weight(speedMetric(run), weightSpeed),
+		score.Weight(rigorNode, weightRigor),
+		score.Weight(speedMetric(run), weightSpeed),
 	)
 }
 
-func detectionMetric(run Run) pkgscore.Node {
+func detectionMetric(run Run) score.Node {
 	if len(run.Crowded) > 0 {
-		return pkgscore.Leaf(Detection, 0)
+		return score.Leaf(Detection, 0)
 	}
-	return pkgscore.Leaf(Detection, run.D)
+	return score.Leaf(Detection, run.D)
 }
 
-func coverageMetric(run Run) pkgscore.Node {
+func coverageMetric(run Run) score.Node {
 	if len(run.OutsideAll) > 0 {
-		return pkgscore.Leaf(Coverage, 0)
+		return score.Leaf(Coverage, 0)
 	}
 	if run.RefGaps <= 0 {
-		return pkgscore.Leaf(Coverage, 1)
+		return score.Leaf(Coverage, 1)
 	}
 	if run.FoundGaps <= 0 {
-		return pkgscore.Leaf(Coverage, 0)
+		return score.Leaf(Coverage, 0)
 	}
 	found := min(run.FoundGaps, run.RefGaps)
 	missed := run.RefGaps - found
 	if missed > minGapFloorLines && missed*100 > run.RefGaps*maxMissGapPct {
-		return pkgscore.Leaf(Coverage, 0)
+		return score.Leaf(Coverage, 0)
 	}
-	return pkgscore.Leaf(
+	return score.Leaf(
 		Coverage,
 		float64(found+minGapFloorLines)/float64(run.RefGaps+minGapFloorLines),
 	)
 }
 
-func fidelityMetric(run Run) pkgscore.Node {
-	var hiddenNode, unknownNode, falseNode, buildNode, timeoutNode pkgscore.Node
+func fidelityMetric(run Run) score.Node {
+	var hiddenNode, unknownNode, falseNode, buildNode, timeoutNode score.Node
 	if run.RefStable > 0 { //alel:ignore RefStable == 0 also scores 0 via NaN and -Inf
 		hiddenNode = hiddenMetric(run.Hidden, run.RefStable)
 		unknownNode = unknownMetric(run.Unknown, run.RefStable)
@@ -119,50 +119,50 @@ func fidelityMetric(run Run) pkgscore.Node {
 		buildNode = errorMetric(Build, run.Build, run.RefStable, wBuild)
 		timeoutNode = errorMetric(Timeout, run.Timeout, run.RefStable, wTimeout)
 	} else {
-		hiddenNode = pkgscore.Leaf(Hidden, 0)
-		unknownNode = pkgscore.Leaf(Unknown, 0)
-		falseNode = pkgscore.Leaf(False, 0)
-		buildNode = pkgscore.Leaf(Build, 0)
-		timeoutNode = pkgscore.Leaf(Timeout, 0)
+		hiddenNode = score.Leaf(Hidden, 0)
+		unknownNode = score.Leaf(Unknown, 0)
+		falseNode = score.Leaf(False, 0)
+		buildNode = score.Leaf(Build, 0)
+		timeoutNode = score.Leaf(Timeout, 0)
 	}
-	return pkgscore.Product(Fidelity, hiddenNode, unknownNode, falseNode, buildNode, timeoutNode)
+	return score.Product(Fidelity, hiddenNode, unknownNode, falseNode, buildNode, timeoutNode)
 }
 
-func hiddenMetric(count, stable int) pkgscore.Node {
+func hiddenMetric(count, stable int) score.Node {
 	if count*100 > stable*maxHiddenPct {
-		return pkgscore.Leaf(Hidden, 0)
+		return score.Leaf(Hidden, 0)
 	}
-	return pkgscore.Leaf(Hidden, errorUtility(count, stable, wHidden))
+	return score.Leaf(Hidden, errorUtility(count, stable, wHidden))
 }
 
-func unknownMetric(count, stable int) pkgscore.Node {
+func unknownMetric(count, stable int) score.Node {
 	if count >= minUnknownBreach && count*100 > stable*maxUnknownPct {
-		return pkgscore.Leaf(Unknown, 0)
+		return score.Leaf(Unknown, 0)
 	}
-	return pkgscore.Leaf(Unknown, errorUtility(count, stable, wUnknown))
+	return score.Leaf(Unknown, errorUtility(count, stable, wUnknown))
 }
 
-func errorMetric(key pkgscore.Key, count, stable int, weight float64) pkgscore.Node {
+func errorMetric(key score.Key, count, stable int, weight float64) score.Node {
 	weighted := weight * float64(count)
 	if weighted > wFalse && weighted*100 > float64(stable*maxErrorBudgetPct) {
-		return pkgscore.Leaf(key, 0)
+		return score.Leaf(key, 0)
 	}
-	return pkgscore.Leaf(key, errorUtility(count, stable, weight))
+	return score.Leaf(key, errorUtility(count, stable, weight))
 }
 
 func errorUtility(count, stable int, weight float64) float64 {
 	return math.Exp(-weight * float64(max(count, 0)) / float64(stable))
 }
 
-func speedMetric(run Run) pkgscore.Node {
+func speedMetric(run Run) score.Node {
 	if invalidSeconds(run.WallSeconds) || invalidSeconds(run.BaseWallSeconds) {
-		return pkgscore.Leaf(Speed, 0)
+		return score.Leaf(Speed, 0)
 	}
 	if run.BaseWallSeconds >= slowdownFloorSeconds && run.WallSeconds > maxSlowdown*run.BaseWallSeconds {
-		return pkgscore.Leaf(Speed, 0)
+		return score.Leaf(Speed, 0)
 	}
 	midpoint := cmp.Or(run.BaseWallSeconds, speedMidSeconds)
-	return pkgscore.Leaf(Speed, 1/(1+run.WallSeconds/midpoint))
+	return score.Leaf(Speed, 1/(1+run.WallSeconds/midpoint))
 }
 
 func invalidSeconds(seconds float64) bool {

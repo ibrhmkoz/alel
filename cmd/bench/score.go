@@ -10,7 +10,7 @@ import (
 
 	"github.com/ibrhmkoz/alel/pkg/adequacy"
 	"github.com/ibrhmkoz/alel/pkg/matrix"
-	pkgscore "github.com/ibrhmkoz/alel/pkg/score"
+	"github.com/ibrhmkoz/alel/pkg/score"
 )
 
 // Weights of verdict errors by what each costs a developer. A hidden gap is a
@@ -146,7 +146,7 @@ func class(v matrix.Verdict) kind {
 	}[v]
 }
 
-type score struct {
+type grade struct {
 	Bin       string  `json:"bin"`
 	Repo      string  `json:"repo"`
 	Reported  int     `json:"reported"`
@@ -170,7 +170,7 @@ type score struct {
 // counter returns the error count that got adds to when the reference says
 // want, or nil if got is right. The reference holds built mutants only. Any
 // non-gap verdict on a reference gap hides that gap from the developer.
-func (s *score) counter(want, got kind) *int {
+func (s *grade) counter(want, got kind) *int {
 	return map[[2]kind]*int{
 		{gap, unknown}: &s.Hidden, {gap, noBuild}: &s.Hidden, {gap, dead}: &s.Hidden, {gap, hung}: &s.Hidden,
 		{dead, unknown}: &s.Hidden, {dead, noBuild}: &s.Build, {dead, hung}: &s.Timeout, {dead, gap}: &s.False,
@@ -178,7 +178,7 @@ func (s *score) counter(want, got kind) *int {
 	}[[2]kind{want, got}]
 }
 
-func (s score) worse(t score) bool {
+func (s grade) worse(t grade) bool {
 	if len(s.Contract) != len(t.Contract) {
 		return len(s.Contract) > len(t.Contract)
 	}
@@ -188,15 +188,15 @@ func (s score) worse(t score) bool {
 	return s.errors() > t.errors() || s.errors() == t.errors() && s.D < t.D
 }
 
-func (s score) errors() float64 {
+func (s grade) errors() float64 {
 	return wHidden*float64(s.Hidden) + wFalse*float64(s.False) + wTimeout*float64(s.Timeout) + wBuild*float64(s.Build)
 }
 
 // grade scores a run's verdicts against ref. Only mutants reported as killed
 // enter D (Kurtz et al., FSE 2016). Errors count where two exhaustive runs
 // agreed against ref's fixed stable-line denominator.
-func (ref *reference) grade(repo string, vs []verdict, seeds int) score {
-	s := score{
+func (ref *reference) grade(repo string, vs []verdict, seeds int) grade {
+	s := grade{
 		Repo:      repo,
 		Reported:  len(vs),
 		RefStable: ref.stableLines,
@@ -272,18 +272,18 @@ const (
 
 // combine evaluates each repository with Evaluate and aggregates the
 // corpus with geometric means and pooled hidden-gap and gap-coverage limits.
-func combine(bin string, scores []score, seconds float64) metric {
+func combine(bin string, scores []grade, seconds float64) metric {
 	unknown := 0
 	unknownIn := map[string]int{}
 	unknownKeys := map[string]bool{}
 	var (
 		broken         []string
-		rigorNodes     = make([]pkgscore.Node, 0, len(scores))
-		detectNodes    = make([]pkgscore.Node, 0, len(scores))
-		coverageNodes  = make([]pkgscore.Node, 0, len(scores))
-		fidelityNodes  = make([]pkgscore.Node, 0, len(scores))
-		speedNodes     = make([]pkgscore.Node, 0, len(scores))
-		totalNodes     = make([]pkgscore.Node, 0, len(scores))
+		rigorNodes     = make([]score.Node, 0, len(scores))
+		detectNodes    = make([]score.Node, 0, len(scores))
+		coverageNodes  = make([]score.Node, 0, len(scores))
+		fidelityNodes  = make([]score.Node, 0, len(scores))
+		speedNodes     = make([]score.Node, 0, len(scores))
+		totalNodes     = make([]score.Node, 0, len(scores))
 		totalStable    int
 		totalHidden    int
 		totalRefGaps   int
@@ -328,10 +328,10 @@ func combine(bin string, scores []score, seconds float64) metric {
 		totalRefGaps += refGaps
 		totalFoundGaps += min(max(s.FoundGaps, 0), refGaps)
 	}
-	rigorScore := pkgscore.Geometric(Rigor, rigorNodes...).Score()
-	coverageScore := pkgscore.Geometric(Coverage, coverageNodes...).Score()
-	fidelityScore := pkgscore.Geometric(Fidelity, fidelityNodes...).Score()
-	totalScore := pkgscore.Geometric(M, totalNodes...).Score()
+	rigorScore := score.Geometric(Rigor, rigorNodes...).Score()
+	coverageScore := score.Geometric(Coverage, coverageNodes...).Score()
+	fidelityScore := score.Geometric(Fidelity, fidelityNodes...).Score()
+	totalScore := score.Geometric(M, totalNodes...).Score()
 	if len(scores) >= 2 {
 		if totalHidden*corpusHiddenScale > totalStable {
 			fidelityScore = 0
@@ -347,11 +347,11 @@ func combine(bin string, scores []score, seconds float64) metric {
 	return metric{
 		Bin:         bin,
 		Rigor:       rigorScore,
-		D:           pkgscore.Geometric(Detection, detectNodes...).Score(),
+		D:           score.Geometric(Detection, detectNodes...).Score(),
 		C:           coverageScore,
 		R:           -1,
 		F:           fidelityScore,
-		S:           pkgscore.Geometric(Speed, speedNodes...).Score(),
+		S:           score.Geometric(Speed, speedNodes...).Score(),
 		T:           seconds,
 		M:           totalScore,
 		Unknown:     unknown,

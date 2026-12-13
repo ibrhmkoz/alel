@@ -118,18 +118,18 @@ func TestGradeOrder(t *testing.T) {
 }
 
 func TestWorse(t *testing.T) {
-	a := score{D: 0.9, FoundGaps: 2, False: 1}
+	a := grade{D: 0.9, FoundGaps: 2, False: 1}
 	for _, c := range []struct {
-		b    score
+		b    grade
 		want bool
 	}{
-		{score{D: 0.9, FoundGaps: 1, False: 0}, true},
-		{score{D: 0.9, FoundGaps: 3, False: 5}, false},
-		{score{D: 0.9, FoundGaps: 2, False: 2}, true},
-		{score{D: 0.8, FoundGaps: 2, False: 1}, true},
-		{score{D: 0.9, FoundGaps: 2, False: 1}, false},
-		{score{D: 0.95, FoundGaps: 2, False: 1}, false},
-		{score{D: 0.1, FoundGaps: 2, False: 0}, false},
+		{grade{D: 0.9, FoundGaps: 1, False: 0}, true},
+		{grade{D: 0.9, FoundGaps: 3, False: 5}, false},
+		{grade{D: 0.9, FoundGaps: 2, False: 2}, true},
+		{grade{D: 0.8, FoundGaps: 2, False: 1}, true},
+		{grade{D: 0.9, FoundGaps: 2, False: 1}, false},
+		{grade{D: 0.95, FoundGaps: 2, False: 1}, false},
+		{grade{D: 0.1, FoundGaps: 2, False: 0}, false},
 	} {
 		if got := c.b.worse(a); got != c.want {
 			t.Errorf("%+v worse than %+v: %v", c.b, a, got)
@@ -138,86 +138,86 @@ func TestWorse(t *testing.T) {
 }
 
 func TestCombine(t *testing.T) {
-	perfect := []score{{D: 1, RefStable: 100}, {D: 1, RefStable: 100}}
+	perfect := []grade{{D: 1, RefStable: 100}, {D: 1, RefStable: 100}}
 	if got := combine("x", perfect, 0); math.Abs(got.M-1) > 1e-12 || math.Abs(got.Rigor-1) > 1e-12 || math.Abs(got.C-1) > 1e-12 {
 		t.Errorf("zero-time perfect metric = %+v, want M=1 Rigor=1 C=1", got)
 	}
-	paired := combine("x", []score{{D: 1, RefStable: 100, wall: 12, baseWall: 12}}, 12)
+	paired := combine("x", []grade{{D: 1, RefStable: 100, wall: 12, baseWall: 12}}, 12)
 	if math.Abs(paired.S-0.5) > 1e-12 {
 		t.Errorf("paired S = %v, want 0.5", paired.S)
 	}
-	if d := combine("x", []score{{D: 0.25, RefStable: 10}, {D: 1, RefStable: 10}}, 2).D; math.Abs(d-0.5) > 1e-12 {
+	if d := combine("x", []grade{{D: 0.25, RefStable: 10}, {D: 1, RefStable: 10}}, 2).D; math.Abs(d-0.5) > 1e-12 {
 		t.Errorf("D of 0.25 and 1: %v, want their geometric mean 0.5", d)
 	}
 	if m := combine("x", nil, 1); m.D != 0 || m.M != 0 {
 		t.Errorf("no repository: %+v", m)
 	}
-	if m := combine("x", []score{{D: 1, RefStable: 10}, {D: 0, RefStable: 10}}, 1).M; m != 0 {
+	if m := combine("x", []grade{{D: 1, RefStable: 10}, {D: 0, RefStable: 10}}, 1).M; m != 0 {
 		t.Errorf("a repository with D 0: M = %v", m)
 	}
-	if f := combine("x", []score{{D: 1}}, 1).F; f != 0 {
+	if f := combine("x", []grade{{D: 1}}, 1).F; f != 0 {
 		t.Errorf("no stable mutant reported: F = %v, want 0", f)
 	}
-	if f := combine("x", []score{{D: 1, RefStable: 100, False: 10}}, 1).F; math.Abs(f-math.Exp(-0.20)) > 1e-12 {
+	if f := combine("x", []grade{{D: 1, RefStable: 100, False: 10}}, 1).F; math.Abs(f-math.Exp(-0.20)) > 1e-12 {
 		t.Errorf("10 false gaps in 100 stable lines: F = %v, want exp(-0.20)", f)
 	}
 
 	// Single-repo 2% hidden passes the 3% per-repo limit, while 4% fails.
-	if m := combine("x", []score{{D: 1, RefStable: 100, Hidden: 2}}, 1).M; m == 0 {
+	if m := combine("x", []grade{{D: 1, RefStable: 100, Hidden: 2}}, 1).M; m == 0 {
 		t.Errorf("2%% single-repo hidden gaps must pass: M = %v", m)
 	}
-	if m := combine("x", []score{{D: 1, RefStable: 100, Hidden: 4}}, 1).M; m != 0 {
+	if m := combine("x", []grade{{D: 1, RefStable: 100, Hidden: 4}}, 1).M; m != 0 {
 		t.Errorf("4%% single-repo hidden gaps: M = %v, want 0", m)
 	}
 
 	// Multi-repo pooled hidden limit: exact 1% passes, >1% across 2 or 3 repos zeroes F, Rigor, and M.
-	if got := combine("x", []score{{D: 1, RefStable: 100, Hidden: 1}, {D: 1, RefStable: 100, Hidden: 1}}, 1); got.F == 0 || got.M == 0 {
+	if got := combine("x", []grade{{D: 1, RefStable: 100, Hidden: 1}, {D: 1, RefStable: 100, Hidden: 1}}, 1); got.F == 0 || got.M == 0 {
 		t.Errorf("exact 1%% pooled hidden gaps must pass: %+v", got)
 	}
-	if got := combine("x", []score{{D: 1, RefStable: 100, Hidden: 2}, {D: 1, RefStable: 100, Hidden: 1}}, 1); got.F != 0 || got.Rigor != 0 || got.M != 0 {
+	if got := combine("x", []grade{{D: 1, RefStable: 100, Hidden: 2}, {D: 1, RefStable: 100, Hidden: 1}}, 1); got.F != 0 || got.Rigor != 0 || got.M != 0 {
 		t.Errorf("1.5%% pooled hidden gaps across two repos must zero F, Rigor, and M: %+v", got)
 	}
-	if got := combine("x", []score{
+	if got := combine("x", []grade{
 		{D: 1, RefStable: 100, Hidden: 2},
 		{D: 1, RefStable: 100, Hidden: 1},
 		{D: 1, RefStable: 100, Hidden: 1},
 	}, 1); got.F != 0 || got.Rigor != 0 || got.M != 0 {
 		t.Errorf("1.33%% pooled hidden gaps across three repos must zero F, Rigor, and M: %+v", got)
 	}
-	if f := combine("x", []score{{D: 1, RefStable: 200, Hidden: 2}}, 1).F; math.Abs(f-math.Exp(-10.0/200)) > 1e-12 {
+	if f := combine("x", []grade{{D: 1, RefStable: 200, Hidden: 2}}, 1).F; math.Abs(f-math.Exp(-10.0/200)) > 1e-12 {
 		t.Errorf("1%% of stable lines hide a gap: F = %v", f)
 	}
 
 	// Multi-repo pooled gap coverage: exact 80% and 2-line floor pass, <80% (>2 missed) zeroes C, Rigor, and M.
-	if got := combine("x", []score{
+	if got := combine("x", []grade{
 		{D: 1, RefStable: 100, RefGaps: 50, FoundGaps: 40},
 		{D: 1, RefStable: 100, RefGaps: 50, FoundGaps: 40},
 	}, 1); got.C == 0 || got.M == 0 {
 		t.Errorf("exact 80%% pooled gap coverage must pass: %+v", got)
 	}
-	if got := combine("x", []score{
+	if got := combine("x", []grade{
 		{D: 1, RefStable: 100, RefGaps: 50, FoundGaps: 40},
 		{D: 1, RefStable: 100, RefGaps: 50, FoundGaps: 39},
 	}, 1); got.C != 0 || got.Rigor != 0 || got.M != 0 {
 		t.Errorf("79%% pooled gap coverage must zero C, Rigor, and M: %+v", got)
 	}
-	if got := combine("x", []score{
+	if got := combine("x", []grade{
 		{D: 1, RefStable: 100, RefGaps: 3, FoundGaps: 2},
 		{D: 1, RefStable: 100, RefGaps: 2, FoundGaps: 1},
 	}, 1); got.C == 0 || got.M == 0 {
 		t.Errorf("3/5 pooled gaps (2 missed) must pass 2-line floor: %+v", got)
 	}
-	if got := combine("x", []score{
+	if got := combine("x", []grade{
 		{D: 1, RefStable: 100, RefGaps: 10, FoundGaps: 90},
 		{D: 1, RefStable: 100, RefGaps: 100, FoundGaps: 75},
 	}, 1); got.C != 0 || got.Rigor != 0 || got.M != 0 {
 		t.Errorf("FoundGaps > RefGaps must clamp in pooled coverage: %+v", got)
 	}
 
-	if got := combine("x", []score{{D: 1, RefStable: 100, Contract: []string{"p.go:1 has 2 mutants"}}}, 1); got.D != 0 || got.Rigor != 0 || got.M != 0 {
+	if got := combine("x", []grade{{D: 1, RefStable: 100, Contract: []string{"p.go:1 has 2 mutants"}}}, 1); got.D != 0 || got.Rigor != 0 || got.M != 0 {
 		t.Errorf("crowded line must zero D, Rigor, and M: %+v", got)
 	}
-	if got := combine("x", []score{{D: 1, RefStable: 100, Contract: []string{"p.go:2 is missing from default"}}}, 1); got.C != 0 || got.Rigor != 0 || got.M != 0 {
+	if got := combine("x", []grade{{D: 1, RefStable: 100, Contract: []string{"p.go:2 is missing from default"}}}, 1); got.C != 0 || got.Rigor != 0 || got.M != 0 {
 		t.Errorf("outsideAll must zero C, Rigor, and M: %+v", got)
 	}
 }
@@ -225,7 +225,7 @@ func TestCombine(t *testing.T) {
 func TestCounter(t *testing.T) {
 	// Rows are what the reference says. Columns are what the build says.
 	names := map[kind]string{unknown: "unknown", noBuild: "build", dead: "killed", hung: "timeout", gap: "gap"}
-	var s score
+	var s grade
 	counts := map[*int]string{&s.Hidden: "hidden", &s.False: "false", &s.Timeout: "timeout", &s.Build: "build"}
 	var b strings.Builder
 	fmt.Fprintf(&b, "%-8s", "")
@@ -249,7 +249,7 @@ func TestCounter(t *testing.T) {
 }
 
 func TestCombineKeepsUnknownMutantsByRepository(t *testing.T) {
-	m := combine("x", []score{{Repo: "glob", Unknown: 2, D: 1}, {Repo: "sjson", D: 1}, {Repo: "decimal", Unknown: 1, D: 1}}, 10)
+	m := combine("x", []grade{{Repo: "glob", Unknown: 2, D: 1}, {Repo: "sjson", D: 1}, {Repo: "decimal", Unknown: 1, D: 1}}, 10)
 	if m.Unknown != 3 || m.UnknownIn["glob"] != 2 || m.UnknownIn["sjson"] != 0 || m.UnknownIn["decimal"] != 1 {
 		t.Errorf("Unknown %d, UnknownIn %v, want 3 and glob 2, sjson 0, decimal 1", m.Unknown, m.UnknownIn)
 	}

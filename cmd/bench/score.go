@@ -3,6 +3,7 @@ package main
 import (
 	"cmp"
 	"fmt"
+	"math"
 	"math/rand/v2"
 	"path"
 	"slices"
@@ -264,13 +265,31 @@ type metric struct {
 	unknownKeys map[string]bool
 }
 
-// combine evaluates per-repository scores through pkg/themetric.
+const (
+	corpusHiddenScale   = 100
+	maxCorpusMissGapPct = 20
+	minCorpusGapFloor   = 2
+)
+
+// combine evaluates each repository with pkg/themetric and aggregates the
+// corpus with geometric means and pooled hidden-gap and gap-coverage limits.
 func combine(bin string, scores []score, seconds float64) metric {
 	unknown := 0
 	unknownIn := map[string]int{}
 	unknownKeys := map[string]bool{}
-	var broken []string
-	runs := make([]themetric.Run, 0, len(scores))
+	var (
+		broken         []string
+		rigorScores    = make([]float64, 0, len(scores))
+		detectScores   = make([]float64, 0, len(scores))
+		coverageScores = make([]float64, 0, len(scores))
+		fidelityScores = make([]float64, 0, len(scores))
+		speedScores    = make([]float64, 0, len(scores))
+		totalScores    = make([]float64, 0, len(scores))
+		totalStable    int
+		totalHidden    int
+		totalRefGaps   int
+		totalFoundGaps int
+	)
 	for _, s := range scores {
 		for _, c := range s.Contract {
 			broken = append(broken, s.Repo+": "+c)
@@ -280,13 +299,13 @@ func combine(bin string, scores []score, seconds float64) metric {
 		for _, uk := range s.unknownKeys {
 			unknownKeys[uk] = true
 		}
-		crowd, outside := splitContracts(s.Contract)
-		runs = append(runs, themetric.Run{
-			Name:            s.Repo,
+		crowdedLines, outsideAll := splitContracts(s.Contract)
+		stable := cmp.Or(s.RefStable, s.Stable)
+		evaluated := themetric.Evaluate(themetric.Run{
 			D:               s.D,
-			Crowded:         crowd,
-			OutsideAll:      outside,
-			RefStable:       cmp.Or(s.RefStable, s.Stable),
+			Crowded:         crowdedLines,
+			OutsideAll:      outsideAll,
+			RefStable:       stable,
 			RefGaps:         s.RefGaps,
 			FoundGaps:       s.FoundGaps,
 			Hidden:          s.Hidden,
@@ -297,23 +316,61 @@ func combine(bin string, scores []score, seconds float64) metric {
 			WallSeconds:     s.wall,
 			BaseWallSeconds: s.baseWall,
 		})
+		rigorScores = append(rigorScores, evaluated.At(themetric.Rigor).Score())
+		detectScores = append(detectScores, evaluated.At(themetric.Detection).Score())
+		coverageScores = append(coverageScores, evaluated.At(themetric.Coverage).Score())
+		fidelityScores = append(fidelityScores, evaluated.At(themetric.Fidelity).Score())
+		speedScores = append(speedScores, evaluated.At(themetric.Speed).Score())
+		totalScores = append(totalScores, evaluated.Score())
+
+		totalStable += max(stable, 0)
+		totalHidden += max(s.Hidden, 0)
+		refGaps := max(s.RefGaps, 0)
+		totalRefGaps += refGaps
+		totalFoundGaps += min(max(s.FoundGaps, 0), refGaps)
 	}
-	ev := themetric.Combine(runs...)
+	rigorScore := geomean(rigorScores)
+	coverageScore := geomean(coverageScores)
+	fidelityScore := geomean(fidelityScores)
+	totalScore := geomean(totalScores)
+	if len(scores) >= 2 {
+		if totalHidden*corpusHiddenScale > totalStable {
+			fidelityScore = 0
+			rigorScore = 0
+			totalScore = 0
+		}
+		if (totalRefGaps-totalFoundGaps)*100 > max(totalRefGaps*maxCorpusMissGapPct, minCorpusGapFloor*100) {
+			coverageScore = 0
+			rigorScore = 0
+			totalScore = 0
+		}
+	}
 	return metric{
 		Bin:         bin,
-		Rigor:       ev.Rigor,
-		D:           ev.Detection,
-		C:           ev.Coverage,
+		Rigor:       rigorScore,
+		D:           geomean(detectScores),
+		C:           coverageScore,
 		R:           -1,
-		F:           ev.Fidelity,
-		S:           ev.Speed,
+		F:           fidelityScore,
+		S:           geomean(speedScores),
 		T:           seconds,
-		M:           ev.Score,
+		M:           totalScore,
 		Unknown:     unknown,
 		UnknownIn:   unknownIn,
 		Contract:    broken,
 		unknownKeys: unknownKeys,
 	}
+}
+
+func geomean(values []float64) float64 {
+	if len(values) == 0 {
+		return 0
+	}
+	var logSum float64
+	for _, value := range values {
+		logSum += math.Log(value)
+	}
+	return math.Exp(logSum / float64(len(values)))
 }
 
 func splitContracts(contracts []string) (crowded, outsideAll []string) {

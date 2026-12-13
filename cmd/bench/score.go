@@ -8,8 +8,8 @@ import (
 	"strings"
 
 	"github.com/ibrhmkoz/alel/pkg/adequacy"
-	"github.com/ibrhmkoz/alel/pkg/benchmetric"
 	"github.com/ibrhmkoz/alel/pkg/matrix"
+	"github.com/ibrhmkoz/alel/pkg/themetric"
 )
 
 // Weights of verdict errors by what each costs a developer. A hidden gap is a
@@ -239,9 +239,10 @@ func (ref *reference) grade(repo string, vs []verdict, seeds int) score {
 }
 
 type metric struct {
-	Bin string  `json:"bin"`
-	D   float64 `json:"d"`
-	C   float64 `json:"c"`
+	Bin   string  `json:"bin"`
+	Rigor float64 `json:"rigor"`
+	D     float64 `json:"d"`
+	C     float64 `json:"c"`
 	// R is R_5 over the real faults, or -1 when none were run. A
 	// diagnostic. It rewards reporting fewer survivors whatever they are
 	// (measurements §21). M does not use it.
@@ -262,13 +263,13 @@ type metric struct {
 	unknownKeys map[string]bool
 }
 
-// combine evaluates per-repository scores through pkg/benchmetric (M v4).
+// combine evaluates per-repository scores through pkg/themetric.
 func combine(bin string, scores []score, seconds float64) metric {
 	unknown := 0
 	unknownIn := map[string]int{}
 	unknownKeys := map[string]bool{}
 	var broken []string
-	runs := make([]benchmetric.RepoRun, 0, len(scores))
+	runs := make([]themetric.RepoRun, 0, len(scores))
 	for _, s := range scores {
 		for _, c := range s.Contract {
 			broken = append(broken, s.Repo+": "+c)
@@ -278,9 +279,12 @@ func combine(bin string, scores []score, seconds float64) metric {
 		for _, uk := range s.unknownKeys {
 			unknownKeys[uk] = true
 		}
-		runs = append(runs, benchmetric.RepoRun{
+		crowd, outside := splitContracts(s.Contract)
+		runs = append(runs, themetric.RepoRun{
 			Repo:            s.Repo,
 			D:               s.D,
+			Crowded:         crowd,
+			OutsideAll:      outside,
 			Stable:          s.Stable,
 			RefStable:       s.RefStable,
 			RefGaps:         s.RefGaps,
@@ -292,17 +296,17 @@ func combine(bin string, scores []score, seconds float64) metric {
 			Unknown:         s.Unknown,
 			WallSeconds:     s.wall,
 			BaseWallSeconds: s.baseWall,
-			Contracts:       s.Contract,
 		})
 	}
-	ev := benchmetric.Evaluate(runs)
+	ev := themetric.Evaluate(runs)
 	return metric{
 		Bin:         bin,
-		D:           ev.DetectionUtility,
-		C:           ev.CoverageUtility,
+		Rigor:       ev.Rigor,
+		D:           ev.Detection,
+		C:           ev.Coverage,
 		R:           -1,
-		F:           ev.FidelityUtility,
-		S:           ev.SpeedUtility,
+		F:           ev.Fidelity,
+		S:           ev.Speed,
 		T:           seconds,
 		M:           ev.Score,
 		Unknown:     unknown,
@@ -310,4 +314,15 @@ func combine(bin string, scores []score, seconds float64) metric {
 		Contract:    broken,
 		unknownKeys: unknownKeys,
 	}
+}
+
+func splitContracts(contracts []string) (crowded, outsideAll []string) {
+	for _, c := range contracts {
+		if strings.HasSuffix(c, " mutants") {
+			crowded = append(crowded, c)
+		} else {
+			outsideAll = append(outsideAll, c)
+		}
+	}
+	return crowded, outsideAll
 }

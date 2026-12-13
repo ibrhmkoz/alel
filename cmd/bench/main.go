@@ -1,6 +1,6 @@
 // Command bench scores builds of the mutant command on the corpus with one
 // number, M. The formula is in score.go and the method in
-// docs/research/the-metric.md.
+// docs/metric.md.
 //
 //	bench base=/tmp/mutant-main new=/tmp/mutant-branch
 //
@@ -32,7 +32,7 @@ import (
 	"github.com/ibrhmkoz/alel/pkg/ndjson"
 )
 
-// repos is the corpus of M v2..v4. M v1 (to 2026-11-24) ran the first six.
+// repos is the 10-repository benchmark corpus.
 var repos = []string{"glob", "go-humanize", "go-version", "semver", "shlex", "uuid", "bloom", "sjson", "decimal", "xstrings"}
 
 // defaultNoise is the band where two runs of one build can differ (ROADMAP,

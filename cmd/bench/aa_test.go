@@ -78,14 +78,3 @@ G             3   2.082   1.667   4.000    1.483       -
 T             3   2.019   2.854   5.015    2.251       -
 `)
 }
-
-func TestMetricMarginUsesMeasuredTimeNoise(t *testing.T) {
-	uv := uvOrSkip(t)
-	cmd := exec.CommandContext(t.Context(), uv, "run", "python", "-I", "-c",
-		"import sys; sys.path.insert(0, '../../docs'); import the_metric; print(round(the_metric.paired_time_sigma(), 5))")
-	out, err := cmd.Output()
-	if err != nil {
-		t.Fatal(err)
-	}
-	assert.EqualText(t, string(out), "0.01113\n")
-}

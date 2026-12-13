@@ -11,21 +11,14 @@ into `cmd/alel`, and keep the measurement in the notebook.
 
 ## The metric
 
-Changes to `cmd/mutant` and what it runs are judged by one number,
-`M = D · F · ((T0 + 2) / (T + 2))^0.18`, from `cmd/bench`:
+Changes to `cmd/alel` and what it runs are judged by one number,
+`M = Rigor^0.80 * Speed^0.20` (`pkg/themetric`, [`docs/metric.md`](docs/metric.md)):
 
-- **D**, detection: the dominator score (Kurtz, Ammann et al., FSE 2016)
-  of tests written until every mutant the build reports is dead,
-  simulated on the exhaustive matrices of `docs/data`; geometric mean
-  over the ten libraries, so giving up on one gives up everything.
-- **F**, verdict fidelity: one minus weighted errors per mutant the two
-  exhaustive runs (`data`, `data-rerun`) agree on. A hidden gap costs 5,
-  a false gap or a mutant that no longer builds 2, a kill reported as a
-  timeout 0.5.
-- **T**, cost: summed wall seconds on the ten libraries, `-j 8`, cold
-  verdict cache, the median of 3 reps, builds run in turns.
-- **0.18** prices speed: twice as fast makes up for 11.7% less `D · F`
-  and no more. T0 = 876 s, the naive exhaustive runner, scores M = 1.
+- **Rigor**: `harmonic(Detection, Fidelity) * Coverage^0.30`. Each leaf
+  normalizes raw counts and red-line cliffs to `[0, 1]` at its boundary
+  and aggregates across the ten libraries via geometric mean.
+- **Speed**: geometric mean of per-repository `1 / (1 + Wall / BaseWall)`
+  (`0` above `2.5x` slowdown when `BaseWall >= 1s`).
 
 **The gate** (`make bench`, `.github/workflows/bench.yml`, ADR-0011) runs
 for a PR that changes what makes or runs mutants. It builds the base and

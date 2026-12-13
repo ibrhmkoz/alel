@@ -9,9 +9,7 @@ import (
 	"github.com/ibrhmkoz/alel/pkg/assert"
 )
 
-// The metric's contracts (docs/research/the-metric.md §7). Each Attack test
-// ports one row of the attack table in docs/research/m-v3-abuse.md and
-// docs/the_metric_claude_data.py. The gate must fail the build whatever M says.
+// Contract checks encapsulated at the Detection and Coverage boundaries (docs/metric.md).
 
 func TestGradeNamesLinesWithMoreThanOneMutant(t *testing.T) {
 	ref := newReference("example.com/m", refMatrix(false), refMatrix(true))
@@ -300,7 +298,7 @@ func TestCLIChecksTheUntimedRepAgainstAll(t *testing.T) {
 	}
 	var stdout, stderr strings.Builder
 	code := cli(t.Context(), []string{"-corpus", corpus, "-ref", ref, "-rerun", rerun, "-repos", "m", "-reps", "1", "-j", "1", "-seeds", "1", "-confirm-reps", "0", "-contract-repos", "m", "base=" + baseBin, "early=" + bin}, &stdout, &stderr)
-	if code != 3 || !strings.Contains(stdout.String(), "contract broken (m: sub/s.go:4 is missing from default)") {
+	if code != 3 || !strings.Contains(stdout.String(), "early  M = 0.0000") || !strings.Contains(stdout.String(), "contract broken (m: sub/s.go:4 is missing from default)") {
 		t.Errorf("exit %d: %s%s", code, stdout.String(), stderr.String())
 	}
 }

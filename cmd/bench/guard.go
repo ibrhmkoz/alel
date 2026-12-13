@@ -15,7 +15,7 @@ import (
 var judge = []string{
 	"cmd/bench/",
 	"pkg/adequacy/",
-	"pkg/benchmetric/",
+	"pkg/themetric/",
 	"pkg/matrix/",
 	"pkg/ndjson/",
 	"docs/data",

@@ -8,7 +8,7 @@ import (
 )
 
 // A broken contract fails the gate whatever M says. A build can raise M that way
-// without finding more test gaps (docs/research/the-metric.md §7).
+// without finding more test gaps (docs/metric.md).
 
 // site is a line of a file. The file is spelled as the reference reads it:
 // "./p.go" and "x/../p.go" are p.go, as in toolKey. A raw name would let a

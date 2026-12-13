@@ -10,7 +10,7 @@ import (
 )
 
 // These tests hold the contracts that the metric leans on
-// (docs/research/the-metric.md §7, step 1). cmd/bench scores a run's output.
+// (docs/metric.md). cmd/bench scores a run's output.
 // A build that breaks one can raise M without finding more test gaps.
 
 const flakyFixture = "../../pkg/mutate/testdata"

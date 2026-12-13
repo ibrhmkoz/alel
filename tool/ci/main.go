@@ -51,7 +51,7 @@ var steps = map[string]step{
 	"load": {alone: true, cmd: argv([]string{"PETEK_LOAD=1"},
 		"go", "test", "-count=1", "-race", "-timeout", "40m", "-run", "TestLoad$", "-v", "./pkg/petek")},
 	"aa": {alone: true, cmd: argv([]string{"AA_REQUIRE_UV=1"},
-		"go", "test", "-count=1", "-run", "TestAANoiseTable|TestMetricMarginUsesMeasuredTimeNoise", "./cmd/bench")},
+		"go", "test", "-count=1", "-run", "TestAANoiseTable", "./cmd/bench")},
 }
 
 var groups = map[string][]string{

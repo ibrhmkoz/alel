@@ -158,14 +158,20 @@ func TestCombine(t *testing.T) {
 	if f := combine("x", []score{{D: 1}}, 1).F; f != 0 {
 		t.Errorf("no stable mutant reported: F = %v, want 0", f)
 	}
-	if f := combine("x", []score{{D: 1, RefStable: 100, False: 10}}, 1).F; math.Abs(f-0.8) > 1e-12 {
-		t.Errorf("10 false gaps in 100 stable lines: F = %v, want 0.8", f)
+	if f := combine("x", []score{{D: 1, RefStable: 100, False: 10}}, 1).F; math.Abs(f-math.Exp(-0.20)) > 1e-12 {
+		t.Errorf("10 false gaps in 100 stable lines: F = %v, want exp(-0.20)", f)
 	}
 	if m := combine("x", []score{{D: 1, RefStable: 200, Hidden: 3}}, 1).M; m != 0 {
 		t.Errorf("1.5%% of stable lines hide a gap: M = %v, want 0", m)
 	}
-	if f := combine("x", []score{{D: 1, RefStable: 200, Hidden: 2}}, 1).F; math.Abs(f-(1-10.0/200)) > 1e-12 {
+	if f := combine("x", []score{{D: 1, RefStable: 200, Hidden: 2}}, 1).F; math.Abs(f-math.Exp(-10.0/200)) > 1e-12 {
 		t.Errorf("1%% of stable lines hide a gap: F = %v", f)
+	}
+	if got := combine("x", []score{{D: 1, RefStable: 100, Contract: []string{"p.go:1 has 2 mutants"}}}, 1); got.D != 0 || got.Rigor != 0 || got.M != 0 {
+		t.Errorf("crowded line must zero D, Rigor, and M: %+v", got)
+	}
+	if got := combine("x", []score{{D: 1, RefStable: 100, Contract: []string{"p.go:2 is missing from default"}}}, 1); got.C != 0 || got.Rigor != 0 || got.M != 0 {
+		t.Errorf("outsideAll must zero C, Rigor, and M: %+v", got)
 	}
 }
 

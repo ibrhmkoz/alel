@@ -13,7 +13,7 @@ import (
 
 func TestMachine(t *testing.T) {
 	if os.Getenv("BOXD_E2E") == "" {
-		t.Skip("set BOXD_E2E=1 to make a boxd machine; see make e2e")
+		t.Skip("set BOXD_E2E=1 to make a boxd machine; see README.md, Development")
 	}
 	ctx := t.Context()
 	// A run that died halfway leaves boxd-e2e behind.

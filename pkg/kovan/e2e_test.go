@@ -18,7 +18,7 @@ import (
 
 func TestClaudeOnARealVM(t *testing.T) {
 	if os.Getenv("KOVAN_E2E") == "" {
-		t.Skip("set KOVAN_E2E=1 to make a boxd VM; see make e2e")
+		t.Skip("set KOVAN_E2E=1 to make a boxd VM; see README.md, Development")
 	}
 	ctx := t.Context()
 	cfg := petek.Config{Snapshot: "alel-base", TTL: "1h", Dir: "/home/boxd/alel"}

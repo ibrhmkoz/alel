@@ -20,7 +20,7 @@ import (
 
 func TestOnARealVM(t *testing.T) {
 	if os.Getenv("PETEK_E2E") == "" {
-		t.Skip("set PETEK_E2E=1 to make a boxd VM; see make e2e")
+		t.Skip("set PETEK_E2E=1 to make a boxd VM; see README.md, Development")
 	}
 	ctx := t.Context()
 	cfg := petek.Config{
@@ -368,7 +368,7 @@ func TestOnARealVM(t *testing.T) {
 
 func TestListRemovesOrphanHost(t *testing.T) {
 	if os.Getenv("PETEK_E2E") == "" {
-		t.Skip("set PETEK_E2E=1; see make e2e")
+		t.Skip("set PETEK_E2E=1; see README.md, Development")
 	}
 	// A Rex host alone stands in for a VM that boxd deleted for its TTL.
 	ctx := t.Context()
@@ -399,7 +399,7 @@ func TestListRemovesOrphanHost(t *testing.T) {
 
 func TestFindTabWaitsForABootingVM(t *testing.T) {
 	if os.Getenv("PETEK_E2E") == "" {
-		t.Skip("set PETEK_E2E=1 to make a boxd VM; see make e2e")
+		t.Skip("set PETEK_E2E=1 to make a boxd VM; see README.md, Development")
 	}
 	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Minute)
 	defer cancel()

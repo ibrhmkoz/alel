@@ -12,8 +12,8 @@ import (
 	"github.com/ibrhmkoz/alel/pkg/assert"
 )
 
-// uvOrSkip finds uv, which runs the DuckDB scripts. make aa sets
-// AA_REQUIRE_UV=1 to fail instead of skip. make ci runs tests with a fixed PATH
+// uvOrSkip finds uv, which runs the DuckDB scripts. AA_REQUIRE_UV=1 makes
+// it fail instead of skip. make ci runs tests with a fixed PATH
 // and no uv. A skip there would hide a broken script.
 func uvOrSkip(t *testing.T) string {
 	t.Helper()
@@ -22,7 +22,7 @@ func uvOrSkip(t *testing.T) string {
 		if os.Getenv("AA_REQUIRE_UV") == "1" {
 			t.Fatal("uv is not installed")
 		}
-		t.Skip("uv is not installed; make aa runs this test")
+		t.Skip("uv is not installed; set AA_REQUIRE_UV=1 to fail instead")
 	}
 	return path
 }

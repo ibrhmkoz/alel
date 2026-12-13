@@ -25,7 +25,7 @@ var echo = []string{"sh", "-c", `
 
 func TestTalkToAProgram(t *testing.T) {
 	if os.Getenv("REX_E2E") == "" {
-		t.Skip("set REX_E2E=1 to open a session in this machine's Rex; see make e2e")
+		t.Skip("set REX_E2E=1 to open a session in this machine's Rex; see README.md, Development")
 	}
 	ctx := t.Context()
 	dir := t.TempDir()
@@ -177,7 +177,7 @@ func TestTalkToAProgram(t *testing.T) {
 
 func TestExists(t *testing.T) {
 	if os.Getenv("REX_E2E") == "" {
-		t.Skip("set REX_E2E=1; see make e2e")
+		t.Skip("set REX_E2E=1; see README.md, Development")
 	}
 	ctx := t.Context()
 	s, err := rex.Local().NewSession(ctx, "rex-test-exists", t.TempDir())
@@ -221,7 +221,7 @@ func TestExists(t *testing.T) {
 
 func TestSilentProgram(t *testing.T) {
 	if os.Getenv("REX_E2E") == "" {
-		t.Skip("set REX_E2E=1; see make e2e")
+		t.Skip("set REX_E2E=1; see README.md, Development")
 	}
 	ctx := t.Context()
 	dir := t.TempDir()
@@ -258,7 +258,7 @@ func TestSilentProgram(t *testing.T) {
 
 func TestEnsureSessionAtOnce(t *testing.T) {
 	if os.Getenv("REX_E2E") == "" {
-		t.Skip("set REX_E2E=1 to open a session in this machine's Rex; see make e2e")
+		t.Skip("set REX_E2E=1 to open a session in this machine's Rex; see README.md, Development")
 	}
 	ctx := t.Context()
 	dir := t.TempDir()
@@ -296,7 +296,7 @@ func TestEnsureSessionAtOnce(t *testing.T) {
 
 func TestHostsAtOnce(t *testing.T) {
 	if os.Getenv("REX_E2E") == "" {
-		t.Skip("set REX_E2E=1; see make e2e")
+		t.Skip("set REX_E2E=1; see README.md, Development")
 	}
 	ctx := t.Context()
 	t.Cleanup(func() {

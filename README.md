@@ -120,6 +120,10 @@ Defaults come from measurements on 10 libraries and 3 services (`uv run marimo r
 ```sh
 mise trust && mise install   # once per clone
 make ci                      # vet, golangci-lint, tests, then alel on the diff vs main
+# Real Rex and boxd. -p 1: each package makes a VM, and a no-payment org has two slots.
+REX_E2E=1 BOXD_E2E=1 PETEK_E2E=1 KOVAN_E2E=1 go test -count=1 -race -p 1 ./pkg/rex ./pkg/boxd ./pkg/petek ./pkg/kovan
+PETEK_LOAD=1 go test -count=1 -race -timeout 40m -run 'TestLoad$' -v ./pkg/petek   # petek under load, on real VMs
+AA_REQUIRE_UV=1 go test -count=1 -run TestAANoiseTable ./cmd/bench                  # the DuckDB scripts in docs/
 uv run marimo run docs/measurements.py   # the marimo notebook in docs/
 ```
 

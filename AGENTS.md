@@ -42,7 +42,7 @@ assert.Prints(t, info, `
 
 ## Code that composes external tools: test against the real tools
 
-When a package only composes CLIs (boxd, rex, ssh), don't put interfaces and fakes in front of them: the interfaces mirror the CLIs and the fakes only test themselves. Call the commands directly and test against the real tools in an e2e test behind an env var (see `pkg/petek/e2e_test.go`, `go run ./tool/ci e2e`). Keep only the parts that need no tool (validation, formatting) as fast tests.
+When a package only composes CLIs (boxd, rex, ssh), don't put interfaces and fakes in front of them: the interfaces mirror the CLIs and the fakes only test themselves. Call the commands directly and test against the real tools in an e2e test behind an env var (see `pkg/petek/e2e_test.go` and the e2e command in README.md, Development). Keep only the parts that need no tool (validation, formatting) as fast tests.
 
 ## Naming: spell words out, avoid cryptic abbreviations
 

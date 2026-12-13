@@ -32,7 +32,7 @@ var fakeProgram = []string{"sh", "-c", `
 
 func TestLoad(t *testing.T) {
 	if os.Getenv("PETEK_LOAD") == "" {
-		t.Skip("set PETEK_LOAD=1 to load real VMs; see make load")
+		t.Skip("set PETEK_LOAD=1 to load real VMs; see README.md, Development")
 	}
 	// It takes both of boxd's machine slots and about ten minutes.
 	// PETEK_LOAD_SEED draws the same calls again. PETEK_LOAD_HISTORY says

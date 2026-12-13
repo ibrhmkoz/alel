@@ -1,16 +1,9 @@
-// Command ci runs the repository's checks and test suites.
+// Command ci runs vet, golangci, commentlint, repolint and the tests side by
+// side. Then it runs alel on the lines changed since BASE, with FLAGS added.
 //
-//	go run ./tool/ci [step ...]
+//	go run ./tool/ci
 //
-// With no step it runs check, then mutate. The steps given run one by one:
-//
-//	check        vet, golangci, commentlint, repolint and test, side by side
-//	mutate       alel on the lines changed since BASE, with FLAGS added
-//	e2e          pkg/rex, pkg/boxd, pkg/petek and pkg/kovan against real Rex and boxd
-//	load         petek's commands from several workers, with faults, on real VMs
-//	aa           the DuckDB scripts under docs/ against their tests (needs uv)
-//
-// check prints each step's output whole when it ends. The rest stream.
+// The checks print each one's output whole when it ends. mutate streams.
 package main
 
 import (
@@ -35,7 +28,7 @@ func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
 	defer stop()
 
-	steps := []task.Task{
+	ci := task.Sequence("ci",
 		task.Parallel("check",
 			task.Cmd("vet", "go", "vet", "./..."),
 			task.Cmd("golangci", "golangci-lint", "run", "./..."),
@@ -43,42 +36,12 @@ func main() {
 			task.Task{Name: "repolint", Run: lintRepo},
 			task.Task{Name: "test", Run: test},
 		),
-		{Name: "mutate", Run: mutate},
-		// -p 1: each package makes a VM, and a no-payment org has two slots.
-		goTest("e2e", []string{"REX_E2E=1", "BOXD_E2E=1", "PETEK_E2E=1", "KOVAN_E2E=1"},
-			"-count=1", "-race", "-p", "1", "./pkg/rex", "./pkg/boxd", "./pkg/petek", "./pkg/kovan"),
-		goTest("load", []string{"PETEK_LOAD=1"},
-			"-count=1", "-race", "-timeout", "40m", "-run", "TestLoad$", "-v", "./pkg/petek"),
-		goTest("aa", []string{"AA_REQUIRE_UV=1"},
-			"-count=1", "-run", "TestAANoiseTable", "./cmd/bench"),
-	}
-
-	names := os.Args[1:]
-	if len(names) == 0 {
-		names = []string{"check", "mutate"}
-	}
-	var picked []task.Task
-	for _, name := range names {
-		i := slices.IndexFunc(steps, func(s task.Task) bool { return s.Name == name })
-		if i < 0 {
-			fmt.Fprintf(os.Stderr, "ci: no step %q\n", name)
-			os.Exit(2)
-		}
-		picked = append(picked, steps[i])
-	}
-	if err := task.Sequence("ci", picked...).Run(ctx, os.Stdout); err != nil {
+		task.Task{Name: "mutate", Run: mutate},
+	)
+	if err := ci.Run(ctx, os.Stdout); err != nil {
 		fmt.Fprintln(os.Stderr, "ci:", err)
 		os.Exit(1)
 	}
-}
-
-// goTest runs go test with args and env added to the environment.
-func goTest(name string, env []string, args ...string) task.Task {
-	return task.Task{Name: name, Run: func(ctx context.Context, w io.Writer) error {
-		cmd := exec.CommandContext(ctx, "go", append([]string{"test"}, args...)...)
-		cmd.Env = append(os.Environ(), env...)
-		return command.Show(w, cmd)
-	}}
 }
 
 func lintComments(_ context.Context, w io.Writer) error {

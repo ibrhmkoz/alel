@@ -1,6 +1,7 @@
 package main
 
 import (
+	"cmp"
 	"fmt"
 	"math/rand/v2"
 	"path"
@@ -269,7 +270,7 @@ func combine(bin string, scores []score, seconds float64) metric {
 	unknownIn := map[string]int{}
 	unknownKeys := map[string]bool{}
 	var broken []string
-	runs := make([]themetric.RepoRun, 0, len(scores))
+	runs := make([]themetric.Run, 0, len(scores))
 	for _, s := range scores {
 		for _, c := range s.Contract {
 			broken = append(broken, s.Repo+": "+c)
@@ -280,13 +281,12 @@ func combine(bin string, scores []score, seconds float64) metric {
 			unknownKeys[uk] = true
 		}
 		crowd, outside := splitContracts(s.Contract)
-		runs = append(runs, themetric.RepoRun{
-			Repo:            s.Repo,
+		runs = append(runs, themetric.Run{
+			Name:            s.Repo,
 			D:               s.D,
 			Crowded:         crowd,
 			OutsideAll:      outside,
-			Stable:          s.Stable,
-			RefStable:       s.RefStable,
+			RefStable:       cmp.Or(s.RefStable, s.Stable),
 			RefGaps:         s.RefGaps,
 			FoundGaps:       s.FoundGaps,
 			Hidden:          s.Hidden,
@@ -298,7 +298,7 @@ func combine(bin string, scores []score, seconds float64) metric {
 			BaseWallSeconds: s.baseWall,
 		})
 	}
-	ev := themetric.Evaluate(runs)
+	ev := themetric.Combine(runs...)
 	return metric{
 		Bin:         bin,
 		Rigor:       ev.Rigor,

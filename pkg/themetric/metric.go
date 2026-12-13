@@ -1,6 +1,6 @@
-// Package themetric scores alel benchmark runs with a pure Metric Tree.
-// Every leaf maps raw measurements and red-line cliffs to [0, 1] at its boundary.
-// Parent nodes compose [0, 1] children with zero-preserving operators.
+// Package themetric scores alel runs with a pure Metric Tree.
+// Evaluate scores a single Run (Run -> Evaluation) without loops.
+// Combine aggregates multiple Runs via geometric mean and suite-wide ceilings.
 package themetric
 
 import (
@@ -18,16 +18,16 @@ const (
 	weightUnknown = 2.0
 
 	// Red-line ceilings use integer percentages on raw counts.
-	maxGlobalHiddenPct    = 1
-	maxRepoHiddenPct      = 3
-	maxRepoUnknownPct     = 5
-	maxGlobalMissGapPct   = 20
-	maxRepoMissGapPct     = 25
-	maxRepoErrorBudgetPct = 20
-	minGapFloorLines      = 2
-	minUnknownFloor       = 1
+	maxTotalHiddenPct    = 1
+	maxRunHiddenPct      = 3
+	maxRunUnknownPct     = 5
+	maxTotalMissGapPct   = 20
+	maxRunMissGapPct     = 25
+	maxRunErrorBudgetPct = 20
+	minGapFloorLines     = 2
+	minUnknownFloor      = 1
 
-	maxRepoSlowdown      = 2.5
+	maxRunSlowdown       = 2.5
 	slowdownFloorSeconds = 1.0
 
 	// Standalone runs use 30s as the 0.50 midpoint when BaseWallSeconds is 0.
@@ -39,14 +39,13 @@ const (
 	weightCoverage = 0.30
 )
 
-// RepoRun holds raw atomic measurements for one repository in a benchmark run.
-type RepoRun struct {
-	Repo            string
+// Run holds raw atomic measurements for one target (test suite, package, or repo).
+type Run struct {
+	Name            string
 	D               float64  // dominator detection score in [0, 1]
 	Crowded         []string // lines with more than one reported mutant
 	OutsideAll      []string // lines where default mode diverges from -all
-	Stable          int      // reported mutants where reference runs agree
-	RefStable       int      // reference stable lines (0 falls back to Stable)
+	RefStable       int      // reference stable lines
 	RefGaps         int      // reference pure-gap lines
 	FoundGaps       int      // reference pure-gap lines reported as gaps
 	Hidden          int      // gaps reported as killed, timeout, or build error
@@ -74,15 +73,56 @@ type Evaluation struct {
 	Reasons   []string // boundary cliffs that returned 0
 }
 
-// Evaluate computes the pure Metric Tree across repositories.
-func Evaluate(runs []RepoRun) Evaluation {
+type rigorResult struct {
+	score     float64
+	detection float64
+	coverage  float64
+	fidelity  fidelityResult
+	reasons   []string
+}
+
+type fidelityResult struct {
+	score     float64
+	hidden    float64
+	unknown   float64
+	falseGaps float64
+	build     float64
+	timeout   float64
+	reasons   []string
+}
+
+// Evaluate scores a single Run through the Metric Tree.
+func Evaluate(run Run) Evaluation {
+	rigorNode := rigor(run)
+	speedScore, speedReason := speed(run)
+	reasons := addReason(rigorNode.reasons, speedReason)
+	return Evaluation{
+		Score:     math.Pow(rigorNode.score, weightRigor) * math.Pow(speedScore, weightSpeed),
+		Rigor:     rigorNode.score,
+		Detection: rigorNode.detection,
+		Coverage:  rigorNode.coverage,
+		Fidelity:  rigorNode.fidelity.score,
+		Hidden:    rigorNode.fidelity.hidden,
+		Unknown:   rigorNode.fidelity.unknown,
+		False:     rigorNode.fidelity.falseGaps,
+		Build:     rigorNode.fidelity.build,
+		Timeout:   rigorNode.fidelity.timeout,
+		Speed:     speedScore,
+		Reasons:   reasons,
+	}
+}
+
+// Combine evaluates each Run and aggregates the suite via geometric mean.
+func Combine(runs ...Run) Evaluation {
 	if len(runs) == 0 {
 		return Evaluation{}
 	}
 
 	var (
+		logRigor     float64
 		logDetection float64
 		logCoverage  float64
+		logFidelity  float64
 		logHidden    float64
 		logUnknown   float64
 		logFalse     float64
@@ -94,114 +134,71 @@ func Evaluate(runs []RepoRun) Evaluation {
 		totalHidden    int
 		totalRefGaps   int
 		totalFoundGaps int
-		budgetZero     bool
 		reasons        []string
 	)
 
-	addReason := func(reason string) {
-		if reason != "" {
-			reasons = append(reasons, reason)
-		}
-	}
-
 	for _, run := range runs {
-		uDetection, reason := detectionLeaf(run)
-		logDetection += math.Log(uDetection)
-		addReason(reason)
+		ev := Evaluate(run)
+		logRigor += math.Log(ev.Rigor)
+		logDetection += math.Log(ev.Detection)
+		logCoverage += math.Log(ev.Coverage)
+		logFidelity += math.Log(ev.Fidelity)
+		logHidden += math.Log(ev.Hidden)
+		logUnknown += math.Log(ev.Unknown)
+		logFalse += math.Log(ev.False)
+		logBuild += math.Log(ev.Build)
+		logTimeout += math.Log(ev.Timeout)
+		logSpeed += math.Log(ev.Speed)
+		reasons = append(reasons, ev.Reasons...)
 
-		uCoverage, reason := coverageLeaf(run)
-		logCoverage += math.Log(uCoverage)
-		addReason(reason)
+		if run.RefStable > 0 {
+			totalStable += run.RefStable
+			totalHidden += max(run.Hidden, 0)
+		}
 		if run.RefGaps > 0 {
 			totalRefGaps += run.RefGaps
 			totalFoundGaps += min(max(run.FoundGaps, 0), run.RefGaps)
 		}
-
-		denom := stableDenom(run)
-		if denom <= 0 {
-			logHidden += math.Log(0)
-			logUnknown += math.Log(0)
-			logFalse += math.Log(0)
-			logBuild += math.Log(0)
-			logTimeout += math.Log(0)
-			addReason(fmt.Sprintf("%s: no stable reference mutants", run.Repo))
-		} else {
-			hidden := max(run.Hidden, 0)
-			unknown := max(run.Unknown, 0)
-			falseGaps := max(run.False, 0)
-			buildErrs := max(run.Build, 0)
-			timeouts := max(run.Timeout, 0)
-
-			totalStable += denom
-			totalHidden += hidden
-
-			uHidden, rHidden := hiddenLeaf(run.Repo, hidden, denom)
-			uUnknown, rUnknown := unknownLeaf(run.Repo, unknown, denom)
-			logHidden += math.Log(uHidden)
-			logUnknown += math.Log(uUnknown)
-			logFalse += math.Log(errorUtility(falseGaps, denom, weightFalse))
-			logBuild += math.Log(errorUtility(buildErrs, denom, weightBuild))
-			logTimeout += math.Log(errorUtility(timeouts, denom, weightTimeout))
-			addReason(rHidden)
-			addReason(rUnknown)
-
-			errs := weightHidden*float64(hidden) +
-				weightFalse*float64(falseGaps) +
-				weightTimeout*float64(timeouts) +
-				weightBuild*float64(buildErrs) +
-				weightUnknown*float64(unknown)
-			if errs > weightFalse && errs*100 > float64(denom*maxRepoErrorBudgetPct) {
-				budgetZero = true
-				pct := errs * 100 / float64(denom)
-				addReason(fmt.Sprintf("%s: error budget %.2f%% exceeds %d.00%% ceiling", run.Repo, pct, maxRepoErrorBudgetPct))
-			}
-		}
-
-		uSpeed, reason := speedLeaf(run)
-		logSpeed += math.Log(uSpeed)
-		addReason(reason)
 	}
 
 	count := float64(len(runs))
-	detection := math.Exp(logDetection / count)
-	coverage := math.Exp(logCoverage / count)
-	hidden := math.Exp(logHidden / count)
-	unknown := math.Exp(logUnknown / count)
-	falseUtility := math.Exp(logFalse / count)
-	buildUtility := math.Exp(logBuild / count)
-	timeoutUtility := math.Exp(logTimeout / count)
-	speed := math.Exp(logSpeed / count)
+	rigorScore := math.Exp(logRigor / count)
+	detectionScore := math.Exp(logDetection / count)
+	coverageScore := math.Exp(logCoverage / count)
+	fidelityScore := math.Exp(logFidelity / count)
+	hiddenScore := math.Exp(logHidden / count)
+	unknownScore := math.Exp(logUnknown / count)
+	falseScore := math.Exp(logFalse / count)
+	buildScore := math.Exp(logBuild / count)
+	timeoutScore := math.Exp(logTimeout / count)
+	speedScore := math.Exp(logSpeed / count)
 
-	if totalHidden*100 > totalStable*maxGlobalHiddenPct {
-		hidden = 0
+	if totalHidden*100 > totalStable*maxTotalHiddenPct {
+		hiddenScore = 0
+		fidelityScore = 0
+		rigorScore = 0
 		pct := float64(totalHidden) * 100 / float64(totalStable)
-		addReason(fmt.Sprintf("global hidden %.2f%% exceeds %d.00%% ceiling", pct, maxGlobalHiddenPct))
+		reasons = addReason(reasons, fmt.Sprintf("total hidden %.2f%% exceeds %d.00%% ceiling", pct, maxTotalHiddenPct))
 	}
-	if (totalRefGaps-totalFoundGaps)*100 > max(totalRefGaps*maxGlobalMissGapPct, minGapFloorLines*100) {
-		coverage = 0
-		addReason(fmt.Sprintf("global gap coverage %d/%d below %d.00%% floor", totalFoundGaps, totalRefGaps, 100-maxGlobalMissGapPct))
+	if (totalRefGaps-totalFoundGaps)*100 > max(totalRefGaps*maxTotalMissGapPct, minGapFloorLines*100) {
+		coverageScore = 0
+		rigorScore = 0
+		reasons = addReason(reasons, fmt.Sprintf("total gap coverage %d/%d below %d.00%% floor",
+			totalFoundGaps, totalRefGaps, 100-maxTotalMissGapPct))
 	}
-
-	fidelity := hidden * unknown * falseUtility * buildUtility * timeoutUtility
-	if budgetZero {
-		fidelity = 0
-	}
-
-	rigor := harmonic(detection, fidelity) * math.Pow(coverage, weightCoverage)
-	score := math.Pow(rigor, weightRigor) * math.Pow(speed, weightSpeed)
 
 	return Evaluation{
-		Score:     score,
-		Rigor:     rigor,
-		Detection: detection,
-		Coverage:  coverage,
-		Fidelity:  fidelity,
-		Hidden:    hidden,
-		Unknown:   unknown,
-		False:     falseUtility,
-		Build:     buildUtility,
-		Timeout:   timeoutUtility,
-		Speed:     speed,
+		Score:     math.Pow(rigorScore, weightRigor) * math.Pow(speedScore, weightSpeed),
+		Rigor:     rigorScore,
+		Detection: detectionScore,
+		Coverage:  coverageScore,
+		Fidelity:  fidelityScore,
+		Hidden:    hiddenScore,
+		Unknown:   unknownScore,
+		False:     falseScore,
+		Build:     buildScore,
+		Timeout:   timeoutScore,
+		Speed:     speedScore,
 		Reasons:   reasons,
 	}
 }
@@ -230,57 +227,116 @@ func (e Evaluation) String() string {
 	return b.String()
 }
 
-func detectionLeaf(run RepoRun) (float64, string) {
+func rigor(run Run) rigorResult {
+	detectionScore, detectionReason := detection(run)
+	coverageScore, coverageReason := coverage(run)
+	fidelityNode := fidelity(run)
+	var reasons []string
+	reasons = addReason(reasons, detectionReason)
+	reasons = addReason(reasons, coverageReason)
+	reasons = append(reasons, fidelityNode.reasons...)
+	return rigorResult{
+		score:     harmonic(detectionScore, fidelityNode.score) * math.Pow(coverageScore, weightCoverage),
+		detection: detectionScore,
+		coverage:  coverageScore,
+		fidelity:  fidelityNode,
+		reasons:   reasons,
+	}
+}
+
+func detection(run Run) (float64, string) {
 	if len(run.Crowded) > 0 {
-		return 0, fmt.Sprintf("%s: crowded (%s)", run.Repo, run.Crowded[0])
+		return 0, fmt.Sprintf("%s: crowded (%s)", run.Name, run.Crowded[0])
 	}
 	if math.IsNaN(run.D) || run.D <= 0 {
-		return 0, fmt.Sprintf("%s: zero detection", run.Repo)
+		return 0, fmt.Sprintf("%s: zero detection", run.Name)
 	}
 	return min(run.D, 1), ""
 }
 
-func coverageLeaf(run RepoRun) (float64, string) {
+func coverage(run Run) (float64, string) {
 	if len(run.OutsideAll) > 0 {
-		return 0, fmt.Sprintf("%s: outside -all (%s)", run.Repo, run.OutsideAll[0])
+		return 0, fmt.Sprintf("%s: outside -all (%s)", run.Name, run.OutsideAll[0])
 	}
 	if run.RefGaps <= 0 {
 		return 1, ""
 	}
 	found := min(max(run.FoundGaps, 0), run.RefGaps)
 	missed := run.RefGaps - found
-	if found == 0 || missed*100 > max(run.RefGaps*maxRepoMissGapPct, minGapFloorLines*100) {
-		return 0, fmt.Sprintf("%s: covered %d/%d gap lines", run.Repo, found, run.RefGaps)
+	if found == 0 || missed*100 > max(run.RefGaps*maxRunMissGapPct, minGapFloorLines*100) {
+		return 0, fmt.Sprintf("%s: covered %d/%d gap lines", run.Name, found, run.RefGaps)
 	}
 	return float64(found+minGapFloorLines) / float64(run.RefGaps+minGapFloorLines), ""
 }
 
-func hiddenLeaf(repo string, hidden, denom int) (float64, string) {
-	if hidden*100 > denom*maxRepoHiddenPct {
-		pct := float64(hidden) * 100 / float64(denom)
-		return 0, fmt.Sprintf("%s: hidden %.2f%% exceeds %d.00%% ceiling", repo, pct, maxRepoHiddenPct)
+func fidelity(run Run) fidelityResult {
+	if run.RefStable <= 0 {
+		return fidelityResult{
+			reasons: []string{fmt.Sprintf("%s: no stable reference mutants", run.Name)},
+		}
 	}
-	return errorUtility(hidden, denom, weightHidden), ""
-}
+	denom := run.RefStable
+	hiddenCount := max(run.Hidden, 0)
+	unknownCount := max(run.Unknown, 0)
+	falseCount := max(run.False, 0)
+	buildCount := max(run.Build, 0)
+	timeoutCount := max(run.Timeout, 0)
 
-func unknownLeaf(repo string, unknown, denom int) (float64, string) {
-	if unknown*100 > max(denom*maxRepoUnknownPct, minUnknownFloor*100) {
-		pct := float64(unknown) * 100 / float64(denom)
-		return 0, fmt.Sprintf("%s: unknown %.2f%% exceeds %d.00%% ceiling", repo, pct, maxRepoUnknownPct)
+	hiddenScore, hiddenReason := hidden(run.Name, hiddenCount, denom)
+	unknownScore, unknownReason := unknown(run.Name, unknownCount, denom)
+	falseScore := errorUtility(falseCount, denom, weightFalse)
+	buildScore := errorUtility(buildCount, denom, weightBuild)
+	timeoutScore := errorUtility(timeoutCount, denom, weightTimeout)
+
+	var reasons []string
+	reasons = addReason(reasons, hiddenReason)
+	reasons = addReason(reasons, unknownReason)
+
+	score := hiddenScore * unknownScore * falseScore * buildScore * timeoutScore
+	errs := weightHidden*float64(hiddenCount) +
+		weightFalse*float64(falseCount) +
+		weightTimeout*float64(timeoutCount) +
+		weightBuild*float64(buildCount) +
+		weightUnknown*float64(unknownCount)
+	if errs > weightFalse && errs*100 > float64(denom*maxRunErrorBudgetPct) {
+		score = 0
+		pct := errs * 100 / float64(denom)
+		reasons = addReason(reasons, fmt.Sprintf("%s: error budget %.2f%% exceeds %d.00%% ceiling", run.Name, pct, maxRunErrorBudgetPct))
 	}
-	return errorUtility(unknown, denom, weightUnknown), ""
+
+	return fidelityResult{
+		score:     score,
+		hidden:    hiddenScore,
+		unknown:   unknownScore,
+		falseGaps: falseScore,
+		build:     buildScore,
+		timeout:   timeoutScore,
+		reasons:   reasons,
+	}
 }
 
-func errorUtility(count, denom int, weight float64) float64 {
-	return math.Exp(-weight * float64(count) / float64(denom))
+func hidden(name string, count, denom int) (float64, string) {
+	if count*100 > denom*maxRunHiddenPct {
+		pct := float64(count) * 100 / float64(denom)
+		return 0, fmt.Sprintf("%s: hidden %.2f%% exceeds %d.00%% ceiling", name, pct, maxRunHiddenPct)
+	}
+	return errorUtility(count, denom, weightHidden), ""
 }
 
-func speedLeaf(run RepoRun) (float64, string) {
+func unknown(name string, count, denom int) (float64, string) {
+	if count*100 > max(denom*maxRunUnknownPct, minUnknownFloor*100) {
+		pct := float64(count) * 100 / float64(denom)
+		return 0, fmt.Sprintf("%s: unknown %.2f%% exceeds %d.00%% ceiling", name, pct, maxRunUnknownPct)
+	}
+	return errorUtility(count, denom, weightUnknown), ""
+}
+
+func speed(run Run) (float64, string) {
 	if invalidSeconds(run.WallSeconds) || invalidSeconds(run.BaseWallSeconds) {
-		return 0, fmt.Sprintf("%s: invalid wall time", run.Repo)
+		return 0, fmt.Sprintf("%s: invalid wall time", run.Name)
 	}
-	if run.BaseWallSeconds >= slowdownFloorSeconds && run.WallSeconds > maxRepoSlowdown*run.BaseWallSeconds {
-		return 0, fmt.Sprintf("%s: slowed %.2fs vs %.2fs base", run.Repo, run.WallSeconds, run.BaseWallSeconds)
+	if run.BaseWallSeconds >= slowdownFloorSeconds && run.WallSeconds > maxRunSlowdown*run.BaseWallSeconds {
+		return 0, fmt.Sprintf("%s: slowed %.2fs vs %.2fs base", run.Name, run.WallSeconds, run.BaseWallSeconds)
 	}
 	ref := speedMidSeconds
 	if run.BaseWallSeconds > 0 {
@@ -289,15 +345,12 @@ func speedLeaf(run RepoRun) (float64, string) {
 	return 1 / (1 + run.WallSeconds/ref), ""
 }
 
-func invalidSeconds(seconds float64) bool {
-	return math.IsNaN(seconds) || math.IsInf(seconds, 0) || seconds < 0
+func errorUtility(count, denom int, weight float64) float64 {
+	return math.Exp(-weight * float64(count) / float64(denom))
 }
 
-func stableDenom(run RepoRun) int {
-	if run.RefStable > 0 {
-		return run.RefStable
-	}
-	return run.Stable
+func invalidSeconds(seconds float64) bool {
+	return math.IsNaN(seconds) || math.IsInf(seconds, 0) || seconds < 0
 }
 
 func harmonic(a, b float64) float64 {
@@ -306,4 +359,11 @@ func harmonic(a, b float64) float64 {
 		return 0
 	}
 	return 2 * a * b / sum
+}
+
+func addReason(reasons []string, reason string) []string {
+	if reason != "" {
+		return append(reasons, reason)
+	}
+	return reasons
 }

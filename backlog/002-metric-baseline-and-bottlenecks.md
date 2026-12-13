@@ -2,15 +2,15 @@
 
 Measured on `alel` across the 10-repository corpus (`-j 8`) with `pkg/themetric` ([`docs/metric.md`](../docs/metric.md)).
 
-- **Standalone `M` (`30s` midpoint):** **`0.9071`**
-- **Paired gate anchor `M` (`Wall == BaseWall`, `Speed = 0.5000`):** **`0.8274`**
+- **Standalone `M` (`30s` midpoint):** **`0.9067`**
+- **Paired gate anchor `M` (`Wall == BaseWall`, `Speed = 0.5000`):** **`0.8270`**
 
 ## Tree Breakdown
 
 | Node | Score | Notes |
 | --- | ---: | --- |
-| **`M` (Standalone / Paired)** | **`0.9071` / `0.8274`** | `Rigor^0.80 * Speed^0.20` |
-| **`Rigor` (`w = 0.80`)** | `0.9385` | `harmonic(Detection, Fidelity) * Coverage^0.30` |
+| **`M` (Standalone / Paired)** | **`0.9067` / `0.8270`** | `Rigor^0.80 * Speed^0.20` |
+| **`Rigor` (`w = 0.80`)** | `0.9379` | `harmonic(Detection, Fidelity) * Coverage^0.30` |
 | ├─ **`Detection`** | `0.9065` | Only reported `"killed"` mutants enter `picks` |
 | ├─ **`Coverage`** | `0.9984` | **446 / 448** reference pure-gap lines covered (9 of 10 repos at `100%`) |
 | └─ **`Fidelity`** | `0.9738` | `Hidden * Unknown * False * Build * Timeout` over `3,221` reference stable lines |

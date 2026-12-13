@@ -7,16 +7,16 @@ Geliştirici `alel`'i tek bir iş için çalıştırır. Testlerin kaçırdığ�
 ```text
 M
   +-- Rigor^0.80
-  |     +-- Detection  <-- [1] detectionLeaf(D, Crowded)
-  |     +-- Coverage   <-- [2] coverageLeaf(FoundGaps, RefGaps, OutsideAll)
+  |     +-- Detection  <-- [1] detection(D, Crowded)
+  |     +-- Coverage   <-- [2] coverage(FoundGaps, RefGaps, OutsideAll)
   |     \-- Fidelity
-  |           +-- [3] hiddenLeaf(Hidden, RefStable)
-  |           +-- [4] unknownLeaf(Unknown, RefStable)
+  |           +-- [3] hidden(Hidden, RefStable)
+  |           +-- [4] unknown(Unknown, RefStable)
   |           +-- [5] errorUtility(False, RefStable, 2.0)
   |           +-- [6] errorUtility(Build, RefStable, 2.0)
   |           \-- [7] errorUtility(Timeout, RefStable, 0.5)
   |
-  \-- Speed^0.20       <-- [8] speedLeaf(WallSeconds, BaseWallSeconds)
+  \-- Speed^0.20       <-- [8] speed(WallSeconds, BaseWallSeconds)
 ```
 
 Ağaçta ayrı bir `Guardrails` veya `Contracts` kolu yoktur. Çapraz ok yoktur. Her ham ölçüm yalnız bir kez, kendi yaprak sınırında okunur.
@@ -51,14 +51,14 @@ Bu model üç katı kurala dayanır:
 
 ## 4. Yaprak Sınır Fonksiyonları (`raw -> [0, 1]`)
 
-### 4.1 `[1]` `Detection` — `detectionLeaf(D, Crowded)`
+### 4.1 `[1]` `Detection` — `detection(D, Crowded)`
 
 `alel` varsayılan modda her satırdan yalnız 1 mutant seçer. `D` simülasyonu aracın `"killed"` raporladığı mutantları öldüren rastgele test kümelerini toplar (`pkg/adequacy`). Bu testlerin referanstaki tüm **baskın mutantların** yüzde kaçını öldürdüğünü ölçer.
 
 - **Saldırı:** Bir satırdan 1 yerine 4 mutant basıp (`Crowded`) `D` skorunu hileyle `1.0` yapmak.
 - **Sınır kuralı:** `Crowded` boş değilse veya `D <= 0` ise `0.0` döner. Aksi halde `min(D, 1.0)` döner.
 
-### 4.2 `[2]` `Coverage` — `coverageLeaf(FoundGaps, RefGaps, OutsideAll)`
+### 4.2 `[2]` `Coverage` — `coverage(FoundGaps, RefGaps, OutsideAll)`
 
 Referansta üzerindeki tüm mutantların yaşadığı saf açık satırlarının (`RefGaps`) kaçının yakalandığını (`FoundGaps`) ölçer.
 
@@ -75,33 +75,30 @@ Payda aracın raporladığı mutant sayısı değildir. İki referans koşusunun
 
 | Yaprak | Hata Tanımı | Ağırlık | Kırmızı Çizgi | Maliyet Gerekçesi |
 | --- | --- | ---: | --- | --- |
-| **`Hidden`** | Açık satırına (`gap`) `killed`, `timeout` veya `noBuild` demek | **`5.0`** | Repo `>%3` veya genel `>%1` -> `0.0` | Eksik testi gizler. Bug canlıya çıkar. |
-| **`Unknown`** | Raporlanan mutantın referansta bulunmaması | **`2.0`** | Repo `>%5` (ve `>1` adet) -> `0.0` | `False` ile aynı fiyattır. Ad değiştirip cezadan kaçmayı kapatır. |
-| **`False`** | Ölen mutanta yanlışlıkla `gap` demek | **`2.0`** | Repo toplam hata bütçesi `>%20` -> `0.0` | Geliştiriciye boşuna test yazdırır. |
-| **`Build`** | Referansta ölen mutantın araçta derlenememesi | **`2.0`** | Repo toplam hata bütçesi `>%20` -> `0.0` | Derleme kestirmesinin bozulduğunu gösterir. |
-| **`Timeout`** | Referansta ölen mutantın zaman aşımına düşmesi | **`0.5`** | Repo toplam hata bütçesi `>%20` -> `0.0` | Açık gizlemez. Hafif rapor gürültüsüdür. |
+| **`Hidden`** | Açık satırına (`gap`) `killed`, `timeout` veya `noBuild` demek | **`5.0`** | Hedef `>%3` veya toplam `>%1` -> `0.0` | Eksik testi gizler. Bug canlıya çıkar. |
+| **`Unknown`** | Raporlanan mutantın referansta bulunmaması | **`2.0`** | Hedef `>%5` (ve `>1` adet) -> `0.0` | `False` ile aynı fiyattır. Ad değiştirip cezadan kaçmayı kapatır. |
+| **`False`** | Ölen mutanta yanlışlıkla `gap` demek | **`2.0`** | Hedef toplam hata bütçesi `>%20` -> `0.0` | Geliştiriciye boşuna test yazdırır. |
+| **`Build`** | Referansta ölen mutantın araçta derlenememesi | **`2.0`** | Hedef toplam hata bütçesi `>%20` -> `0.0` | Derleme kestirmesinin bozulduğunu gösterir. |
+| **`Timeout`** | Referansta ölen mutantın zaman aşımına düşmesi | **`0.5`** | Hedef toplam hata bütçesi `>%20` -> `0.0` | Açık gizlemez. Hafif rapor gürültüsüdür. |
 
 Her hata yaprağı kendi sınırında `exp(-ağırlık * hata / RefStable)` (kırmızı çizgi aşıldıysa `0.0`) döner.
 
-### 4.4 `[8]` `Speed` — `speedLeaf(WallSeconds, BaseWallSeconds)`
+### 4.4 `[8]` `Speed` — `speed(WallSeconds, BaseWallSeconds)`
 
 Her repo aynı makinede koşan baz derlemenin medyan süresine oranlanır (`r = WallSeconds / BaseWallSeconds`, tekli koşuda baz `30s`).
 
 - **Saldırı:** Büyük iki repodan (`sjson` `27.56s`, `decimal` `27.25s`) `5s` kısıp küçük `shlex` reposunu `3x` yavaşlatmak veya `2s` altı düz tavanda bedava süre harcamak.
 - **Sınır kuralı:** Negatif/`NaN`/`Inf` girdi veya `BaseWallSeconds >= 1s` iken `r > 2.5` yavaşlama -> `0.0`. Aksi halde `1 / (1 + r)` döner (`r = 0 -> 1.00`, `r = 1 -> 0.50`, `r = 2 -> 0.33`).
 
-## 5. Yukarı Doğru Birleştirme
+## 5. Tekil `Evaluate(run)` ve Çoklu `Combine(runs...)`
 
-1. **10 Repo Birleşimi (Geometrik Ortalama):**
-   Sekiz yaprağın her biri 10 repo üzerinde eşit ağırlıklı geometrik ortalamayla tek korpus sayısına çıkar: `exp(∑ ln(u_i) / N)`. Tek bir repoda `0.0` alan yaprak tüm korpusu `0.0` yapar. Korpus toplam sınırları (`Hidden > %1` ve `Coverage` kaybı `> %20`) burada kontrol edilir.
-2. **`Fidelity` Düğümü:**
-   `Fidelity = Hidden * Unknown * False * Build * Timeout` (herhangi bir repoda toplam ağırlıklı hata bütçesi `>%20` ve `>2.0` ise `0.0`).
-3. **`Rigor` Düğümü:**
-   `Rigor = Harmonic(Detection, Fidelity) * Coverage^0.30`
-   `Detection` ve `Fidelity` darboğaz çiftidir. Çok zor mutant seçip sonucunu yanlış söyleyen (veya tersi) araç harmonik ortalamayla sert cezalandırılır.
-4. **Kök (`M`):**
-   `M = Rigor^0.80 * Speed^0.20`
-   Eşleşmiş koşuda (`r = 1`, `Speed = 0.50`) hız esnekliği `-0.10`, titizlik esnekliği `0.80` olur. `%1` `Rigor` kaybını telafi etmek için aracın yaklaşık `%8` hızlanması gerekir.
+1. **Tek Hedef (`Evaluate(run Run) Evaluation`):**
+   Ağaç herhangi bir hedef (`Run`: bir test suite, bir Go paketi veya bir kütüphane) üzerinde döngüsüz çalışır:
+   - `Fidelity = Hidden * Unknown * False * Build * Timeout` (toplam ağırlıklı hata bütçesi `>%20` ve `>2.0` ise `0.0`).
+   - `Rigor = Harmonic(Detection, Fidelity) * Coverage^0.30` (`Detection` ve `Fidelity` darboğaz çiftidir).
+   - `M = Rigor^0.80 * Speed^0.20` (`r = 1` noktasında `%1` `Rigor` kaybını telafi etmek için yaklaşık `%8` hızlanma gerekir).
+2. **Çoklu Hedef (`Combine(runs ...Run) Evaluation`):**
+   Her hedefi `Evaluate(run)` ile kendi içinde puanlar. Sonra tüm hedeflerin eşit ağırlıklı geometrik ortalamasını alır (`M_suite = (∏ M_i)^(1/N)`) ve yalnız havuz toplam sınırlarını (`toplam Hidden > %1` ve `toplam Coverage kaybı > %20`) denetler. `Harmonic(Detection, Fidelity)` her hedefin kendi içinde hesaplandığı için bir hedefteki düşük `Detection` başka hedefteki yüksek `Fidelity` ile perdelenemez.
 
 ## 6. Adversarial Test Paketi ve PR Kapısı
 

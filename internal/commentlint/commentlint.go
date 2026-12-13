@@ -1,4 +1,5 @@
-package main
+// Package commentlint checks the shape of Go comments against ADR-0017.
+package commentlint
 
 import (
 	"cmp"

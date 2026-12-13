@@ -1,5 +1,5 @@
 # Licenses allow redistribution only for these (CC BY, CC BY-NC-SA).
-# The rest come from tool/papers.
+# The rest are downloaded by hand from the links in README.md.
 *.pdf
 *.tmp
 !zhuang-2020-misaligned-ai.pdf

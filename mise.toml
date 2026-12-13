@@ -7,7 +7,7 @@ min_version = "2026.11.0"
 go = "1.27.3"
 golangci-lint = "2.15.0"
 goreleaser = "2.20.3"
-# uv and python serve only `make measurements`; CI skips them.
+# uv and python serve only the notebook in docs/ and the aa step of tool/ci; CI skips them.
 uv = "0.12.8"
 python = "3.12.14"
 

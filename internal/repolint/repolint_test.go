@@ -1,4 +1,4 @@
-package main
+package repolint
 
 import (
 	"os"
@@ -103,7 +103,7 @@ func TestCheck(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	problems, err := check(dir)
+	problems, err := Check(t.Context(), dir)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -116,7 +116,7 @@ Makefile:8: a recipe line runs one tool: go run ./tool/NAME`)
 	if err := os.Chmod(filepath.Join(dir, "docs/notebook.py"), 0); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := check(dir); err == nil {
+	if _, err := Check(t.Context(), dir); err == nil {
 		t.Error("check read past an unreadable file")
 	}
 	if err := os.Chmod(filepath.Join(dir, "docs/notebook.py"), 0o644); err != nil {
@@ -126,11 +126,11 @@ Makefile:8: a recipe line runs one tool: go run ./tool/NAME`)
 	if err := os.Remove(filepath.Join(dir, "Makefile")); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := check(dir); err == nil {
+	if _, err := Check(t.Context(), dir); err == nil {
 		t.Error("check passed a repository without a Makefile")
 	}
 
-	if _, err := check(t.TempDir()); err == nil {
+	if _, err := Check(t.Context(), t.TempDir()); err == nil {
 		t.Error("check passed a directory that is no git repository")
 	}
 }

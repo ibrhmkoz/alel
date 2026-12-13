@@ -1,7 +1,7 @@
 # Each rule runs one tool under tool/. The tool's doc comment says what it
 # does and which variables it reads. make passes command-line variables,
 # such as BASE=main or FLAGS=-v, to the tool as environment variables.
-# tool/repolint keeps this file thin, and the repo free of shell scripts.
+# internal/repolint, run by make ci, keeps this file thin, and the repo free of shell scripts.
 
 .PHONY: ci
 

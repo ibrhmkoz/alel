@@ -75,7 +75,7 @@ Across 8 Go libraries, `alel` ran 1.6× to 14× faster than Gremlins. `go-mutest
 
 ## How it works
 
-Defaults come from measurements on 10 libraries and 3 services (`go run ./tool/measurements` runs [`docs/measurements.py`](docs/measurements.py)).
+Defaults come from measurements on 10 libraries and 3 services (`uv run marimo run docs/measurements.py` opens [`docs/measurements.py`](docs/measurements.py)).
 
 - **5 operators:** relational (`ROR`), boolean/if (`COR`), math (`AOR`), statement deletion (`SDL`), and error handling (`ERR`).
 - **One build per package:** All mutants compile into one test binary, toggled at runtime via the `ALEL` env var. Build time across the test suite dropped from 47 min to 0.9 min.
@@ -120,10 +120,10 @@ Defaults come from measurements on 10 libraries and 3 services (`go run ./tool/m
 ```sh
 mise trust && mise install   # once per clone
 make ci                      # vet, golangci-lint, tests, then alel on the diff vs main
-go run ./tool/measurements   # the marimo notebook in docs/
+uv run marimo run docs/measurements.py   # the marimo notebook in docs/
 ```
 
-The repo holds no shell scripts. Each `make` rule runs one Go command under [`tool/`](tool/), and `make ci` fails if a shell script or a thicker rule appears (`tool/repolint`).
+The repo holds no shell scripts. Each `make` rule runs one Go command under [`tool/`](tool/), and `make ci` fails if a shell script or a thicker rule appears (`internal/repolint`).
 
 Run `make` from a shell with `mise activate`, or prefix it with `mise exec --`. Go's build cache is keyed by GOROOT, so switching between mise's Go and another install (like Homebrew's) rebuilds everything: `make ci` goes from ~1s to ~18s.
 

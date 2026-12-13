@@ -1,6 +1,4 @@
-// Command repolint checks two rules of the repository layout.
-//
-//	go run ./tool/repolint
+// Package repolint checks two rules of the repository layout.
 //
 // No shell scripts: a tracked file may not end in .sh, .bash or .zsh, or
 // start with a shell #! line. Code that runs things is Go, under tool/.
@@ -9,9 +7,7 @@
 // and tool/NAME exists. Besides recipes it holds only comments, .PHONY
 // and target lines without prerequisites. Knobs such as BASE reach the
 // tools through the environment: make exports command-line variables.
-//
-// It prints one line per problem and exits 1 if there is one.
-package main
+package repolint
 
 import (
 	"bufio"
@@ -26,23 +22,9 @@ import (
 	"github.com/ibrhmkoz/alel/pkg/command"
 )
 
-func main() {
-	problems, err := check(".")
-	if err != nil {
-		fmt.Fprintln(os.Stderr, err)
-		os.Exit(2)
-	}
-	for _, problem := range problems {
-		fmt.Println(problem)
-	}
-	if len(problems) > 0 {
-		os.Exit(1)
-	}
-}
-
-// check returns the problems of the git repository at dir.
-func check(dir string) ([]string, error) {
-	out, err := command.Exec(context.Background(), nil, "git", "-C", dir, "ls-files", "-z")
+// Check returns the problems of the git repository at dir.
+func Check(ctx context.Context, dir string) ([]string, error) {
+	out, err := command.Exec(ctx, nil, "git", "-C", dir, "ls-files", "-z")
 	if err != nil {
 		return nil, err
 	}

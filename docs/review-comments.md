@@ -1,7 +1,7 @@
 # Review checklist: Go comments
 
 Run on every PR that changes Go, against `git diff BASE -- '*.go'`. The rules
-are in [ADR-0017](adr/0017-comment-rules.md). `make commentlint` already
+are in [ADR-0017](adr/0017-comment-rules.md). `make ci` already
 checks sentence length, `;` and `, so`, doc length, test docs and
 `//alel:ignore` reasons. This list is what a program cannot see.
 

@@ -430,12 +430,15 @@ func TestLayer4PerturbationAndPropertyFuzz(t *testing.T) {
 }
 
 func TestLayer5BoundaryCliffsAndTreeSnapshots(t *testing.T) {
-	// Hidden cliff: exact 3% passes, >3% zeroes Hidden, Fidelity, Rigor, and M.
+	// Hidden cliff: exact 3% passes, >3% zeroes Hidden, Fidelity, Rigor, and M, with 0 grace floor on small targets.
 	if e := Evaluate(Run{D: 0.9, RefStable: 100, Hidden: 3, WallSeconds: 5}); e.At(Hidden).Score() == 0 {
 		t.Errorf("exact 3%% hidden must pass:\n%s", e)
 	}
 	if e := Evaluate(Run{D: 0.9, RefStable: 100, Hidden: 4, WallSeconds: 5}); e.At(Hidden).Score() != 0 || e.Score() != 0 {
 		t.Errorf("4%% hidden must zero Hidden and M:\n%s", e)
+	}
+	if e := Evaluate(Run{D: 0.9, RefStable: 10, Hidden: 1, WallSeconds: 5}); e.At(Hidden).Score() != 0 {
+		t.Errorf("single hidden gap on 10-line target (10%%) must zero Hidden:\n%s", e)
 	}
 
 	// Negative RefStable fails closed with zero Fidelity and zero Fidelity leaves.
@@ -506,10 +509,16 @@ func TestLayer5BoundaryCliffsAndTreeSnapshots(t *testing.T) {
 		t.Errorf("41%% Timeout (20.5 weighted) on 100 stable lines must zero Timeout and Fidelity:\n%s", e)
 	}
 	if e := Evaluate(Run{D: 0.9, RefStable: 8, False: 1, WallSeconds: 5}); e.At(False).Score() == 0 {
-		t.Errorf("single False (weighted == 2.0) on 8-line target must pass:\n%s", e)
+		t.Errorf("single False on 8-line target must pass 1-mutant floor:\n%s", e)
 	}
 	if e := Evaluate(Run{D: 0.9, RefStable: 8, False: 2, WallSeconds: 5}); e.At(False).Score() != 0 {
-		t.Errorf("2 False (weighted == 4.0) on 8-line target must zero False:\n%s", e)
+		t.Errorf("2 False on 8-line target must zero False:\n%s", e)
+	}
+	if e := Evaluate(Run{D: 0.9, RefStable: 8, Build: 1, WallSeconds: 5}); e.At(Build).Score() == 0 {
+		t.Errorf("single Build on 8-line target must pass 1-mutant floor:\n%s", e)
+	}
+	if e := Evaluate(Run{D: 0.9, RefStable: 8, Build: 2, WallSeconds: 5}); e.At(Build).Score() != 0 {
+		t.Errorf("2 Build on 8-line target must zero Build:\n%s", e)
 	}
 	if e := Evaluate(Run{D: 0.9, RefStable: 4, Timeout: 3, WallSeconds: 5}); e.At(Timeout).Score() == 0 {
 		t.Errorf("3 Timeout (weighted == 1.5) on 4-line target must pass:\n%s", e)

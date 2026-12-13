@@ -11,16 +11,16 @@ const (
 	wUnknown  = 2.0
 	wFidelity = wHidden + wUnknown + wFalse + wBuild + wTimeout
 
-	// Red-line ceilings use integer percentages on raw counts.
-	maxHiddenPct      = 3
-	maxUnknownPct     = 5
-	maxMissGapPct     = 25
-	maxErrorBudgetPct = 20
-	minGapFloorLines  = 2
-	minUnknownBreach  = 2
+	// Per-leaf small-target grace floors and integer percentage ceilings.
+	hiddenFloor, maxHiddenPct   = 0, 3
+	unknownFloor, maxUnknownPct = 1, 5
+	falseFloor, maxFalsePct     = 1, 10
+	buildFloor, maxBuildPct     = 1, 10
+	timeoutFloor, maxTimeoutPct = 4, 40
+	gapFloor, maxMissGapPct     = 2, 25
 
-	maxSlowdown          = 2.5
 	slowdownFloorSeconds = 1.0
+	maxSlowdown          = 2.5
 
 	// Standalone runs use 30s as the 0.50 midpoint when BaseWallSeconds is 0.
 	speedMidSeconds = 30.0
@@ -64,33 +64,69 @@ type Run struct {
 
 // Evaluate maps a Run's raw signals to [0, 1] leaves and composes the M tree.
 func Evaluate(run Run) score.Node {
-	diagnosisNode := score.Harmonic(
-		Diagnosis,
-		detectionMetric(run),
-		fidelityMetric(run),
-	)
-
-	rigorNode := score.Geometric(
-		Rigor,
-		diagnosisNode,
-		coverageMetric(run),
-	)
-
 	return score.WeightedGeometric(
 		M,
-		score.Weight(rigorNode, weightRigor),
-		score.Weight(speedMetric(run), weightSpeed),
+		score.Weight(
+			score.Geometric(
+				Rigor,
+				score.Harmonic(
+					Diagnosis,
+					detection(run),
+					score.WeightedGeometric(
+						Fidelity,
+						score.Weight(hiddenGaps(run), wHidden),
+						score.Weight(unknownMutants(run), wUnknown),
+						score.Weight(falseGaps(run), wFalse),
+						score.Weight(buildErrors(run), wBuild),
+						score.Weight(timeouts(run), wTimeout),
+					),
+				),
+				coverage(run),
+			),
+			weightRigor,
+		),
+		score.Weight(speed(run), weightSpeed),
 	)
 }
 
-func detectionMetric(run Run) score.Node {
+func detection(run Run) score.Node {
 	if len(run.Crowded) > 0 {
 		return score.Leaf(Detection, 0)
 	}
 	return score.Leaf(Detection, run.D)
 }
 
-func coverageMetric(run Run) score.Node {
+func hiddenGaps(run Run) score.Node {
+	return verdictError(Hidden, run.Hidden, run.RefStable, hiddenFloor, maxHiddenPct)
+}
+
+func unknownMutants(run Run) score.Node {
+	return verdictError(Unknown, run.Unknown, run.RefStable, unknownFloor, maxUnknownPct)
+}
+
+func falseGaps(run Run) score.Node {
+	return verdictError(False, run.False, run.RefStable, falseFloor, maxFalsePct)
+}
+
+func buildErrors(run Run) score.Node {
+	return verdictError(Build, run.Build, run.RefStable, buildFloor, maxBuildPct)
+}
+
+func timeouts(run Run) score.Node {
+	return verdictError(Timeout, run.Timeout, run.RefStable, timeoutFloor, maxTimeoutPct)
+}
+
+func verdictError(key score.Key, count, stable, floor, maxPct int) score.Node {
+	if stable <= 0 { //alel:ignore stable == 0 also scores 0 via NaN and -Inf
+		return score.Leaf(key, 0)
+	}
+	if count > floor && count*100 > stable*maxPct {
+		return score.Leaf(key, 0)
+	}
+	return score.Leaf(key, math.Exp(-wFidelity*float64(max(count, 0))/float64(stable)))
+}
+
+func coverage(run Run) score.Node {
 	if len(run.OutsideAll) > 0 {
 		return score.Leaf(Coverage, 0)
 	}
@@ -102,67 +138,16 @@ func coverageMetric(run Run) score.Node {
 	}
 	found := min(run.FoundGaps, run.RefGaps)
 	missed := run.RefGaps - found
-	if missed > minGapFloorLines && missed*100 > run.RefGaps*maxMissGapPct {
+	if missed > gapFloor && missed*100 > run.RefGaps*maxMissGapPct {
 		return score.Leaf(Coverage, 0)
 	}
 	return score.Leaf(
 		Coverage,
-		float64(found+minGapFloorLines)/float64(run.RefGaps+minGapFloorLines),
+		float64(found+gapFloor)/float64(run.RefGaps+gapFloor),
 	)
 }
 
-func fidelityMetric(run Run) score.Node {
-	var hiddenNode, unknownNode, falseNode, buildNode, timeoutNode score.Node
-	if run.RefStable > 0 { //alel:ignore RefStable == 0 also scores 0 via NaN and -Inf
-		hiddenNode = hiddenMetric(run.Hidden, run.RefStable)
-		unknownNode = unknownMetric(run.Unknown, run.RefStable)
-		falseNode = errorMetric(False, run.False, run.RefStable, wFalse)
-		buildNode = errorMetric(Build, run.Build, run.RefStable, wBuild)
-		timeoutNode = errorMetric(Timeout, run.Timeout, run.RefStable, wTimeout)
-	} else {
-		hiddenNode = score.Leaf(Hidden, 0)
-		unknownNode = score.Leaf(Unknown, 0)
-		falseNode = score.Leaf(False, 0)
-		buildNode = score.Leaf(Build, 0)
-		timeoutNode = score.Leaf(Timeout, 0)
-	}
-	return score.WeightedGeometric(
-		Fidelity,
-		score.Weight(hiddenNode, wHidden),
-		score.Weight(unknownNode, wUnknown),
-		score.Weight(falseNode, wFalse),
-		score.Weight(buildNode, wBuild),
-		score.Weight(timeoutNode, wTimeout),
-	)
-}
-
-func hiddenMetric(count, stable int) score.Node {
-	if count*100 > stable*maxHiddenPct {
-		return score.Leaf(Hidden, 0)
-	}
-	return score.Leaf(Hidden, errorUtility(count, stable))
-}
-
-func unknownMetric(count, stable int) score.Node {
-	if count >= minUnknownBreach && count*100 > stable*maxUnknownPct {
-		return score.Leaf(Unknown, 0)
-	}
-	return score.Leaf(Unknown, errorUtility(count, stable))
-}
-
-func errorMetric(key score.Key, count, stable int, weight float64) score.Node {
-	weighted := weight * float64(count)
-	if weighted > wFalse && weighted*100 > float64(stable*maxErrorBudgetPct) {
-		return score.Leaf(key, 0)
-	}
-	return score.Leaf(key, errorUtility(count, stable))
-}
-
-func errorUtility(count, stable int) float64 {
-	return math.Exp(-wFidelity * float64(max(count, 0)) / float64(stable))
-}
-
-func speedMetric(run Run) score.Node {
+func speed(run Run) score.Node {
 	if invalidSeconds(run.WallSeconds) || invalidSeconds(run.BaseWallSeconds) {
 		return score.Leaf(Speed, 0)
 	}

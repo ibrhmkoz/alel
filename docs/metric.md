@@ -8,16 +8,16 @@ Geliştirici `alel`'i tek bir iş için çalıştırır. Testlerin kaçırdığ�
 M                          <-- WeightedGeometric(Weight(Rigor, 8), Weight(Speed, 1))
   +-- Rigor                <-- Geometric(Diagnosis, Coverage)
   |     +-- Diagnosis      <-- Harmonic(Detection, Fidelity)
-  |     |     +-- Detection  <-- [1] detectionMetric(D, Crowded)
+  |     |     +-- Detection  <-- [1] detection(run)
   |     |     \-- Fidelity   <-- WeightedGeometric((Hidden, 5), (Unknown, 2), (False, 2), (Build, 2), (Timeout, 0.5))
-  |     |           +-- [3] hiddenMetric(Hidden, RefStable)
-  |     |           +-- [4] unknownMetric(Unknown, RefStable)
-  |     |           +-- [5] errorMetric(False, RefStable, 2.0)
-  |     |           +-- [6] errorMetric(Build, RefStable, 2.0)
-  |     |           \-- [7] errorMetric(Timeout, RefStable, 0.5)
-  |     \-- Coverage       <-- [2] coverageMetric(FoundGaps, RefGaps, OutsideAll)
+  |     |           +-- Hidden   <-- [2] hiddenGaps(run)
+  |     |           +-- Unknown  <-- [3] unknownMutants(run)
+  |     |           +-- False    <-- [4] falseGaps(run)
+  |     |           +-- Build    <-- [5] buildErrors(run)
+  |     |           \-- Timeout  <-- [6] timeouts(run)
+  |     \-- Coverage       <-- [7] coverage(run)
   |
-  \-- Speed                <-- [8] speedMetric(WallSeconds, BaseWallSeconds)
+  \-- Speed                <-- [8] speed(run)
 ```
 
 Ağaçta ayrı bir `Guardrails` veya `Contracts` kolu yoktur. Çapraz ok yoktur. Her ham ölçüm ve her kırmızı çizgi yalnız bir kez, kendi yaprak sınırında okunur. Üst dallar istisnasız yalnız `[0, 1]` sinyalleri `pkg/score` combinator'larıyla birleştirir.
@@ -47,14 +47,28 @@ Ağaçta ayrı bir `Guardrails` veya `Contracts` kolu yoktur. Çapraz ok yoktur.
 
 ## 4. Yaprak Sınır Fonksiyonları (`raw -> [0, 1]`)
 
-### 4.1 `[1]` `Detection` — `detectionMetric(D, Crowded)`
+### 4.1 `[1]` `Detection` — `detection(run)`
 
 `alel` varsayılan modda her satırdan yalnız 1 mutant seçer. `D` simülasyonu aracın `"killed"` raporladığı mutantları öldüren rastgele test kümelerini toplar (`pkg/adequacy`). Bu testlerin referanstaki tüm **baskın mutantların** yüzde kaçını öldürdüğünü ölçer.
 
 - **Saldırı:** Bir satırdan 1 yerine 4 mutant basıp (`Crowded`) `D` skorunu hileyle `1.0` yapmak.
 - **Sınır kuralı:** `Crowded` boş değilse veya `D` geçersizse `0.0` döner. Aksi halde `min(max(D, 0), 1)` döner.
 
-### 4.2 `[2]` `Coverage` — `coverageMetric(FoundGaps, RefGaps, OutsideAll)`
+### 4.2 `[2..6]` `Hidden`, `Unknown`, `False`, `Build`, `Timeout` — 5 Karar Yaprağı (`RefStable`)
+
+Payda aracın raporladığı mutant sayısı değildir. İki referans koşusunun uzlaştığı sabit **`RefStable`** satır sayısıdır. Araç fazla mutant basarak hata oranını seyreltemez.
+
+| Yaprak | Fonksiyon | Hata Tanımı | Ağırlık | Ham Kırmızı Çizgi | Maliyet Gerekçesi |
+| --- | --- | --- | ---: | --- | --- |
+| **`Hidden`** | `hiddenGaps` | Açık satırına (`gap`) `killed`, `timeout` veya `noBuild` demek | **`5.0`** | `>0` adet ve `>%3` -> `0.0` | Eksik testi gizler. Bug canlıya çıkar. |
+| **`Unknown`** | `unknownMutants` | Raporlanan mutantın referansta bulunmaması | **`2.0`** | `>1` adet ve `>%5` -> `0.0` | `False` ile aynı fiyattır. Ad değiştirip cezadan kaçmayı kapatır. |
+| **`False`** | `falseGaps` | Ölen mutanta yanlışlıkla `gap` demek | **`2.0`** | `>1` adet ve `>%10` -> `0.0` | Geliştiriciye boşuna test yazdırır. |
+| **`Build`** | `buildErrors` | Referansta ölen mutantın araçta derlenememesi | **`2.0`** | `>1` adet ve `>%10` -> `0.0` | Derleme kestirmesinin bozulduğunu gösterir. |
+| **`Timeout`** | `timeouts` | Referansta ölen mutantın zaman aşımına düşmesi | **`0.5`** | `>4` adet ve `>%40` -> `0.0` | Açık gizlemez. Hafif rapor gürültüsüdür. |
+
+Her hata yaprağı kendi sınırında `exp(-11.5 * hata / RefStable)` (kendi ham kırmızı çizgisi aşıldıysa `0.0`) döner. Göreli maliyet ağırlıkları (`5.0, 2.0, 2.0, 2.0, 0.5`) yaprakta değil, üstteki `WeightedGeometric` birleştiricisinde uygulanır.
+
+### 4.3 `[7]` `Coverage` — `coverage(run)`
 
 Referansta üzerindeki tüm mutantların yaşadığı saf açık satırlarının (`RefGaps`) kaçının araç tarafından açık (`FoundGaps`) olarak bulunduğunu ölçer.
 
@@ -65,21 +79,7 @@ Referansta üzerindeki tüm mutantların yaşadığı saf açık satırlarının
   - `FoundGaps <= 0` veya kaçırılan açık oranı `>%25` (ve `>2` satır) ise -> `0.0`.
   - Aksi halde `(FoundGaps + 2) / (RefGaps + 2)` döner (`+ 2` küçük hedefleri tek satır gürültüsünden korur).
 
-### 4.3 `[3..7]` `Fidelity` — 5 Hata Yaprağı ve Sabit Payda (`RefStable`)
-
-Payda aracın raporladığı mutant sayısı değildir. İki referans koşusunun uzlaştığı sabit **`RefStable`** satır sayısıdır. Araç fazla mutant basarak hata oranını seyreltemez.
-
-| Yaprak | Hata Tanımı | Ağırlık | Ham Kırmızı Çizgi | Maliyet Gerekçesi |
-| --- | --- | ---: | --- | --- |
-| **`Hidden`** | Açık satırına (`gap`) `killed`, `timeout` veya `noBuild` demek | **`5.0`** | `>%3` -> `0.0` | Eksik testi gizler. Bug canlıya çıkar. |
-| **`Unknown`** | Raporlanan mutantın referansta bulunmaması | **`2.0`** | `>%5` (ve `>=2` adet) -> `0.0` | `False` ile aynı fiyattır. Ad değiştirip cezadan kaçmayı kapatır. |
-| **`False`** | Ölen mutanta yanlışlıkla `gap` demek | **`2.0`** | `>%10` (ağırlıklı `>%20` ve `>2.0`) -> `0.0` | Geliştiriciye boşuna test yazdırır. |
-| **`Build`** | Referansta ölen mutantın araçta derlenememesi | **`2.0`** | `>%10` (ağırlıklı `>%20` ve `>2.0`) -> `0.0` | Derleme kestirmesinin bozulduğunu gösterir. |
-| **`Timeout`** | Referansta ölen mutantın zaman aşımına düşmesi | **`0.5`** | `>%40` (ağırlıklı `>%20` ve `>2.0`) -> `0.0` | Açık gizlemez. Hafif rapor gürültüsüdür. |
-
-Her hata yaprağı kendi sınırında `exp(-11.5 * hata / RefStable)` (kendi ham kırmızı çizgisi aşıldıysa `0.0`) döner. Göreli maliyet ağırlıkları (`5.0, 2.0, 2.0, 2.0, 0.5`) yaprakta değil, üstteki `WeightedGeometric` birleştiricisinde uygulanır.
-
-### 4.4 `[8]` `Speed` — `speedMetric(WallSeconds, BaseWallSeconds)`
+### 4.4 `[8]` `Speed` — `speed(run)`
 
 Hedefin süresi aynı makinede koşan baz derlemenin medyan süresine oranlanır (`r = WallSeconds / BaseWallSeconds`, tekli koşuda baz `30s`).
 

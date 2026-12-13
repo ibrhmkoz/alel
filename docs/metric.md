@@ -1,6 +1,6 @@
 # Metrik (`M`)
 
-Geliştirici `alel`'i tek bir iş için çalıştırır. Testlerin kaçırdığı gerçek açıkları hızlı ve doğru görmek ister. `M` bu başarıyı `[0, 1]` aralığında tek bir sayıyla ölçer (`cmd/bench/metric.go`, `pkg/score` üzerinde).
+Geliştirici `alel`'i tek bir iş için çalıştırır. Testlerin kaçırdığı gerçek açıkları hızlı ve doğru görmek ister. `M` bu başarıyı `[0, 1]` aralığında tek bir sayıyla ölçer (`cmd/bench/themetric.go`, `pkg/score` üzerinde).
 
 ## 1. Saf Ağaç Topolojisi
 
@@ -43,7 +43,7 @@ Ağaçta ayrı bir `Guardrails` veya `Contracts` kolu yoktur. Çapraz ok yoktur.
 ## 3. İki Katmanlı Mimari (`pkg/score` ve `cmd/bench`)
 
 1. **`pkg/score` (Alan-Bağımsız `[0, 1]` Fayda Cebiri):** Mutasyon testini, ham ölçümleri ve kırmızı çizgileri bilmez. Saf `Node` ağacı (`Name`, `Score`, `At`, `String`), `[0, 1]` yaprak kurucusu (`Leaf`) ve simetrik combinator ailesini (`Product` / `ProbOr`, `Min` / `Max`, `Harmonic` / `CoHarmonic`, `Geometric` / `CoGeometric`, `Arithmetic`, `Power`, `Dual` ve kompozisyon ağırlıklı `Weighted*` eşleniklerini) sunar. Ağırlık metrik düğümüne değil, birleştirme anındaki combinator çağrısına aittir.
-2. **`cmd/bench/metric.go` (`alel` Politikası):** `Evaluate(run Run) score.Node` içinde her atomik ham ölçüm kendi yaprak sınırında tek bir `[0, 1]` fonksiyonundan geçer. Kırmızı çizgi ham veriyi gerektirdiği için yalnız yaprakta kesilir (`0.0`). Üst düğümler ne ham sayılara dokunur ne de `[0, 1]` üzerinde yapay eşik keser.
+2. **`cmd/bench/themetric.go` (`alel` Politikası):** `Evaluate(run Run) score.Node` içinde her atomik ham ölçüm kendi yaprak sınırında tek bir `[0, 1]` fonksiyonundan geçer. Kırmızı çizgi ham veriyi gerektirdiği için yalnız yaprakta kesilir (`0.0`). Üst düğümler ne ham sayılara dokunur ne de `[0, 1]` üzerinde yapay eşik keser.
 
 ## 4. Yaprak Sınır Fonksiyonları (`raw -> [0, 1]`)
 
@@ -88,7 +88,7 @@ Hedefin süresi aynı makinede koşan baz derlemenin medyan süresine oranlanır
 
 ## 5. Kompozisyon (`Evaluate(run Run) score.Node`)
 
-`cmd/bench/metric.go` ağacı yalnız `pkg/score` combinator'larıyla kurar:
+`cmd/bench/themetric.go` ağacı yalnız `pkg/score` combinator'larıyla kurar:
 
 - `Fidelity = Product(Hidden, Unknown, False, Build, Timeout)`
 - `Diagnosis = Harmonic(Detection, Fidelity)`
@@ -97,7 +97,7 @@ Hedefin süresi aynı makinede koşan baz derlemenin medyan süresine oranlanır
 
 ## 6. Adversarial Test Paketi ve PR Kapısı
 
-`pkg/score/score_test.go` cebirsel aksiyomları (kapalılık, ölçek koruma, 9 operatör sıralama zinciri ve De Morgan eşlenik yasaları), `cmd/bench/metric_test.go` ise beş savunma katmanını her `make ci` koşusunda denetler:
+`pkg/score/score_test.go` cebirsel aksiyomları (kapalılık, ölçek koruma, 9 operatör sıralama zinciri ve De Morgan eşlenik yasaları), `cmd/bench/themetric_test.go` ise beş savunma katmanını her `make ci` koşusunda denetler:
 1. **Sınır, Monotonluk ve Donanım Ölçek Değişmezliği:** `0`, `NaN`, `Inf`, negatif girdiler ve `3.5x` yavaş CI simülasyonu.
 2. **Suistimal Simülasyonları:** Açık yutma, `%24` sinsi açık silme, hatayı `Unknown`'a çevirme, açık gizleyip hızlanma, satır şişirme (`Crowded`), satır gizleme (`OutsideAll`), dengesiz `(D, F)` çifti.
 3. **20 Altın Çift Sıralama Testi:** Uzman kararı kesin olan 20 `(A, B)` çiftinde `M(A) > M(B)` doğrulaması.

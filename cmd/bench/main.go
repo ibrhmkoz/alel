@@ -1,5 +1,5 @@
 // Command bench scores builds of the mutant command on the corpus with one
-// number, M. The formula is in score.go and the method in
+// number, M. The formula is in themetric.go and the method in
 // docs/metric.md.
 //
 //	bench base=/tmp/mutant-main new=/tmp/mutant-branch

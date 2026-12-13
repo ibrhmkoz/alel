@@ -12,7 +12,7 @@ into `cmd/alel`, and keep the measurement in the notebook.
 ## The metric
 
 Changes to `cmd/alel` and what it runs are judged by one number,
-`M = Rigor^0.80 * Speed^0.20` (`cmd/bench/metric.go`, [`docs/metric.md`](docs/metric.md)):
+`M = Rigor^0.80 * Speed^0.20` (`cmd/bench/themetric.go`, [`docs/metric.md`](docs/metric.md)):
 
 - **Rigor**: `harmonic(Detection, Fidelity) * Coverage`. Each leaf
   normalizes raw counts and red-line cliffs to `[0, 1]` at its boundary

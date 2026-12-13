@@ -17,7 +17,7 @@ func TestSequenceRunsInOrderAndStopsOnError(t *testing.T) {
 	var ran []string
 	boom := errors.New("boom")
 
-	p := task.Sequence(
+	p := task.Sequence("pipeline",
 		task.Task{
 			Name: "first",
 			Run: func(_ context.Context, w io.Writer) error {
@@ -62,7 +62,7 @@ func TestSequenceRunsInOrderAndStopsOnError(t *testing.T) {
 
 func TestSequenceUnnamedTaskOmitsHeaderAndPrefix(t *testing.T) {
 	boom := errors.New("plain")
-	p := task.Sequence(
+	p := task.Sequence("pipeline",
 		task.Task{
 			Run: func(_ context.Context, w io.Writer) error {
 				_, _ = fmt.Fprintln(w, "body")
@@ -84,7 +84,7 @@ func TestParallelBuffersOutputAndJoinsErrors(t *testing.T) {
 	// Use a barrier so both goroutines truly run concurrently and interleave
 	// writes if output were not buffered.
 	ready := make(chan struct{})
-	p := task.Parallel(
+	p := task.Parallel("pipeline",
 		task.Task{
 			Name: "alpha",
 			Run: func(_ context.Context, w io.Writer) error {

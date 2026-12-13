@@ -4,8 +4,7 @@
 //
 // With no step it runs check, then mutate. The steps given run one by one:
 //
-//	check        vet golangci commentlint repolint test, side by side
-//	vet golangci commentlint repolint test
+//	check        vet, golangci, commentlint, repolint and test, side by side
 //	mutate       alel on the lines changed since BASE, with FLAGS added
 //	e2e          pkg/rex, pkg/boxd, pkg/petek and pkg/kovan against real Rex and boxd
 //	load         petek's commands from several workers, with faults, on real VMs
@@ -36,17 +35,15 @@ func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
 	defer stop()
 
-	checks := []task.Task{
-		task.Cmd("vet", "go", "vet", "./..."),
-		task.Cmd("golangci", "golangci-lint", "run", "./..."),
-		{Name: "commentlint", Run: lintComments},
-		{Name: "repolint", Run: lintRepo},
-		{Name: "test", Run: test},
-	}
-	check := task.Parallel(checks...)
-	check.Name = "check"
-	steps := append(checks, check,
-		task.Task{Name: "mutate", Run: mutate},
+	steps := []task.Task{
+		task.Parallel("check",
+			task.Cmd("vet", "go", "vet", "./..."),
+			task.Cmd("golangci", "golangci-lint", "run", "./..."),
+			task.Task{Name: "commentlint", Run: lintComments},
+			task.Task{Name: "repolint", Run: lintRepo},
+			task.Task{Name: "test", Run: test},
+		),
+		{Name: "mutate", Run: mutate},
 		// -p 1: each package makes a VM, and a no-payment org has two slots.
 		goTest("e2e", []string{"REX_E2E=1", "BOXD_E2E=1", "PETEK_E2E=1", "KOVAN_E2E=1"},
 			"-count=1", "-race", "-p", "1", "./pkg/rex", "./pkg/boxd", "./pkg/petek", "./pkg/kovan"),
@@ -54,7 +51,7 @@ func main() {
 			"-count=1", "-race", "-timeout", "40m", "-run", "TestLoad$", "-v", "./pkg/petek"),
 		goTest("aa", []string{"AA_REQUIRE_UV=1"},
 			"-count=1", "-run", "TestAANoiseTable", "./cmd/bench"),
-	)
+	}
 
 	names := os.Args[1:]
 	if len(names) == 0 {
@@ -69,7 +66,7 @@ func main() {
 		}
 		picked = append(picked, steps[i])
 	}
-	if err := task.Sequence(picked...).Run(ctx, os.Stdout); err != nil {
+	if err := task.Sequence("ci", picked...).Run(ctx, os.Stdout); err != nil {
 		fmt.Fprintln(os.Stderr, "ci:", err)
 		os.Exit(1)
 	}

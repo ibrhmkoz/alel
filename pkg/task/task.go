@@ -31,8 +31,10 @@ func Cmd(name string, argv ...string) Task {
 }
 
 // Sequence runs tasks one by one, streaming output and stopping on the first error.
-func Sequence(tasks ...Task) Task {
+// name may be empty.
+func Sequence(name string, tasks ...Task) Task {
 	return Task{
+		Name: name,
 		Run: func(ctx context.Context, w io.Writer) error {
 			for _, t := range tasks {
 				if t.Name != "" {
@@ -51,8 +53,10 @@ func Sequence(tasks ...Task) Task {
 }
 
 // Parallel runs tasks concurrently and flushes each task's buffered output whole.
-func Parallel(tasks ...Task) Task {
+// name may be empty.
+func Parallel(name string, tasks ...Task) Task {
 	return Task{
+		Name: name,
 		Run: func(ctx context.Context, w io.Writer) error {
 			var mu sync.Mutex
 			var wg sync.WaitGroup

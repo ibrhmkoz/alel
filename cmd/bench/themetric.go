@@ -8,7 +8,15 @@ import (
 )
 
 const (
+	// Verdict error weights reflect what each error costs a developer.
+	// A hidden gap leaves a missing test unwritten.
+	// A false gap, build failure, or unknown mutant wastes investigation time.
+	// A kill reported as a timeout only adds report noise.
+	wHidden   = 5.0
 	wUnknown  = 2.0
+	wFalse    = 2.0
+	wBuild    = 2.0
+	wTimeout  = 0.5
 	wFidelity = wHidden + wUnknown + wFalse + wBuild + wTimeout
 
 	// Per-leaf small-target grace floors and integer percentage ceilings.

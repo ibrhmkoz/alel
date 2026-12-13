@@ -11,16 +11,6 @@ import (
 	"github.com/ibrhmkoz/alel/pkg/matrix"
 )
 
-// Weights of verdict errors by what each costs a developer. A hidden gap is a
-// test never written. A false gap is an afternoon spent on a mutant some test
-// already kills. A kill read as a timeout is only a noisy report.
-const (
-	wHidden  = 5
-	wFalse   = 2
-	wTimeout = 0.5
-	wBuild   = 2
-)
-
 type verdict struct {
 	File     string `json:"file"`
 	Line     int    `json:"line"`

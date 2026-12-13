@@ -121,13 +121,23 @@ func TestLayer1BoundaryMonotonicityAndScaleInvariance(t *testing.T) {
 	}
 	baseEval := Evaluate(base)
 
-	wantFidelity := baseEval.At(Hidden).Score() *
-		baseEval.At(Unknown).Score() *
-		baseEval.At(False).Score() *
-		baseEval.At(Build).Score() *
-		baseEval.At(Timeout).Score()
+	wantFidelity := math.Exp(-(wHidden*float64(base.Hidden) +
+		wUnknown*float64(base.Unknown) +
+		wFalse*float64(base.False) +
+		wBuild*float64(base.Build) +
+		wTimeout*float64(base.Timeout)) / float64(base.RefStable))
 	if math.Abs(baseEval.At(Fidelity).Score()-wantFidelity) > 1e-12 {
-		t.Fatalf("Fidelity %.12f != leaf product %.12f", baseEval.At(Fidelity).Score(), wantFidelity)
+		t.Fatalf("Fidelity %.12f != weighted geometric %.12f", baseEval.At(Fidelity).Score(), wantFidelity)
+	}
+
+	equalErrors := Evaluate(Run{
+		D: 0.90, RefStable: 100,
+		Hidden: 1, Unknown: 1, False: 1, Build: 1, Timeout: 1,
+		WallSeconds: 5.0, BaseWallSeconds: 5.0,
+	})
+	if math.Abs(equalErrors.At(Fidelity).Score()-equalErrors.At(Hidden).Score()) > 1e-12 {
+		t.Fatalf("equal error counts must preserve Harrington scale: Fidelity=%.12f Hidden=%.12f",
+			equalErrors.At(Fidelity).Score(), equalErrors.At(Hidden).Score())
 	}
 
 	betterD := base
@@ -373,7 +383,7 @@ func TestLayer4PerturbationAndPropertyFuzz(t *testing.T) {
 
 	regressed := base
 	regressed.D *= 0.90
-	if delta := baseEval.Score() - Evaluate(regressed).Score(); delta <= 0.035 {
+	if delta := baseEval.Score() - Evaluate(regressed).Score(); delta <= 0.020 {
 		t.Errorf("10%% detection regression barely moved score: %.5f", delta)
 	}
 
@@ -537,16 +547,16 @@ func TestLayer5BoundaryCliffsAndTreeSnapshots(t *testing.T) {
 
 	healthy := Evaluate(healthyRun())
 	assert.Prints(t, healthy, `
-		M: 0.8424
-		  Rigor: 0.9597
+		M: 0.9091
+		  Rigor: 0.9797
 		    Diagnosis: 0.9597
 		      Detection: 0.9400
 		      Fidelity: 0.9803
-		        Hidden: 0.9936
+		        Hidden: 0.9853
 		        Unknown: 1.0000
-		        False: 0.9974
+		        False: 0.9853
 		        Build: 1.0000
-		        Timeout: 0.9891
+		        Timeout: 0.7778
 		    Coverage: 1.0000
 		  Speed: 0.5000
 	`)
@@ -554,11 +564,11 @@ func TestLayer5BoundaryCliffsAndTreeSnapshots(t *testing.T) {
 	// Any branch or leaf formats cleanly as its own standalone Metric snapshot.
 	assert.Prints(t, healthy.At(Fidelity), `
 		Fidelity: 0.9803
-		  Hidden: 0.9936
+		  Hidden: 0.9853
 		  Unknown: 1.0000
-		  False: 0.9974
+		  False: 0.9853
 		  Build: 1.0000
-		  Timeout: 0.9891
+		  Timeout: 0.7778
 	`)
 	assert.Prints(t, healthy.At(Speed), `
 		Speed: 0.5000
@@ -587,9 +597,9 @@ func TestLayer5BoundaryCliffsAndTreeSnapshots(t *testing.T) {
 		      Fidelity: 0.0000
 		        Hidden: 0.0000
 		        Unknown: 0.0000
-		        False: 0.9608
-		        Build: 0.9802
-		        Timeout: 0.9900
+		        False: 0.7945
+		        Build: 0.8914
+		        Timeout: 0.7945
 		    Coverage: 0.0000
 		  Speed: 0.0000
 	`)

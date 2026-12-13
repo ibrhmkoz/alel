@@ -8,7 +8,8 @@ import (
 )
 
 const (
-	wUnknown = 2.0
+	wUnknown  = 2.0
+	wFidelity = wHidden + wUnknown + wFalse + wBuild + wTimeout
 
 	// Red-line ceilings use integer percentages on raw counts.
 	maxHiddenPct      = 3
@@ -24,9 +25,9 @@ const (
 	// Standalone runs use 30s as the 0.50 midpoint when BaseWallSeconds is 0.
 	speedMidSeconds = 30.0
 
-	// Geometric weights set paired elasticities at r=1 to e_Rigor=0.80 and e_T=-0.10.
-	weightRigor = 0.80
-	weightSpeed = 0.20
+	// Geometric weights 8:1 keep leaf elasticities at 4:4:1 across Diagnosis, Coverage, and Speed.
+	weightRigor = 8.0
+	weightSpeed = 1.0
 )
 
 const (
@@ -69,7 +70,7 @@ func Evaluate(run Run) score.Node {
 		fidelityMetric(run),
 	)
 
-	rigorNode := score.Product(
+	rigorNode := score.Geometric(
 		Rigor,
 		diagnosisNode,
 		coverageMetric(run),
@@ -125,21 +126,28 @@ func fidelityMetric(run Run) score.Node {
 		buildNode = score.Leaf(Build, 0)
 		timeoutNode = score.Leaf(Timeout, 0)
 	}
-	return score.Product(Fidelity, hiddenNode, unknownNode, falseNode, buildNode, timeoutNode)
+	return score.WeightedGeometric(
+		Fidelity,
+		score.Weight(hiddenNode, wHidden),
+		score.Weight(unknownNode, wUnknown),
+		score.Weight(falseNode, wFalse),
+		score.Weight(buildNode, wBuild),
+		score.Weight(timeoutNode, wTimeout),
+	)
 }
 
 func hiddenMetric(count, stable int) score.Node {
 	if count*100 > stable*maxHiddenPct {
 		return score.Leaf(Hidden, 0)
 	}
-	return score.Leaf(Hidden, errorUtility(count, stable, wHidden))
+	return score.Leaf(Hidden, errorUtility(count, stable))
 }
 
 func unknownMetric(count, stable int) score.Node {
 	if count >= minUnknownBreach && count*100 > stable*maxUnknownPct {
 		return score.Leaf(Unknown, 0)
 	}
-	return score.Leaf(Unknown, errorUtility(count, stable, wUnknown))
+	return score.Leaf(Unknown, errorUtility(count, stable))
 }
 
 func errorMetric(key score.Key, count, stable int, weight float64) score.Node {
@@ -147,11 +155,11 @@ func errorMetric(key score.Key, count, stable int, weight float64) score.Node {
 	if weighted > wFalse && weighted*100 > float64(stable*maxErrorBudgetPct) {
 		return score.Leaf(key, 0)
 	}
-	return score.Leaf(key, errorUtility(count, stable, weight))
+	return score.Leaf(key, errorUtility(count, stable))
 }
 
-func errorUtility(count, stable int, weight float64) float64 {
-	return math.Exp(-weight * float64(max(count, 0)) / float64(stable))
+func errorUtility(count, stable int) float64 {
+	return math.Exp(-wFidelity * float64(max(count, 0)) / float64(stable))
 }
 
 func speedMetric(run Run) score.Node {

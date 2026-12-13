@@ -184,8 +184,6 @@ func TestWeightedCombinators(t *testing.T) {
 
 	// Empty inputs or all-zero weights score 0 across every unweighted and weighted combinator.
 	unweightedOps := []score.Operator{
-		score.Product,
-		score.ProbOr,
 		score.Min,
 		score.Max,
 		score.Harmonic,
@@ -208,29 +206,6 @@ func TestWeightedCombinators(t *testing.T) {
 		if got := op("ZeroWeight", score.Weight(rigor, 0), score.Weight(speed, -1)).Score(); got != 0 {
 			t.Errorf("weightedOp[%d] on all-zero weights = %v, want 0", i, got)
 		}
-	}
-}
-
-func TestProductAndProbOr(t *testing.T) {
-	a := score.Leaf("StaticAnalysis", 0.80)
-	b := score.Leaf("Fuzzing", 0.80)
-	one := score.Leaf("Clean", 1.00)
-	zero := score.Leaf("Broken", 0.00)
-
-	prod := score.Product("Survival", a, b, one)
-	if math.Abs(prod.Score()-0.64) > 1e-12 {
-		t.Errorf("Product(0.8, 0.8, 1.0) = %.6f, want 0.64", prod.Score())
-	}
-	if score.Product("Survival", a, zero).Score() != 0 {
-		t.Error("Product with 0 must score 0")
-	}
-
-	union := score.ProbOr("Defense", a, b, zero)
-	if math.Abs(union.Score()-0.96) > 1e-12 {
-		t.Errorf("ProbOr(0.8, 0.8, 0.0) = %.6f, want 0.96", union.Score())
-	}
-	if score.ProbOr("Defense", a, one).Score() != 1 {
-		t.Error("ProbOr with 1.0 must saturate to 1.0")
 	}
 }
 
@@ -332,9 +307,8 @@ func TestAlgebraicProperties(t *testing.T) {
 		b := score.Leaf("B", y)
 		c := score.Leaf("C", z)
 
-		// Equal weights preserve the full 9-operator ordering from Product to ProbOr.
+		// Equal weights preserve the 7-operator ordering from Min to Max.
 		chain := []float64{
-			score.Product("N", a, b, c).Score(),
 			score.Min("N", a, b, c).Score(),
 			score.Harmonic("N", a, b, c).Score(),
 			score.Geometric("N", a, b, c).Score(),
@@ -342,7 +316,6 @@ func TestAlgebraicProperties(t *testing.T) {
 			score.CoGeometric("N", a, b, c).Score(),
 			score.CoHarmonic("N", a, b, c).Score(),
 			score.Max("N", a, b, c).Score(),
-			score.ProbOr("N", a, b, c).Score(),
 		}
 		for i, score := range chain {
 			if math.IsNaN(score) || score < 0 || score > 1 {
@@ -372,11 +345,24 @@ func TestAlgebraicProperties(t *testing.T) {
 			}
 		}
 
-		// Idempotency: f(x, x, x) == x for every mean under arbitrary positive weights.
-		same1 := score.Weight(score.Leaf("S1", x), w1)
-		same2 := score.Weight(score.Leaf("S2", x), w2)
-		same3 := score.Weight(score.Leaf("S3", x), w3)
+		// Idempotency: every combinator in the package preserves the Harrington scale f(x, x, x) == x.
+		u1 := score.Leaf("S1", x)
+		u2 := score.Leaf("S2", x)
+		u3 := score.Leaf("S3", x)
+		same1 := score.Weight(u1, w1)
+		same2 := score.Weight(u2, w2)
+		same3 := score.Weight(u3, w3)
 		for i, score := range []float64{
+			score.Min("N", u1, u2, u3).Score(),
+			score.Harmonic("N", u1, u2, u3).Score(),
+			score.Geometric("N", u1, u2, u3).Score(),
+			score.Arithmetic("N", u1, u2, u3).Score(),
+			score.CoGeometric("N", u1, u2, u3).Score(),
+			score.CoHarmonic("N", u1, u2, u3).Score(),
+			score.Max("N", u1, u2, u3).Score(),
+			score.Power(-2.5)("N", u1, u2, u3).Score(),
+			score.Power(3.5)("N", u1, u2, u3).Score(),
+			score.Dual(score.Power(2.5))("N", u1, u2, u3).Score(),
 			score.WeightedPower(math.Inf(-1))("N", same1, same2, same3).Score(),
 			score.WeightedHarmonic("N", same1, same2, same3).Score(),
 			score.WeightedGeometric("N", same1, same2, same3).Score(),
@@ -386,6 +372,7 @@ func TestAlgebraicProperties(t *testing.T) {
 			score.WeightedPower(math.Inf(1))("N", same1, same2, same3).Score(),
 			score.WeightedPower(-2.5)("N", same1, same2, same3).Score(),
 			score.WeightedPower(3.5)("N", same1, same2, same3).Score(),
+			score.WeightedDual(score.WeightedPower(2.5))("N", same1, same2, same3).Score(),
 		} {
 			if math.Abs(score-x) > 1e-11 {
 				t.Fatalf("trial %d idempotency broken at %d: got %.12f, want %.12f", trial, i, score, x)

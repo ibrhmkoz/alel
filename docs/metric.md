@@ -5,11 +5,11 @@ Geliştirici `alel`'i tek bir iş için çalıştırır. Testlerin kaçırdığ�
 ## 1. Saf Ağaç Topolojisi
 
 ```text
-M                          <-- WeightedGeometric(Weight(Rigor, 0.80), Weight(Speed, 0.20))
-  +-- Rigor                <-- Product(Diagnosis, Coverage)
+M                          <-- WeightedGeometric(Weight(Rigor, 8), Weight(Speed, 1))
+  +-- Rigor                <-- Geometric(Diagnosis, Coverage)
   |     +-- Diagnosis      <-- Harmonic(Detection, Fidelity)
   |     |     +-- Detection  <-- [1] detectionMetric(D, Crowded)
-  |     |     \-- Fidelity   <-- Product(Hidden, Unknown, False, Build, Timeout)
+  |     |     \-- Fidelity   <-- WeightedGeometric((Hidden, 5), (Unknown, 2), (False, 2), (Build, 2), (Timeout, 0.5))
   |     |           +-- [3] hiddenMetric(Hidden, RefStable)
   |     |           +-- [4] unknownMetric(Unknown, RefStable)
   |     |           +-- [5] errorMetric(False, RefStable, 2.0)
@@ -42,7 +42,7 @@ Ağaçta ayrı bir `Guardrails` veya `Contracts` kolu yoktur. Çapraz ok yoktur.
 
 ## 3. İki Katmanlı Mimari (`pkg/score` ve `cmd/bench`)
 
-1. **`pkg/score` (Alan-Bağımsız `[0, 1]` Fayda Cebiri):** Mutasyon testini, ham ölçümleri ve kırmızı çizgileri bilmez. Saf `Node` ağacı (`Name`, `Score`, `At`, `String`), `[0, 1]` yaprak kurucusu (`Leaf`) ve simetrik combinator ailesini (`Product` / `ProbOr`, `Min` / `Max`, `Harmonic` / `CoHarmonic`, `Geometric` / `CoGeometric`, `Arithmetic`, `Power`, `Dual` ve kompozisyon ağırlıklı `Weighted*` eşleniklerini) sunar. Ağırlık metrik düğümüne değil, birleştirme anındaki combinator çağrısına aittir.
+1. **`pkg/score` (Alan-Bağımsız `[0, 1]` Harrington Memnuniyet Cebiri):** Mutasyon testini, ham ölçümleri ve kırmızı çizgileri bilmez. Saf `Node` ağacı (`Name`, `Score`, `At`, `String`), `[0, 1]` yaprak kurucusu (`Leaf`) ve tamamı ölçek koruyucu (`op(x, ..., x) = x`) olan simetrik ortalama ailesini (`Min` / `Max`, `Harmonic` / `CoHarmonic`, `Geometric` / `CoGeometric`, `Arithmetic`, `Power`, `Dual` ve `Weighted*` eşleniklerini) sunar. Çocuk sayısı arttıkça ölçeği çökerten veya şişiren birikimli operatörleri (`Product`, `ProbOr`) dışarıda bırakır. Ağırlık metrik düğümüne değil, birleştirme anındaki combinator çağrısına aittir.
 2. **`cmd/bench/themetric.go` (`alel` Politikası):** `Evaluate(run Run) score.Node` içinde her atomik ham ölçüm kendi yaprak sınırında tek bir `[0, 1]` fonksiyonundan geçer. Kırmızı çizgi ham veriyi gerektirdiği için yalnız yaprakta kesilir (`0.0`). Üst düğümler ne ham sayılara dokunur ne de `[0, 1]` üzerinde yapay eşik keser.
 
 ## 4. Yaprak Sınır Fonksiyonları (`raw -> [0, 1]`)
@@ -77,7 +77,7 @@ Payda aracın raporladığı mutant sayısı değildir. İki referans koşusunun
 | **`Build`** | Referansta ölen mutantın araçta derlenememesi | **`2.0`** | `>%10` (ağırlıklı `>%20` ve `>2.0`) -> `0.0` | Derleme kestirmesinin bozulduğunu gösterir. |
 | **`Timeout`** | Referansta ölen mutantın zaman aşımına düşmesi | **`0.5`** | `>%40` (ağırlıklı `>%20` ve `>2.0`) -> `0.0` | Açık gizlemez. Hafif rapor gürültüsüdür. |
 
-Her hata yaprağı kendi sınırında `exp(-ağırlık * hata / RefStable)` (kendi ham kırmızı çizgisi aşıldıysa `0.0`) döner.
+Her hata yaprağı kendi sınırında `exp(-11.5 * hata / RefStable)` (kendi ham kırmızı çizgisi aşıldıysa `0.0`) döner. Göreli maliyet ağırlıkları (`5.0, 2.0, 2.0, 2.0, 0.5`) yaprakta değil, üstteki `WeightedGeometric` birleştiricisinde uygulanır.
 
 ### 4.4 `[8]` `Speed` — `speedMetric(WallSeconds, BaseWallSeconds)`
 
@@ -90,14 +90,14 @@ Hedefin süresi aynı makinede koşan baz derlemenin medyan süresine oranlanır
 
 `cmd/bench/themetric.go` ağacı yalnız `pkg/score` combinator'larıyla kurar:
 
-- `Fidelity = Product(Hidden, Unknown, False, Build, Timeout)`
+- `Fidelity = WeightedGeometric(Weight(Hidden, 5.0), Weight(Unknown, 2.0), Weight(False, 2.0), Weight(Build, 2.0), Weight(Timeout, 0.5))`
 - `Diagnosis = Harmonic(Detection, Fidelity)`
-- `Rigor = Product(Diagnosis, Coverage)`
-- `M = WeightedGeometric(Weight(Rigor, 0.80), Weight(Speed, 0.20))`
+- `Rigor = Geometric(Diagnosis, Coverage)`
+- `M = WeightedGeometric(Weight(Rigor, 8.0), Weight(Speed, 1.0))`
 
 ## 6. Adversarial Test Paketi ve PR Kapısı
 
-`pkg/score/score_test.go` cebirsel aksiyomları (kapalılık, ölçek koruma, 9 operatör sıralama zinciri ve De Morgan eşlenik yasaları), `cmd/bench/themetric_test.go` ise beş savunma katmanını her `make ci` koşusunda denetler:
+`pkg/score/score_test.go` cebirsel aksiyomları (kapalılık, tüm operatörlerde Harrington ölçek koruma, 7 operatör sıralama zinciri ve De Morgan eşlenik yasaları), `cmd/bench/themetric_test.go` ise beş savunma katmanını her `make ci` koşusunda denetler:
 1. **Sınır, Monotonluk ve Donanım Ölçek Değişmezliği:** `0`, `NaN`, `Inf`, negatif girdiler ve `3.5x` yavaş CI simülasyonu.
 2. **Suistimal Simülasyonları:** Açık yutma, `%24` sinsi açık silme, hatayı `Unknown`'a çevirme, açık gizleyip hızlanma, satır şişirme (`Crowded`), satır gizleme (`OutsideAll`), dengesiz `(D, F)` çifti.
 3. **20 Altın Çift Sıralama Testi:** Uzman kararı kesin olan 20 `(A, B)` çiftinde `M(A) > M(B)` doğrulaması.

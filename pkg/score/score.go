@@ -1,6 +1,10 @@
-// Package score composes [0, 1] desirability utilities into an inspectable tree.
-// Leaf clamps raw utilities into [0, 1]. Combinators aggregate child signals
-// without assuming domain rules, leaving veto versus compensation to the caller.
+// Package score composes [0, 1] Harrington desirability utilities into an inspectable tree.
+// Every node speaks the same [0, 1] desirability scale from leaf to root.
+//
+// Every combinator is an idempotent mean where combining equal scores x yields x.
+// It excludes cumulative product and probabilistic-or operators because adding children collapses or inflates the scale.
+// Raw measurements and red-line cliffs map to [0, 1] at Leaf boundaries.
+// Combinators leave zero-veto versus sibling compensation to the caller.
 package score
 
 import (
@@ -73,23 +77,6 @@ func (n Node) String() string {
 // Leaf constructs an atomic [0, 1] node, clamping out-of-range scores and mapping NaN to 0.
 func Leaf(key Key, score float64) Node {
 	return Node{e: &entry{key: key, score: clamp01(score)}}
-}
-
-// Product multiplies child utilities for cumulative survival where 1 is neutral and 0 absorbs.
-func Product(key Key, children ...Node) Node {
-	if len(children) == 0 {
-		return branch(key, 0, nil)
-	}
-	product := 1.0
-	for _, child := range children {
-		product *= child.Score()
-	}
-	return branch(key, clamp01(product), children)
-}
-
-// ProbOr combines independent channels as 1 - prod(1 - x), the De Morgan dual of Product.
-func ProbOr(key Key, children ...Node) Node {
-	return Dual(Product)(key, children...)
 }
 
 // Min selects the weakest child with zero compensation.

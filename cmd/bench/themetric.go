@@ -12,12 +12,11 @@ const (
 	// A hidden gap leaves a missing test unwritten.
 	// A false gap, build failure, or unknown mutant wastes investigation time.
 	// A kill reported as a timeout only adds report noise.
-	wHidden   = 5.0
-	wUnknown  = 2.0
-	wFalse    = 2.0
-	wBuild    = 2.0
-	wTimeout  = 0.5
-	wFidelity = wHidden + wUnknown + wFalse + wBuild + wTimeout
+	wHidden  = 5.0
+	wUnknown = 2.0
+	wFalse   = 2.0
+	wBuild   = 2.0
+	wTimeout = 0.5
 
 	// Per-leaf small-target grace floors and integer percentage ceilings.
 	hiddenFloor, maxHiddenPct   = 0, 3
@@ -131,7 +130,7 @@ func verdictError(key score.Key, count, stable, floor, maxPct int) score.Node {
 	if count > floor && count*100 > stable*maxPct {
 		return score.Leaf(key, 0)
 	}
-	return score.Leaf(key, math.Exp(-wFidelity*float64(max(count, 0))/float64(stable)))
+	return score.Leaf(key, math.Exp(-float64(max(count, 0)*100)/float64(stable*maxPct)))
 }
 
 func coverage(run Run) score.Node {

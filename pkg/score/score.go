@@ -270,6 +270,7 @@ func powerTerms(terms []term, p float64) float64 {
 		anchor = minTerm(terms)
 	}
 	// Scaling by anchor keeps score/anchor <= 1 for p > 0 and >= 1 for p < 0, preventing overflow.
+	// An anchor of 0 yields 0/0 = NaN, which clamp01 maps to 0.
 	var delta float64
 	for _, t := range terms {
 		delta += t.weight * math.Expm1(p*math.Log(t.score/anchor))

@@ -29,8 +29,9 @@ func TestCombine(t *testing.T) {
 	if f := combine("x", []grade{{D: 1}}, 1).F; f != 0 {
 		t.Errorf("no stable mutant reported: F = %v, want 0", f)
 	}
-	if f := combine("x", []grade{{D: 1, RefStable: 100, False: 10}}, 1).F; math.Abs(f-math.Exp(-0.20)) > 1e-12 {
-		t.Errorf("10 false gaps in 100 stable lines: F = %v, want exp(-0.20)", f)
+	wantFalseAtLimit := math.Exp(-wFalse / (wHidden + wUnknown + wFalse + wBuild + wTimeout))
+	if f := combine("x", []grade{{D: 1, RefStable: 100, False: 10}}, 1).F; math.Abs(f-wantFalseAtLimit) > 1e-12 {
+		t.Errorf("10 false gaps in 100 stable lines: F = %v, want %v", f, wantFalseAtLimit)
 	}
 
 	// Single-repo 2% hidden passes the 3% per-repo limit, while 4% fails.
@@ -55,8 +56,9 @@ func TestCombine(t *testing.T) {
 	}, 1); got.F != 0 || got.Rigor != 0 || got.M != 0 {
 		t.Errorf("1.33%% pooled hidden gaps across three repos must zero F, Rigor, and M: %+v", got)
 	}
-	if f := combine("x", []grade{{D: 1, RefStable: 200, Hidden: 2}}, 1).F; math.Abs(f-math.Exp(-10.0/200)) > 1e-12 {
-		t.Errorf("1%% of stable lines hide a gap: F = %v", f)
+	wantOnePctHidden := math.Exp(-(1.0 / 3.0) * wHidden / (wHidden + wUnknown + wFalse + wBuild + wTimeout))
+	if f := combine("x", []grade{{D: 1, RefStable: 200, Hidden: 2}}, 1).F; math.Abs(f-wantOnePctHidden) > 1e-12 {
+		t.Errorf("1%% of stable lines hide a gap: F = %v, want %v", f, wantOnePctHidden)
 	}
 
 	// Multi-repo pooled gap coverage: exact 80% and 2-line floor pass, <80% (>2 missed) zeroes C, Rigor, and M.

@@ -66,7 +66,7 @@ Payda aracın raporladığı mutant sayısı değildir. İki referans koşusunun
 | **`Build`** | `buildErrors` | Referansta ölen mutantın araçta derlenememesi | **`2.0`** | `>1` adet ve `>%10` -> `0.0` | Derleme kestirmesinin bozulduğunu gösterir. |
 | **`Timeout`** | `timeouts` | Referansta ölen mutantın zaman aşımına düşmesi | **`0.5`** | `>4` adet ve `>%40` -> `0.0` | Açık gizlemez. Hafif rapor gürültüsüdür. |
 
-Her hata yaprağı kendi sınırında `exp(-11.5 * hata / RefStable)` (kendi ham kırmızı çizgisi aşıldıysa `0.0`) döner. Göreli maliyet ağırlıkları (`5.0, 2.0, 2.0, 2.0, 0.5`) yaprakta değil, üstteki `WeightedGeometric` birleştiricisinde uygulanır.
+Her hata yaprağı kendi sınırında, yalnız kendi kırmızı çizgi tavanına (`maxPct`) göre normalize edilmiş `exp(-(100 * hata) / (RefStable * maxPct))` (`0` hatada `1.00`, tam tavan sınırında `exp(-1) = 0.37`, tavan aşıldığında `0.00`) döner. Yapraklar birbirinin ağırlığından tamamen bağımsızdır. Göreli maliyet ağırlıkları (`5.0, 2.0, 2.0, 2.0, 0.5`) yalnız üstteki `WeightedGeometric` birleştiricisinde uygulanır.
 
 ### 4.3 `[7]` `Coverage` — `coverage(run)`
 

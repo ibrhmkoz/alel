@@ -4,7 +4,7 @@ import (
 	"cmp"
 	"math"
 
-	"github.com/ibrhmkoz/alel/pkg/score"
+	"github.com/ibrhmkoz/merit"
 )
 
 const (
@@ -38,18 +38,18 @@ const (
 )
 
 const (
-	M         score.Key = "M"
-	Rigor     score.Key = "Rigor"
-	Diagnosis score.Key = "Diagnosis"
-	Detection score.Key = "Detection"
-	Coverage  score.Key = "Coverage"
-	Fidelity  score.Key = "Fidelity"
-	Hidden    score.Key = "Hidden"
-	Unknown   score.Key = "Unknown"
-	False     score.Key = "False"
-	Build     score.Key = "Build"
-	Timeout   score.Key = "Timeout"
-	Speed     score.Key = "Speed"
+	M         merit.Key = "M"
+	Rigor     merit.Key = "Rigor"
+	Diagnosis merit.Key = "Diagnosis"
+	Detection merit.Key = "Detection"
+	Coverage  merit.Key = "Coverage"
+	Fidelity  merit.Key = "Fidelity"
+	Hidden    merit.Key = "Hidden"
+	Unknown   merit.Key = "Unknown"
+	False     merit.Key = "False"
+	Build     merit.Key = "Build"
+	Timeout   merit.Key = "Timeout"
+	Speed     merit.Key = "Speed"
 )
 
 // Run holds raw atomic measurements for one alel run.
@@ -70,99 +70,99 @@ type Run struct {
 }
 
 // Evaluate maps a Run's raw signals to [0, 1] leaves and composes the M tree.
-func Evaluate(run Run) score.Node {
-	return score.WeightedGeometric(
+func Evaluate(run Run) merit.Node {
+	return merit.WeightedGeometric(
 		M,
-		score.Weight(
-			score.Geometric(
+		merit.Weight(
+			merit.Geometric(
 				Rigor,
-				score.Harmonic(
+				merit.Harmonic(
 					Diagnosis,
 					detection(run),
-					score.WeightedGeometric(
+					merit.WeightedGeometric(
 						Fidelity,
-						score.Weight(hiddenGaps(run), wHidden),
-						score.Weight(unknownMutants(run), wUnknown),
-						score.Weight(falseGaps(run), wFalse),
-						score.Weight(buildErrors(run), wBuild),
-						score.Weight(timeouts(run), wTimeout),
+						merit.Weight(hiddenGaps(run), wHidden),
+						merit.Weight(unknownMutants(run), wUnknown),
+						merit.Weight(falseGaps(run), wFalse),
+						merit.Weight(buildErrors(run), wBuild),
+						merit.Weight(timeouts(run), wTimeout),
 					),
 				),
 				coverage(run),
 			),
 			weightRigor,
 		),
-		score.Weight(speed(run), weightSpeed),
+		merit.Weight(speed(run), weightSpeed),
 	)
 }
 
-func detection(run Run) score.Node {
+func detection(run Run) merit.Node {
 	if len(run.Crowded) > 0 {
-		return score.Leaf(Detection, 0)
+		return merit.Leaf(Detection, 0)
 	}
-	return score.Leaf(Detection, run.D)
+	return merit.Leaf(Detection, run.D)
 }
 
-func hiddenGaps(run Run) score.Node {
+func hiddenGaps(run Run) merit.Node {
 	return verdictError(Hidden, run.Hidden, run.RefStable, hiddenFloor, maxHiddenPct)
 }
 
-func unknownMutants(run Run) score.Node {
+func unknownMutants(run Run) merit.Node {
 	return verdictError(Unknown, run.Unknown, run.RefStable, unknownFloor, maxUnknownPct)
 }
 
-func falseGaps(run Run) score.Node {
+func falseGaps(run Run) merit.Node {
 	return verdictError(False, run.False, run.RefStable, falseFloor, maxFalsePct)
 }
 
-func buildErrors(run Run) score.Node {
+func buildErrors(run Run) merit.Node {
 	return verdictError(Build, run.Build, run.RefStable, buildFloor, maxBuildPct)
 }
 
-func timeouts(run Run) score.Node {
+func timeouts(run Run) merit.Node {
 	return verdictError(Timeout, run.Timeout, run.RefStable, timeoutFloor, maxTimeoutPct)
 }
 
-func verdictError(key score.Key, count, stable, floor, maxPct int) score.Node {
+func verdictError(key merit.Key, count, stable, floor, maxPct int) merit.Node {
 	if stable <= 0 { //alel:ignore stable == 0 also scores 0 via NaN and -Inf
-		return score.Leaf(key, 0)
+		return merit.Leaf(key, 0)
 	}
 	if count > floor && count*100 > stable*maxPct {
-		return score.Leaf(key, 0)
+		return merit.Leaf(key, 0)
 	}
-	return score.Leaf(key, math.Exp(-float64(max(count, 0)*100)/float64(stable*maxPct)))
+	return merit.Leaf(key, math.Exp(-float64(max(count, 0)*100)/float64(stable*maxPct)))
 }
 
-func coverage(run Run) score.Node {
+func coverage(run Run) merit.Node {
 	if len(run.OutsideAll) > 0 {
-		return score.Leaf(Coverage, 0)
+		return merit.Leaf(Coverage, 0)
 	}
 	if run.RefGaps <= 0 {
-		return score.Leaf(Coverage, 1)
+		return merit.Leaf(Coverage, 1)
 	}
 	if run.FoundGaps <= 0 {
-		return score.Leaf(Coverage, 0)
+		return merit.Leaf(Coverage, 0)
 	}
 	found := min(run.FoundGaps, run.RefGaps)
 	missed := run.RefGaps - found
 	if missed > gapFloor && missed*100 > run.RefGaps*maxMissGapPct {
-		return score.Leaf(Coverage, 0)
+		return merit.Leaf(Coverage, 0)
 	}
-	return score.Leaf(
+	return merit.Leaf(
 		Coverage,
 		float64(found+gapFloor)/float64(run.RefGaps+gapFloor),
 	)
 }
 
-func speed(run Run) score.Node {
+func speed(run Run) merit.Node {
 	if invalidSeconds(run.WallSeconds) || invalidSeconds(run.BaseWallSeconds) {
-		return score.Leaf(Speed, 0)
+		return merit.Leaf(Speed, 0)
 	}
 	if run.BaseWallSeconds >= slowdownFloorSeconds && run.WallSeconds > maxSlowdown*run.BaseWallSeconds {
-		return score.Leaf(Speed, 0)
+		return merit.Leaf(Speed, 0)
 	}
 	midpoint := cmp.Or(run.BaseWallSeconds, speedMidSeconds)
-	return score.Leaf(Speed, 1/(1+run.WallSeconds/midpoint))
+	return merit.Leaf(Speed, 1/(1+run.WallSeconds/midpoint))
 }
 
 func invalidSeconds(seconds float64) bool {

@@ -75,7 +75,6 @@ jobs:
             pkg/overlay/**
             pkg/schemata/**
             pkg/schemata/build/**
-            pkg/score/**
             pkg/unidiff/**
             pkg/filecache/**
             pkg/replay/**

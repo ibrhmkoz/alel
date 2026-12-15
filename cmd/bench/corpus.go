@@ -4,7 +4,7 @@ import (
 	"cmp"
 	"strings"
 
-	"github.com/ibrhmkoz/alel/pkg/score"
+	"github.com/ibrhmkoz/merit"
 )
 
 type metric struct {
@@ -46,12 +46,12 @@ func combine(bin string, scores []grade, seconds float64) metric {
 	unknownKeys := map[string]bool{}
 	var (
 		broken         []string
-		rigorNodes     = make([]score.Node, 0, len(scores))
-		detectNodes    = make([]score.Node, 0, len(scores))
-		coverageNodes  = make([]score.Node, 0, len(scores))
-		fidelityNodes  = make([]score.Node, 0, len(scores))
-		speedNodes     = make([]score.Node, 0, len(scores))
-		totalNodes     = make([]score.Node, 0, len(scores))
+		rigorNodes     = make([]merit.Node, 0, len(scores))
+		detectNodes    = make([]merit.Node, 0, len(scores))
+		coverageNodes  = make([]merit.Node, 0, len(scores))
+		fidelityNodes  = make([]merit.Node, 0, len(scores))
+		speedNodes     = make([]merit.Node, 0, len(scores))
+		totalNodes     = make([]merit.Node, 0, len(scores))
 		totalStable    int
 		totalHidden    int
 		totalRefGaps   int
@@ -96,10 +96,10 @@ func combine(bin string, scores []grade, seconds float64) metric {
 		totalRefGaps += refGaps
 		totalFoundGaps += min(max(s.FoundGaps, 0), refGaps)
 	}
-	rigorScore := score.Geometric(Rigor, rigorNodes...).Score()
-	coverageScore := score.Geometric(Coverage, coverageNodes...).Score()
-	fidelityScore := score.Geometric(Fidelity, fidelityNodes...).Score()
-	totalScore := score.Geometric(M, totalNodes...).Score()
+	rigorScore := merit.Geometric(Rigor, rigorNodes...).Score()
+	coverageScore := merit.Geometric(Coverage, coverageNodes...).Score()
+	fidelityScore := merit.Geometric(Fidelity, fidelityNodes...).Score()
+	totalScore := merit.Geometric(M, totalNodes...).Score()
 	if len(scores) >= 2 {
 		if totalHidden*corpusHiddenScale > totalStable {
 			fidelityScore = 0
@@ -115,11 +115,11 @@ func combine(bin string, scores []grade, seconds float64) metric {
 	return metric{
 		Bin:         bin,
 		Rigor:       rigorScore,
-		D:           score.Geometric(Detection, detectNodes...).Score(),
+		D:           merit.Geometric(Detection, detectNodes...).Score(),
 		C:           coverageScore,
 		R:           -1,
 		F:           fidelityScore,
-		S:           score.Geometric(Speed, speedNodes...).Score(),
+		S:           merit.Geometric(Speed, speedNodes...).Score(),
 		T:           seconds,
 		M:           totalScore,
 		Unknown:     unknown,

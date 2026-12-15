@@ -5,8 +5,9 @@ import (
 	"math/rand/v2"
 	"testing"
 
+	"github.com/ibrhmkoz/merit"
+
 	"github.com/ibrhmkoz/alel/pkg/assert"
-	"github.com/ibrhmkoz/alel/pkg/score"
 )
 
 func healthyRun() Run {
@@ -24,7 +25,7 @@ func healthyRun() Run {
 }
 
 func TestLayer1BoundaryMonotonicityAndScaleInvariance(t *testing.T) {
-	var zero score.Node
+	var zero merit.Node
 	if zero.Score() != 0 || zero.Name() != "" || zero.String() != "" || zero.At(Rigor).Score() != 0 {
 		t.Fatalf("zero Metric must return safe empty values: score=%.4f name=%q str=%q", zero.Score(), zero.Name(), zero.String())
 	}
@@ -73,7 +74,7 @@ func TestLayer1BoundaryMonotonicityAndScaleInvariance(t *testing.T) {
 	}
 
 	over := Evaluate(Run{D: 2.5, RefStable: 100, WallSeconds: 0})
-	if over.Name() != "M" || over.At(score.Key("")).Score() != 0 || over.At(score.Key("")).Name() != "" || over.At(score.Key("")).String() != "" {
+	if over.Name() != "M" || over.At(merit.Key("")).Score() != 0 || over.At(merit.Key("")).Name() != "" || over.At(merit.Key("")).String() != "" {
 		t.Fatalf("unexpected Name or missing Key lookup: name=%q", over.Name())
 	}
 	assert.Prints(t, over, `
@@ -121,13 +122,13 @@ func TestLayer1BoundaryMonotonicityAndScaleInvariance(t *testing.T) {
 	}
 	baseEval := Evaluate(base)
 
-	wantFidelity := score.WeightedGeometric(
+	wantFidelity := merit.WeightedGeometric(
 		Fidelity,
-		score.Weight(baseEval.At(Hidden), wHidden),
-		score.Weight(baseEval.At(Unknown), wUnknown),
-		score.Weight(baseEval.At(False), wFalse),
-		score.Weight(baseEval.At(Build), wBuild),
-		score.Weight(baseEval.At(Timeout), wTimeout),
+		merit.Weight(baseEval.At(Hidden), wHidden),
+		merit.Weight(baseEval.At(Unknown), wUnknown),
+		merit.Weight(baseEval.At(False), wFalse),
+		merit.Weight(baseEval.At(Build), wBuild),
+		merit.Weight(baseEval.At(Timeout), wTimeout),
 	).Score()
 	if math.Abs(baseEval.At(Fidelity).Score()-wantFidelity) > 1e-12 {
 		t.Fatalf("Fidelity %.12f != weighted geometric %.12f", baseEval.At(Fidelity).Score(), wantFidelity)

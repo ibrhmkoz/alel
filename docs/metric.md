@@ -1,6 +1,6 @@
 # Metrik (`M`)
 
-Geliştirici `alel`'i tek bir iş için çalıştırır. Testlerin kaçırdığı gerçek açıkları hızlı ve doğru görmek ister. `M` bu başarıyı `[0, 1]` aralığında tek bir sayıyla ölçer (`cmd/bench/themetric.go`, `pkg/score` üzerinde).
+Geliştirici `alel`'i tek bir iş için çalıştırır. Testlerin kaçırdığı gerçek açıkları hızlı ve doğru görmek ister. `M` bu başarıyı `[0, 1]` aralığında tek bir sayıyla ölçer (`cmd/bench/themetric.go`, `merit` üzerinde).
 
 ## 1. Saf Ağaç Topolojisi
 
@@ -20,7 +20,7 @@ M                          <-- WeightedGeometric(Weight(Rigor, 8), Weight(Speed,
   \-- Speed                <-- [8] speed(run)
 ```
 
-Ağaçta ayrı bir `Guardrails` veya `Contracts` kolu yoktur. Çapraz ok yoktur. Her ham ölçüm ve her kırmızı çizgi yalnız bir kez, kendi yaprak sınırında okunur. Üst dallar istisnasız yalnız `[0, 1]` sinyalleri `pkg/score` combinator'larıyla birleştirir.
+Ağaçta ayrı bir `Guardrails` veya `Contracts` kolu yoktur. Çapraz ok yoktur. Her ham ölçüm ve her kırmızı çizgi yalnız bir kez, kendi yaprak sınırında okunur. Üst dallar istisnasız yalnız `[0, 1]` sinyalleri `merit` combinator'larıyla birleştirir.
 
 ## 2. Sözlük
 
@@ -40,9 +40,9 @@ Ağaçta ayrı bir `Guardrails` veya `Contracts` kolu yoktur. Çapraz ok yoktur.
 | **`Coverage`** | Referanstaki saf test açığı satırlarının araç tarafından atlanmadan raporlanma oranıdır. |
 | **`Fidelity`** | Aracın mutant başına verdiği öldü veya yaşadı kararlarının referansla uyuşma doğruluğudur. |
 
-## 3. İki Katmanlı Mimari (`pkg/score` ve `cmd/bench`)
+## 3. İki Katmanlı Mimari (`merit` ve `cmd/bench`)
 
-1. **`pkg/score` (Alan-Bağımsız `[0, 1]` Harrington Memnuniyet Cebiri):** Mutasyon testini, ham ölçümleri ve kırmızı çizgileri bilmez. Saf `Node` ağacı (`Name`, `Score`, `At`, `String`), `[0, 1]` yaprak kurucusu (`Leaf`) ve tamamı ölçek koruyucu (`op(x, ..., x) = x`) olan simetrik ortalama ailesini (`Min` / `Max`, `Harmonic` / `CoHarmonic`, `Geometric` / `CoGeometric`, `Arithmetic`, `Power`, `Dual` ve `Weighted*` eşleniklerini) sunar. Çocuk sayısı arttıkça ölçeği çökerten veya şişiren birikimli operatörleri (`Product`, `ProbOr`) dışarıda bırakır. Ağırlık metrik düğümüne değil, birleştirme anındaki combinator çağrısına aittir.
+1. **`merit` (Alan-Bağımsız `[0, 1]` Harrington Memnuniyet Cebiri):** Mutasyon testini, ham ölçümleri ve kırmızı çizgileri bilmez. Saf `Node` ağacı (`Name`, `Score`, `At`, `String`), `[0, 1]` yaprak kurucusu (`Leaf`) ve tamamı ölçek koruyucu (`op(x, ..., x) = x`) ve sürekli sıfır-emici olan 3 temel ortalamayı (`Min`, `Harmonic`/`WeightedHarmonic`, `Geometric`/`WeightedGeometric`) sunar. Birikimli operatörleri (`Product`, `ProbOr`), 1-veto ikililerini (`Max`, `Co*`) ve maskeleyici ortalamaları (`Arithmetic`) dışarıda bırakır. Ağırlık metrik düğümüne değil, birleştirme anındaki combinator çağrısına aittir.
 2. **`cmd/bench/themetric.go` (`alel` Politikası):** `Evaluate(run Run) score.Node` içinde her atomik ham ölçüm kendi yaprak sınırında tek bir `[0, 1]` fonksiyonundan geçer. Kırmızı çizgi ham veriyi gerektirdiği için yalnız yaprakta kesilir (`0.0`). Üst düğümler ne ham sayılara dokunur ne de `[0, 1]` üzerinde yapay eşik keser.
 
 ## 4. Yaprak Sınır Fonksiyonları (`raw -> [0, 1]`)
@@ -88,7 +88,7 @@ Hedefin süresi aynı makinede koşan baz derlemenin medyan süresine oranlanır
 
 ## 5. Kompozisyon (`Evaluate(run Run) score.Node`)
 
-`cmd/bench/themetric.go` ağacı yalnız `pkg/score` combinator'larıyla kurar:
+`cmd/bench/themetric.go` ağacı yalnız `merit` combinator'larıyla kurar:
 
 - `Fidelity = WeightedGeometric(Weight(Hidden, 5.0), Weight(Unknown, 2.0), Weight(False, 2.0), Weight(Build, 2.0), Weight(Timeout, 0.5))`
 - `Diagnosis = Harmonic(Detection, Fidelity)`
@@ -97,14 +97,14 @@ Hedefin süresi aynı makinede koşan baz derlemenin medyan süresine oranlanır
 
 ## 6. Adversarial Test Paketi ve PR Kapısı
 
-`pkg/score/score_test.go` cebirsel aksiyomları (kapalılık, tüm operatörlerde Harrington ölçek koruma, 7 operatör sıralama zinciri ve De Morgan eşlenik yasaları), `cmd/bench/themetric_test.go` ise beş savunma katmanını her `make ci` koşusunda denetler:
+`github.com/ibrhmkoz/merit` cebirsel aksiyomları (kapalılık, tüm operatörlerde Harrington ölçek koruma ve `Min <= Harmonic <= Geometric` sıralama zinciri), `cmd/bench/themetric_test.go` ise beş savunma katmanını her `make ci` koşusunda denetler:
 1. **Sınır, Monotonluk ve Donanım Ölçek Değişmezliği:** `0`, `NaN`, `Inf`, negatif girdiler ve `3.5x` yavaş CI simülasyonu.
 2. **Suistimal Simülasyonları:** Açık yutma, `%24` sinsi açık silme, hatayı `Unknown`'a çevirme, açık gizleyip hızlanma, satır şişirme (`Crowded`), satır gizleme (`OutsideAll`), dengesiz `(D, F)` çifti.
 3. **20 Altın Çift Sıralama Testi:** Uzman kararı kesin olan 20 `(A, B)` çiftinde `M(A) > M(B)` doğrulaması.
 4. **Duyarlılık ve 400 Rastgele Özellik Testi:** `%1` zaman gürültüsü kararlılığı ve rastgele baskınlık kontrolü.
 5. **Kırmızı Çizgi Eşik ve Ağaç Çıktı (`String()`) Testleri:** Tüm tam sınır eşikleri ve sıfır yayılımı.
 
-PR kapısında (`cmd/bench`) 10 korpus reposunun her biri `Evaluate(run)` ile puanlanır ve `score.Geometric` ile birleştirilir. Yeni derleme baz derlemenin `M` skorundan `%0.5` gürültü bandının ötesinde düşerse veya yeni `Unknown` mutant eklerse kapı kalır.
+PR kapısında (`cmd/bench`) 10 korpus reposunun her biri `Evaluate(run)` ile puanlanır ve `merit.Geometric` ile birleştirilir. Yeni derleme baz derlemenin `M` skorundan `%0.5` gürültü bandının ötesinde düşerse veya yeni `Unknown` mutant eklerse kapı kalır.
 
 ## 7. Bilinen Sınır (`Precision`)
 

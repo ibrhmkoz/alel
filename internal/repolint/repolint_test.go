@@ -30,6 +30,8 @@ func TestCheck(t *testing.T) {
 			"\tgo run ./tool/bench",
 			"\tgo run ./scripts/samecode",
 		}, "\n") + "\n",
+		"ROADMAP.md":                           "# Roadmap\n\n## Measured and dropped\n",
+		"docs/dropped.md":                      "# Dropped\n\n### good-entry\n- **Trap / Idea:** t\n- **Evidence:** e\n- **Revisit only if:** r\n\n### bad-entry\n- **Trap / Idea:** t\n",
 		"tool/ci/main.go":                      "package main\n",
 		"docs/corpus.sh":                       "set -eu\n",
 		"tool/setup.bash":                      "set -eu\n",
@@ -41,7 +43,7 @@ func TestCheck(t *testing.T) {
 		"backlog/001-stray.md":                 "# stray\n",
 		"docs/backlog/README.md":               "# Backlog\n",
 		"docs/backlog/inbox/raw.md":            "# raw note without fields\n",
-		"docs/backlog/done/closed.md":          "# old done\n",
+		"docs/backlog/done/closed.md":          "# banned done dir\n",
 		"docs/backlog/notes.txt":               "not markdown\n",
 		"docs/backlog/wip/nested.md":           validItem,
 		"docs/backlog/ui.md":                   validItem,
@@ -77,7 +79,8 @@ func TestCheck(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	assert.EqualText(t, strings.Join(problems, "\n"), `backlog/001-stray.md: move to docs/backlog/ (or docs/backlog/inbox/ for raw notes)
+	assert.EqualText(t, strings.Join(problems, "\n"), `ROADMAP.md: move Measured and dropped entries to docs/dropped.md
+backlog/001-stray.md: move to docs/backlog/ (or docs/backlog/inbox/ for raw notes)
 docs/backlog/01-new-number.md: filename must be a lowercase boxd-valid slug
 docs/backlog/01-new-number.md: missing **Files:**
 docs/backlog/01-new-number.md: missing **Problem:**
@@ -86,10 +89,13 @@ docs/backlog/01-new-number.md: missing **Done when:**
 docs/backlog/01-new-number.md: do not store transient status or assignee in item files
 docs/backlog/bad-.md: filename must be a lowercase boxd-valid slug
 docs/backlog/bad-.md: do not store transient status or assignee in item files
+docs/backlog/done/closed.md: unexpected path under docs/backlog/
 docs/backlog/has-assignee.md: do not store transient status or assignee in item files
 docs/backlog/notes.txt: unexpected path under docs/backlog/
 docs/backlog/wip/nested.md: unexpected path under docs/backlog/
 docs/corpus.sh: a shell script; write it in Go under tool/
+docs/dropped.md: bad-entry: missing **Evidence:**
+docs/dropped.md: bad-entry: missing **Revisit only if:**
 rc.zsh: a shell script; write it in Go under tool/
 scripts/devbox: a shell script; write it in Go under tool/
 scripts/shrun: a shell script; write it in Go under tool/
@@ -122,6 +128,21 @@ Makefile:12: a recipe line runs one tool: go run ./tool/NAME`)
 	}
 	if _, err := repolint.Check(t.Context(), dir); err == nil {
 		t.Error("check passed a repository without a Makefile")
+	}
+
+	// A clean ROADMAP.md without Measured and dropped reports no ROADMAP problem.
+	if err := os.WriteFile(filepath.Join(dir, "ROADMAP.md"), []byte("# Roadmap\n\n## Open\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "Makefile"), []byte(".PHONY: ci\n\nci:\n\tgo run ./tool/ci\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	cleanProblems, err := repolint.Check(t.Context(), dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(strings.Join(cleanProblems, "\n"), "ROADMAP.md") {
+		t.Errorf("clean ROADMAP.md flagged: %v", cleanProblems)
 	}
 
 	if _, err := repolint.Check(t.Context(), t.TempDir()); err == nil {

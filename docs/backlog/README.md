@@ -6,7 +6,6 @@ One file per item under `docs/backlog/`. Never create a root `backlog/` director
 
 - `docs/backlog/inbox/<slug>.md` — **Quarantine.** Raw field notes, agent friction logs, and retro ideas land here. Worker agents never pick from `inbox/`.
 - `docs/backlog/<slug>.md` — **Open.** Approved, ready-to-work items.
-- `docs/backlog/done/<slug>.md` — **Done.** Closed items moved here with `git mv` in the PR that solves them.
 
 ## Format
 
@@ -40,9 +39,9 @@ The id is the filename without `.md`.
 ## Promote (`inbox/` -> open)
 
 Before moving an item out of `inbox/`:
-1. For mutator/noise ideas, count occurrences across the 10-repo corpus (`docs/data/`). If it appears in fewer than 2 places or hides real gaps (`RefGaps`), drop it and record the result under `ROADMAP.md` ("Measured and dropped").
+1. For mutator/noise ideas, count occurrences across the 10-repo corpus (`docs/data/`). If it appears in fewer than 2 places or hides real gaps (`RefGaps`), drop it and record the result in `docs/dropped.md`.
 2. Add concrete `Files`, `Problem`, `Goal`, and `Done when` (a unit test or `M` metric condition).
 
 ## Close
 
-In the PR that does the work, set `status: done` and move the file to `docs/backlog/done/` (`git mv`, same name). Rejected items after evaluation also move to `done/` with the decision recorded in `ROADMAP.md`.
+In the PR that does the work, remove the item file (`git rm docs/backlog/<slug>.md`). Closed work lives in code, tests, ADRs, and git history. Rejected items are removed and recorded in `docs/dropped.md`.

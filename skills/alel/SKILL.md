@@ -65,6 +65,7 @@ Read the mutated line and its surrounding function. Place each mutant into one o
    - **Action:** Write a focused behavioral test (or property test) through the package's public API that fails on the mutant and passes on the original.
 
 2. **Equivalent mutant** — no valid input can produce a different observable result.
+   - **Not equivalent:** `len(x) > 0` → `len(x) < 0` or `x == 0` → `x < 0` (at an unsigned/enum minimum) evaluates to `false` (`if false`), not to the original expression. If it survives, the `true` branch is untested. True boundary equivalence (`== 0` → `<= 0`, `!= 0` → `> 0`) is already filtered by `alel`.
    - Examples: redundant guard already implied by an earlier check, invariant loop bound, dead fallback.
    - **Action:** Simplify the redundant code if it makes the code clearer. Otherwise add `//alel:ignore <why it is equivalent>`.
    - **Optimization fast paths:** a guard that only skips work and returns the same result the slow path would is equivalent. Keep it and document it; do not delete it to silence the mutant:

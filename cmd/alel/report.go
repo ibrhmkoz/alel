@@ -92,7 +92,7 @@ func alwaysNote(always, before, after string) string {
 	if always == "" {
 		return ""
 	}
-	return before + "comparison always " + always + after
+	return before + "mutant is always " + always + ": branch untested or guard redundant" + after
 }
 
 func skippedLine(m *matrix.Matrix) string {

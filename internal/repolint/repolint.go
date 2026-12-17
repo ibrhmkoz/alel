@@ -1,4 +1,4 @@
-// Package repolint checks three rules of the repository layout.
+// Package repolint checks four rules of the repository layout.
 //
 // No shell scripts: a tracked file may not end in .sh, .bash or .zsh, or
 // start with a shell #! line. Code that runs things is Go, under tool/.
@@ -8,9 +8,9 @@
 // and target lines without prerequisites. Knobs such as BASE reach the
 // tools through the environment: make exports command-line variables.
 //
-// Canonical backlog: tracked items live under docs/backlog/, never root
-// backlog/. Active items use a boxd-valid slug, carry the four required
-// fields, and keep transient status or assignee out of the file.
+// Canonical backlog: items live under docs/backlog/, never root backlog/ or
+// done/. Active items use a boxd-valid slug and omit transient status.
+// Dropped ideas live only in docs/dropped.md.
 package repolint
 
 import (
@@ -37,7 +37,7 @@ func Check(ctx context.Context, dir string) ([]string, error) {
 	for name := range strings.SplitSeq(strings.TrimSuffix(string(out), "\x00"), "\x00") {
 		filePath := filepath.Join(dir, filepath.FromSlash(name))
 		// A tracked file deleted in the work tree has nothing to check.
-		if isActiveBacklogItem(name) {
+		if isActiveBacklogItem(name) || name == "docs/dropped.md" || name == "ROADMAP.md" {
 			data, err := os.ReadFile(filePath)
 			if err != nil {
 				if os.IsNotExist(err) {
@@ -45,7 +45,14 @@ func Check(ctx context.Context, dir string) ([]string, error) {
 				}
 				return nil, err
 			}
-			problems = append(problems, checkBacklogItem(name, string(data))...)
+			switch name {
+			case "docs/dropped.md":
+				problems = append(problems, checkDropped(string(data))...)
+			case "ROADMAP.md":
+				problems = append(problems, checkRoadmap(string(data))...)
+			default:
+				problems = append(problems, checkBacklogItem(name, string(data))...)
+			}
 			continue
 		}
 		head, err := firstLine(filePath)
@@ -123,7 +130,7 @@ func isUnexpectedBacklogPath(name string) bool {
 	if name == "docs/backlog/README.md" {
 		return false
 	}
-	if strings.HasPrefix(name, "docs/backlog/inbox/") || strings.HasPrefix(name, "docs/backlog/done/") {
+	if strings.HasPrefix(name, "docs/backlog/inbox/") {
 		return false
 	}
 	return true
@@ -144,6 +151,29 @@ func checkBacklogItem(name, text string) []string {
 		if transientField.MatchString(line) {
 			problems = append(problems, name+": do not store transient status or assignee in item files")
 			break
+		}
+	}
+	return problems
+}
+
+func checkRoadmap(text string) []string {
+	for line := range strings.SplitSeq(text, "\n") {
+		if strings.TrimSpace(line) == "## Measured and dropped" {
+			return []string{"ROADMAP.md: move Measured and dropped entries to docs/dropped.md"}
+		}
+	}
+	return nil
+}
+
+func checkDropped(text string) []string {
+	var problems []string
+	sections := strings.Split(text, "\n### ")
+	for _, sec := range sections[1:] {
+		title, _, _ := strings.Cut(sec, "\n")
+		for _, field := range []string{"**Trap / Idea:**", "**Evidence:**", "**Revisit only if:**"} {
+			if !strings.Contains(sec, field) {
+				problems = append(problems, fmt.Sprintf("docs/dropped.md: %s: missing %s", strings.TrimSpace(title), field))
+			}
 		}
 	}
 	return problems

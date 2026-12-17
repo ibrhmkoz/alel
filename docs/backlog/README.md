@@ -32,8 +32,7 @@ Do not write `status: in-progress`, `assignee`, or timestamps into item files. A
 
 The id is the filename without `.md`.
 
-- Legacy items keep their number (`04-enum-ordering-ror.md`).
-- New items have **no number**: `<slug>.md` matching `^[a-z][a-z0-9-]{0,61}[a-z0-9]\.md$` (letter-first, matching `boxd` VM names and `backlog/<slug>` branches 1:1).
+- Every item has **no number**: `<slug>.md` matching `^[a-z][a-z0-9-]{0,61}[a-z0-9]\.md$` (letter-first, matching `boxd` VM names and `backlog/<slug>` branches 1:1).
 - Never rename or reuse an id. Link by id.
 
 ## Promote (`inbox/` -> open)

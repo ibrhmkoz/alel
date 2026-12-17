@@ -108,10 +108,6 @@ var (
 	target         = regexp.MustCompile(`^[a-z][a-z0-9-]*:$`)
 	backlogSlug    = regexp.MustCompile(`^[a-z][a-z0-9-]{0,61}[a-z0-9]\.md$`)
 	transientField = regexp.MustCompile(`^(?:status\s*:\s*(?:in-progress|done|closed)|assignee\s*:|claimed_at\s*:)`)
-	legacyBacklog  = map[string]bool{
-		"04-enum-ordering-ror.md":      true,
-		"12-adjudicated-label-pool.md": true,
-	}
 )
 
 func isActiveBacklogItem(name string) bool {
@@ -136,7 +132,7 @@ func isUnexpectedBacklogPath(name string) bool {
 func checkBacklogItem(name, text string) []string {
 	var problems []string
 	base := path.Base(name)
-	if !legacyBacklog[base] && !backlogSlug.MatchString(base) {
+	if !backlogSlug.MatchString(base) {
 		problems = append(problems, name+": filename must be a lowercase boxd-valid slug")
 	}
 	for _, field := range []string{"**Files:**", "**Problem:**", "**Goal:**", "**Done when:**"} {

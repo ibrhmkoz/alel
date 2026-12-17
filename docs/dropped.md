@@ -36,7 +36,7 @@ duplicate `"Measured and dropped"` sections in `ROADMAP.md` or files under
 ### `m-v3-r5-metric` — Replacing M v2 with `D^0.7·R5^0.3·F·S(T)`
 - **Trap / Idea:** Using R5 (chance that reading 5 random reported survivors of a real fault's tree finds a coupled mutant, §21) inside the gating metric.
 - **Evidence:** R5 rewards reporting fewer survivors regardless of quality ("most infected" beat hash 0.432 vs 0.412). Youden's J fixes the exchange rate but resolves only 8–10 points across 79 faults, too coarse to gate PRs.
-- **Revisit only if:** The adjudicated fault/label pool (`docs/backlog/12-adjudicated-label-pool.md`) grows large enough to resolve small deltas cleanly.
+- **Revisit only if:** The adjudicated fault/label pool (`docs/backlog/adjudicated-label-pool.md`) grows large enough to resolve small deltas cleanly.
 
 ### `per-line-selection-heuristics` — Selecting per-line mutant by fewest-infected, uninfected-first, or tiered
 - **Trap / Idea:** Replacing default per-line selection with infection-count heuristics (§21).

@@ -20,7 +20,6 @@ import (
 	"fmt"
 	"io"
 	"os"
-	"os/exec"
 	"os/signal"
 	"path/filepath"
 	"slices"
@@ -107,10 +106,8 @@ func run(ctx context.Context, cloneOnly bool, jobs int, out string, modes, names
 			return err
 		}
 		fmt.Fprintf(os.Stderr, "%s: computing kill matrix\n", r.name)
-		args := append([]string{"-j", strconv.Itoa(jobs)}, modes...)
-		cmd := exec.CommandContext(ctx, killmatrix, append(args, "-o", dst, "./...")...)
-		cmd.Dir = src
-		if err := command.Show(os.Stderr, cmd); err != nil {
+		args := append([]string{killmatrix, "-C", src, "-j", strconv.Itoa(jobs)}, modes...)
+		if err := command.Show(ctx, os.Stderr, append(args, "-o", dst, "./...")...); err != nil {
 			return err
 		}
 		tables, err := filepath.Glob(filepath.Join(dst, "*.ndjson"))

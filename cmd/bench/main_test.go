@@ -220,3 +220,32 @@ func TestMedian(t *testing.T) {
 		}
 	}
 }
+
+func TestCLIChdir(t *testing.T) {
+	t.Chdir(t.TempDir())
+
+	var out, errOut strings.Builder
+	code := cli(t.Context(), []string{"-C", filepath.Join(t.TempDir(), "missing")}, &out, &errOut)
+	if code != 1 {
+		t.Fatalf("missing -C: exit %d, want 1", code)
+	}
+	if !strings.Contains(errOut.String(), "bench:") {
+		t.Errorf("missing -C stderr = %q, want bench: prefix", errOut.String())
+	}
+
+	target, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	out.Reset()
+	errOut.Reset()
+	code = cli(t.Context(), []string{"-C", target}, &out, &errOut)
+	if code != 2 {
+		t.Fatalf("-C without builds: exit %d, want 2", code)
+	}
+	got, err := os.Getwd()
+	if err != nil {
+		t.Fatal(err)
+	}
+	assert.EqualText(t, got, target)
+}

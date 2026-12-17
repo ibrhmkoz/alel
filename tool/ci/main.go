@@ -109,21 +109,20 @@ func test(ctx context.Context, w io.Writer) error {
 		return err
 	}
 	goBin := filepath.Join(goroot, "bin")
-	cmd := exec.CommandContext(ctx, filepath.Join(goBin, "go"), "test", "./...")
 	// Go's test cache keys on every env var a test reads. Ours read PATH and
 	// GODEBUG, and shells disagree on both. A fixed environment lets results
 	// carry across shells and from a boxd snapshot to its VMs.
-	cmd.Env = []string{
-		"HOME=" + os.Getenv("HOME"),
-		"TMPDIR=" + os.TempDir(),
-		"PATH=" + goBin + ":" + filepath.Dir(git) + ":/usr/bin:/bin",
-		"GOCACHE=" + gocache,
-		"GOMODCACHE=" + gomodcache,
-		"GOPATH=" + gopath,
+	return command.Show(ctx, w, "env", "-i",
+		"HOME="+os.Getenv("HOME"),
+		"TMPDIR="+os.TempDir(),
+		"PATH="+goBin+":"+filepath.Dir(git)+":/usr/bin:/bin",
+		"GOCACHE="+gocache,
+		"GOMODCACHE="+gomodcache,
+		"GOPATH="+gopath,
 		"GOTOOLCHAIN=local",
 		"ASSERT_COLOR=1",
-	}
-	return command.Show(w, cmd)
+		filepath.Join(goBin, "go"), "test", "./...",
+	)
 }
 
 // mutate fails when a mutant survives or no test reaches it.
@@ -146,7 +145,7 @@ func mutate(ctx context.Context, w io.Writer) error {
 	// mutant of its dispatch turns the usage test "up a b" into a real "up a".
 	// A tool without tests only composes commands. No test kills its mutants.
 	excluded := []string{"pkg/rex", "pkg/boxd", "pkg/petek", "pkg/kovan", "cmd/kovan", "tool/devbox"}
-	args := append([]string{"run", "./cmd/alel"}, strings.Fields(os.Getenv("FLAGS"))...)
+	args := append([]string{"go", "run", "./cmd/alel"}, strings.Fields(os.Getenv("FLAGS"))...)
 	args = append(args, "-strict", "-diff", base)
 	for line := range strings.Lines(list) {
 		pkg, tests, _ := strings.Cut(strings.TrimSpace(line), " ")
@@ -155,5 +154,5 @@ func mutate(ctx context.Context, w io.Writer) error {
 			args = append(args, pkg)
 		}
 	}
-	return command.Show(w, exec.CommandContext(ctx, "go", args...))
+	return command.Show(ctx, w, args...)
 }

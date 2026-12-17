@@ -49,7 +49,10 @@ func run(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	out := cmp.Or(os.Getenv("BENCH_OUT"), filepath.Join(work, "rows.ndjson"))
+	out, err := filepath.Abs(cmp.Or(os.Getenv("BENCH_OUT"), filepath.Join(work, "rows.ndjson")))
+	if err != nil {
+		return err
+	}
 	if err := os.MkdirAll(work, 0o755); err != nil {
 		return err
 	}
@@ -70,7 +73,7 @@ func run(ctx context.Context) error {
 		return err
 	}
 	if judge == base {
-		if err := command.Show(os.Stdout, exec.CommandContext(ctx, bench, "-guard", base)); err != nil {
+		if err := command.Show(ctx, os.Stdout, bench, "-guard", base); err != nil {
 			return err
 		}
 	}
@@ -87,14 +90,12 @@ func run(ctx context.Context) error {
 	if err := os.WriteFile(out, nil, 0o644); err != nil {
 		return err
 	}
-	args := []string{"-o", out}
+	// bench reads docs/data and the rest relative to its directory.
+	args := []string{bench, "-C", judgeTree, "-o", out}
 	if noise := os.Getenv("NOISE"); noise != "" {
 		args = append(args, "-noise", noise)
 	}
 	args = append(args, strings.Fields(os.Getenv("BENCH_FLAGS"))...)
 	args = append(args, "base="+filepath.Join(work, "base"), "new="+filepath.Join(work, "new"))
-	cmd := exec.CommandContext(ctx, bench, args...)
-	// bench reads docs/data and the rest relative to its directory.
-	cmd.Dir = judgeTree
-	return command.Show(os.Stdout, cmd)
+	return command.Show(ctx, os.Stdout, args...)
 }

@@ -55,6 +55,7 @@ func main() {
 func cli(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 	fs := flag.NewFlagSet("bench", flag.ContinueOnError)
 	fs.SetOutput(stderr)
+	dir := fs.String("C", "", "change to this directory before running")
 	home, _ := os.UserHomeDir()
 	corpus := fs.String("corpus", cmp.Or(os.Getenv("CORPUS_CACHE"), filepath.Join(home, ".cache", "alel-corpus")), "directory holding the corpus clones")
 	ref := fs.String("ref", "docs/data", "exhaustive kill matrices, one directory per repository")
@@ -73,6 +74,12 @@ func cli(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 	faultDetail := fs.String("fault-detail", "docs/data-faults/detail.ndjson.gz", "the coupled mutants of each fault (cmd/faults -detail)")
 	if fs.Parse(args) != nil {
 		return 2
+	}
+	if *dir != "" {
+		if err := os.Chdir(*dir); err != nil {
+			_, _ = fmt.Fprintln(stderr, "bench:", err)
+			return 1
+		}
 	}
 	if *guard != "" {
 		changed, err := judgeChanges(ctx, ".", *guard, *guardHead)

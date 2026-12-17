@@ -8,7 +8,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"os/exec"
 	"sync"
 
 	"github.com/ibrhmkoz/alel/pkg/command"
@@ -25,7 +24,7 @@ func Cmd(name string, argv ...string) Task {
 	return Task{
 		Name: name,
 		Run: func(ctx context.Context, w io.Writer) error {
-			return command.Show(w, exec.CommandContext(ctx, argv[0], argv[1:]...))
+			return command.Show(ctx, w, argv...)
 		},
 	}
 }

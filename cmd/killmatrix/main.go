@@ -16,6 +16,7 @@ import (
 )
 
 func main() {
+	dir := flag.String("C", ".", "directory to run in")
 	out := flag.String("o", "killmatrix", "directory to write the tables to")
 	var r mutate.Runner
 	flag.IntVar(&r.Workers, "j", 1, "mutants to build and run at once; above 1, times in the matrix include contention")
@@ -38,14 +39,14 @@ func main() {
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
 	defer stop()
-	if err := run(ctx, r, *out, patterns); err != nil {
+	if err := run(ctx, r, *dir, *out, patterns); err != nil {
 		fmt.Fprintln(os.Stderr, "killmatrix:", err)
 		os.Exit(1)
 	}
 }
 
-func run(ctx context.Context, r mutate.Runner, out string, patterns []string) error {
-	m, err := r.Run(ctx, ".", patterns...)
+func run(ctx context.Context, r mutate.Runner, dir, out string, patterns []string) error {
+	m, err := r.Run(ctx, dir, patterns...)
 	if err != nil {
 		return err
 	}

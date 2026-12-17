@@ -136,17 +136,15 @@ func TestShellJoinRoundTripsThroughAShell(t *testing.T) {
 
 func TestShowWritesBothStreamsAsTheyCome(t *testing.T) {
 	var out strings.Builder
-	cmd := exec.CommandContext(t.Context(), "sh", "-c", "echo building; echo 'warning: slow' >&2; pwd")
-	cmd.Dir = "/"
-	if err := command.Show(&out, cmd); err != nil {
+	if err := command.Show(t.Context(), &out, "sh", "-c", "echo building; echo 'warning: slow' >&2"); err != nil {
 		t.Fatal(err)
 	}
-	assert.EqualText(t, out.String(), "building\nwarning: slow\n/\n")
+	assert.EqualText(t, out.String(), "building\nwarning: slow\n")
 }
 
 func TestShowKeepsTheExitCode(t *testing.T) {
 	var out strings.Builder
-	err := command.Show(&out, exec.CommandContext(t.Context(), "sh", "-c", "echo 'M is lower'; exit 3"))
+	err := command.Show(t.Context(), &out, "sh", "-c", "echo 'M is lower'; exit 3")
 	assert.EqualText(t, err.Error(), "sh -c echo 'M is lower'; exit 3: exit status 3")
 	exit, ok := errors.AsType[*exec.ExitError](err)
 	if !ok || exit.ExitCode() != 3 {
@@ -157,8 +155,21 @@ func TestShowKeepsTheExitCode(t *testing.T) {
 
 func TestShowReadsAnEmptyStdinByDefault(t *testing.T) {
 	var out strings.Builder
-	if err := command.Show(&out, exec.CommandContext(t.Context(), "sh", "-c", "wc -c")); err != nil {
+	if err := command.Show(t.Context(), &out, "sh", "-c", "wc -c"); err != nil {
 		t.Fatal(err)
 	}
 	assert.EqualText(t, strings.TrimSpace(out.String()), "0")
+}
+
+func TestShowReportsTheDeadlineThatKilledTheProgram(t *testing.T) {
+	ctx, cancel := context.WithTimeout(t.Context(), 100*time.Millisecond)
+	defer cancel()
+
+	var out strings.Builder
+	err := command.Show(ctx, &out, "sleep", "30")
+
+	if !errors.Is(err, context.DeadlineExceeded) {
+		t.Errorf("Show = %v, want the deadline, not signal: killed", err)
+	}
+	assert.EqualText(t, err.Error(), "sleep 30: context deadline exceeded")
 }

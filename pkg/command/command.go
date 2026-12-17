@@ -46,15 +46,18 @@ func Text(ctx context.Context, argv ...string) (string, error) {
 	return strings.TrimSpace(string(out)), err
 }
 
-// Show runs cmd with its stdout and stderr going to w, for output a person
-// reads as it comes. The caller sets cmd's Dir, Env and Stdin. A failure
-// names the program and wraps its *exec.ExitError. A caller can pass on its
-// exit code.
-func Show(w io.Writer, cmd *exec.Cmd) error {
+// Show runs argv with stdout and stderr going to w, for output a person reads
+// as it comes. A failure names the program and wraps its *exec.ExitError. A
+// caller can pass on its exit code.
+func Show(ctx context.Context, w io.Writer, argv ...string) error {
+	cmd := exec.CommandContext(ctx, argv[0], argv[1:]...)
 	cmd.Stdout = w
 	cmd.Stderr = w
 	if err := cmd.Run(); err != nil {
-		return fmt.Errorf("%s: %w", strings.Join(cmd.Args, " "), err)
+		if ctx.Err() != nil {
+			return fmt.Errorf("%s: %w", strings.Join(argv, " "), ctx.Err())
+		}
+		return fmt.Errorf("%s: %w", strings.Join(argv, " "), err)
 	}
 	return nil
 }

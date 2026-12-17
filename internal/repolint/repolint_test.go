@@ -72,16 +72,62 @@ Makefile:8: no tool/bench
 Makefile:9: a recipe line runs one tool: go run ./tool/NAME`)
 }
 
+func TestIsActiveBacklogItem(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name string
+		want bool
+	}{
+		{"docs/backlog/my-item.md", true},
+		{"docs/backlog/04-legacy.md", true},
+		{"docs/backlog/README.md", false},
+		{"docs/backlog/inbox/raw.md", false},
+		{"docs/backlog/done/old.md", false},
+		{"docs/backlog/notes.txt", false},
+		{"backlog/001-note.md", false},
+	}
+	for _, tt := range tests {
+		if got := isActiveBacklogItem(tt.name); got != tt.want {
+			t.Errorf("isActiveBacklogItem(%q) = %v, want %v", tt.name, got, tt.want)
+		}
+	}
+}
+
+func TestCheckBacklogItem(t *testing.T) {
+	t.Parallel()
+	valid := "---\ntitle: Fix bug\nstatus: open\n---\n- **Files:** a.go\n- **Problem:** p\n- **Goal:** g\n- **Done when:** d\n"
+	assert.EqualText(t, strings.Join(checkBacklogItem("docs/backlog/fix-bug.md", valid), "\n"), "")
+	assert.EqualText(t, strings.Join(checkBacklogItem("docs/backlog/04-legacy.md", valid), "\n"), "")
+
+	badNameAndFields := "---\ntitle: Bad\nstatus: in-progress\nassignee: vm1\n---\n- **Files:** a.go\n"
+	assert.EqualText(t, strings.Join(checkBacklogItem("docs/backlog/001-bad.md", badNameAndFields), "\n"), `docs/backlog/001-bad.md: filename must be a lowercase letter-first slug
+docs/backlog/001-bad.md: missing **Problem:**
+docs/backlog/001-bad.md: missing **Goal:**
+docs/backlog/001-bad.md: missing **Done when:**
+docs/backlog/001-bad.md: do not store transient status or assignee in item files`)
+
+	onlyAssignee := "---\ntitle: A\nassignee: alice\n---\n- **Files:** a\n- **Problem:** p\n- **Goal:** g\n- **Done when:** d\n"
+	assert.EqualText(t, strings.Join(checkBacklogItem("docs/backlog/only-assignee.md", onlyAssignee), "\n"),
+		"docs/backlog/only-assignee.md: do not store transient status or assignee in item files")
+}
+
 func TestCheck(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()
+	validItem := "---\ntitle: Good\nstatus: open\n---\n- **Files:** a\n- **Problem:** p\n- **Goal:** g\n- **Done when:** d\n"
 	files := map[string]string{
-		"Makefile":         ".PHONY: ci\n\nci:\n\tgo run ./tool/ci\n\nbench:\n\tgo run ./tool/bench\n\tscripts/bench\n",
-		"tool/ci/main.go":  "package main\n",
-		"docs/corpus.sh":   "set -eu\n",
-		"scripts/devbox":   "#!/usr/bin/env bash\nset -eu\n",
-		"docs/notebook.py": "#!/usr/bin/env python3\n",
-		"deleted":          "#!/bin/sh\n",
+		"Makefile":                     ".PHONY: ci\n\nci:\n\tgo run ./tool/ci\n\nbench:\n\tgo run ./tool/bench\n\tscripts/bench\n",
+		"tool/ci/main.go":              "package main\n",
+		"docs/corpus.sh":               "set -eu\n",
+		"scripts/devbox":               "#!/usr/bin/env bash\nset -eu\n",
+		"docs/notebook.py":             "#!/usr/bin/env python3\n",
+		"deleted":                      "#!/bin/sh\n",
+		"backlog/001-stray.md":         "# stray\n",
+		"docs/backlog/README.md":       "# Backlog\n",
+		"docs/backlog/inbox/raw.md":    "# raw note without fields\n",
+		"docs/backlog/good-item.md":    validItem,
+		"docs/backlog/deleted-item.md": validItem,
+		"docs/backlog/002-bad-item.md": "---\nstatus: in-progress\n---\n",
 	}
 	for name, text := range files {
 		if err := os.MkdirAll(filepath.Join(dir, filepath.Dir(name)), 0o755); err != nil {
@@ -100,12 +146,22 @@ func TestCheck(t *testing.T) {
 	if err := os.Remove(filepath.Join(dir, "deleted")); err != nil {
 		t.Fatal(err)
 	}
+	if err := os.Remove(filepath.Join(dir, "docs/backlog/deleted-item.md")); err != nil {
+		t.Fatal(err)
+	}
 
 	problems, err := Check(t.Context(), dir)
 	if err != nil {
 		t.Fatal(err)
 	}
-	assert.EqualText(t, strings.Join(problems, "\n"), `docs/corpus.sh: a shell script; write it in Go under tool/
+	assert.EqualText(t, strings.Join(problems, "\n"), `backlog/001-stray.md: move to docs/backlog/ (or docs/backlog/inbox/ for raw notes)
+docs/backlog/002-bad-item.md: filename must be a lowercase letter-first slug
+docs/backlog/002-bad-item.md: missing **Files:**
+docs/backlog/002-bad-item.md: missing **Problem:**
+docs/backlog/002-bad-item.md: missing **Goal:**
+docs/backlog/002-bad-item.md: missing **Done when:**
+docs/backlog/002-bad-item.md: do not store transient status or assignee in item files
+docs/corpus.sh: a shell script; write it in Go under tool/
 scripts/devbox: a shell script; write it in Go under tool/
 Makefile:7: no tool/bench
 Makefile:8: a recipe line runs one tool: go run ./tool/NAME`)
@@ -118,6 +174,16 @@ Makefile:8: a recipe line runs one tool: go run ./tool/NAME`)
 		t.Error("check read past an unreadable file")
 	}
 	if err := os.Chmod(filepath.Join(dir, "docs/notebook.py"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := os.Chmod(filepath.Join(dir, "docs/backlog/good-item.md"), 0); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Check(t.Context(), dir); err == nil {
+		t.Error("check read past an unreadable backlog file")
+	}
+	if err := os.Chmod(filepath.Join(dir, "docs/backlog/good-item.md"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 

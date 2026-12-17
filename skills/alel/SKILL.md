@@ -25,7 +25,7 @@ If missing: `brew install ibrhmkoz/tap/alel` or `go install github.com/ibrhmkoz/
 go test ./...
 ```
 
-Any test that fails or flakes on the unmutated code is silently dropped from the baseline, turning the mutants it covered into fake `survived` / `not covered` reports. Always start from a green suite.
+Any test that fails or flakes on the unmutated code triggers a baseline warning and is excluded from the run, turning the mutants it covered into fake `survived` / `not covered` reports. Always start from a green suite.
 
 ### 2. Run `alel` on the target scope
 
@@ -33,6 +33,10 @@ Any test that fails or flakes on the unmutated code is silently dropped from the
   ```sh
   # Untracked (not ignored) .go files count as changed on every line; no git add needed.
   alel -diff "$(git merge-base main HEAD)" ./...
+  ```
+- For a compact per-package triage table on multi-package repos (saves context tokens):
+  ```sh
+  alel -summary ./...
   ```
 - For a specific package:
   ```sh
@@ -42,7 +46,15 @@ Any test that fails or flakes on the unmutated code is silently dropped from the
   ```sh
   alel -all ./pkg/foo
   ```
-- Use `-json` only when piping to tools (`jq`, DuckDB); note that verdict values include spaces (`"not covered"`, `"build error"`).
+- To inspect which tests reach a line and how each fares against every mutant on it:
+  ```sh
+  alel -explain pkg/foo/bar.go:42 ./pkg/foo
+  ```
+- To debug a surviving mutant directly in your working tree (pass `-force` if the file has uncommitted edits):
+  ```sh
+  alel -apply pkg/foo/bar.go:42 ./pkg/foo
+  ```
+- Useful execution knobs: `-j N` (parallel workers), `-timeout-budget 30s` (cap total time spent re-running timed-out mutants), `-v` (stderr progress and per-file counts), `-json` (NDJSON for `jq`/DuckDB; verdicts include spaces like `"not covered"` and `"build error"`).
 
 ### 3. Classify every `survived` and `not covered` mutant before editing
 
@@ -97,3 +109,12 @@ Exit codes: `0` = OK, `1` = `-strict` found `survived` or `not covered` mutants,
 - **Bypass cache when external state matters.** The verdict cache tracks Go files, `//go:embed`, `testdata/`, tests, and non-stdlib deps—not env vars, databases, or files outside `testdata/`. Pass `-no-cache` when those affect outcomes.
 - **Reports show repaired mutants plainly.** When a change would leave a variable unused, alel compiles `if func() bool { _ = err; return false }() {`, but the report and `-github` show `if false {`. `-json` keeps the compiled text.
 - **CI notes:** In GitHub Actions, ensure `fetch-depth: 0` (or fetch `origin/main`) when using `-diff origin/main`, and pass `-github` to emit inline PR warnings alongside the report.
+
+## Field Friction Feedback
+
+When `alel` hits an unexpected CLI error, confusing output, or workflow friction on an external repo, drop a short note (never full raw logs) into `${ALEL_INBOX_DIR:-$HOME/.cache/alel/inbox}/<slug>.md` with:
+- `alel -version` and the exact command run
+- At most 10 lines of observed output or a minimal Go reproducer snippet
+- Expected behavior
+
+For recurring equivalent mutants, prefer accurate `//alel:ignore <reason>` comments in code so they can be harvested mechanically.

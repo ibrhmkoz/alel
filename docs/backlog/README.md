@@ -1,16 +1,22 @@
 # Backlog
 
-One file per item. Parallel agents and humans each touch only their own file, so no shared-file merge conflicts, and `status` shows who works on what.
+One file per item under `docs/backlog/`. Never create a root `backlog/` directory; `make ci` (`repolint`) rejects it.
+
+## Layout
+
+- `docs/backlog/inbox/<slug>.md` — **Quarantine.** Raw field notes, agent friction logs, and retro ideas land here. Worker agents never pick from `inbox/`.
+- `docs/backlog/<slug>.md` — **Open.** Approved, ready-to-work items.
+- `docs/backlog/done/<slug>.md` — **Done.** Closed items moved here with `git mv` in the PR that solves them.
 
 ## Format
 
-`docs/backlog/<id>.md`: small YAML front matter, then Markdown.
+`docs/backlog/<id>.md`: small YAML front matter, then four required Markdown fields.
 
 ```markdown
 ---
 title: Timeout budget flag
-status: open          # open | in-progress | done
-labels: [cli]         # optional
+status: open
+labels: [cli]
 ---
 
 - **Files:** ...
@@ -19,36 +25,24 @@ labels: [cli]         # optional
 - **Done when:** ...
 ```
 
-Add `assignee: <vm or person>` while `in-progress`.
+## Immutable Spec Rule
+
+Do not write `status: in-progress`, `assignee`, or timestamps into item files. An item file describes the problem, not transient execution state. Live ownership comes from running `kovan` VMs and open PRs (`head: backlog/<slug>`). A crashed VM leaves no stale lock in git.
 
 ## Ids
 
 The id is the filename without `.md`.
 
-- Legacy items keep their number: `13-timeout-budget-flag` is "item 13". Refer to them by number (`item 13`).
-- New items have **no number**: `<short-slug>.md`, e.g. `flaky-test-quarantine.md`. Number allocation is the thing that collides across parallel branches (two branches both take `15`), so we don't allocate. Slugs collide only when two branches pick the same words, and then git reports it as an add/add conflict.
+- Legacy items keep their number (`04-enum-ordering-ror.md`).
+- New items have **no number**: `<slug>.md` matching `^[a-z][a-z0-9-]{2,62}\.md$` (letter-first, matching `boxd` VM names and `backlog/<slug>` branches 1:1).
 - Never rename or reuse an id. Link by id.
 
-## Add
+## Promote (`inbox/` -> open)
 
-New file, `status: open`, with the same four fields (Files, Problem, Goal, Done when). Own PR, or in the PR that finds the problem.
-
-## Pick
-
-Pick an `open` item. First commit of your branch: set `status: in-progress` (+ `assignee`) and push, so others see it taken. A claim lives on its branch until the PR merges, so check every pushed branch, not just `origin/main`, before picking:
-
-```sh
-git fetch -q origin && git grep -l 'status: in-progress' $(git for-each-ref --format='%(refname)' refs/remotes/origin) -- docs/backlog/ ':!docs/backlog/README.md'
-```
+Before moving an item out of `inbox/`:
+1. For mutator/noise ideas, count occurrences across the 10-repo corpus (`docs/data/`). If it appears in fewer than 2 places or hides real gaps (`RefGaps`), drop it and record the result under `ROADMAP.md` ("Measured and dropped").
+2. Add concrete `Files`, `Problem`, `Goal`, and `Done when` (a unit test or `M` metric condition).
 
 ## Close
 
-In the PR that does the work, set `status: done` and move the file to `docs/backlog/done/` (`git mv`, same name: the id does not change). So `docs/backlog/` lists only work that is open or in progress. Items that are rejected after evaluation: `done`, with the decision in `ROADMAP.md` as the item's "Done when" asks.
-
-## List
-
-```sh
-grep -H --exclude=README.md '^status:' docs/backlog/*.md
-```
-
-Done items: `ls docs/backlog/done/`.
+In the PR that does the work, set `status: done` and move the file to `docs/backlog/done/` (`git mv`, same name). Rejected items after evaluation also move to `done/` with the decision recorded in `ROADMAP.md`.

@@ -34,6 +34,7 @@ func main() {
 			task.Cmd("golangci", "golangci-lint", "run", "./..."),
 			task.Task{Name: "commentlint", Run: lintComments},
 			task.Task{Name: "repolint", Run: lintRepo},
+			task.Task{Name: "lint", Run: lintAnalyzers},
 			task.Task{Name: "test", Run: test},
 		),
 		task.Task{Name: "mutate", Run: mutate},
@@ -79,6 +80,19 @@ func lintComments(_ context.Context, w io.Writer) error {
 		return fmt.Errorf("%d comments break ADR-0017", found)
 	}
 	return nil
+}
+
+func lintAnalyzers(ctx context.Context, w io.Writer) error {
+	dir, err := os.MkdirTemp("", "alel-lint-")
+	if err != nil {
+		return err
+	}
+	defer func() { _ = os.RemoveAll(dir) }()
+	bin := filepath.Join(dir, "lint")
+	if err := command.Run(ctx, "go", "build", "-o", bin, "./tool/lint"); err != nil {
+		return err
+	}
+	return command.Show(ctx, w, "go", "vet", "-vettool="+bin, "./...")
 }
 
 func lintRepo(ctx context.Context, w io.Writer) error {

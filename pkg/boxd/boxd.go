@@ -251,7 +251,7 @@ func readLine(file string) string {
 // read runs the read line with argv in front of it. Any exit but ssh's
 // own is the remote shell's answer.
 func read(ctx context.Context, file string, argv ...string) (string, error) {
-	cmd := exec.CommandContext(ctx, argv[0], append(argv[1:], readLine(file))...)
+	cmd := exec.CommandContext(ctx, argv[0], append(argv[1:], readLine(file))...) //lint:ignore noexec needs exit code 42 vs 255
 	var stderr bytes.Buffer
 	cmd.Stderr = &stderr
 	out, err := cmd.Output()
@@ -280,7 +280,7 @@ func withStderr(err error, stderr []byte) error {
 // frees when ctx ends or the caller dies.
 func (m *Machine) Lock(ctx context.Context, file string) (unlock func() error, err error) {
 	line := command.ShellJoin("mkdir", "-p", path.Dir(file)) + " && exec flock " + command.ShellJoin(file) + " sh -c 'echo locked && exec cat >/dev/null'"
-	cmd := exec.CommandContext(ctx, "ssh", "-o", "BatchMode=yes", m.Host(), line)
+	cmd := exec.CommandContext(ctx, "ssh", "-o", "BatchMode=yes", m.Host(), line) //lint:ignore noexec holds stdin and stdout pipes for flock
 	var stderr bytes.Buffer
 	cmd.Stderr = &stderr
 	stdin, err := cmd.StdinPipe()

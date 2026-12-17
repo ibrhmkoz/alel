@@ -2,12 +2,12 @@ package repolint
 
 import (
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
 
 	"github.com/ibrhmkoz/alel/pkg/assert"
+	"github.com/ibrhmkoz/alel/pkg/command"
 )
 
 func TestIsShellScript(t *testing.T) {
@@ -92,10 +92,8 @@ func TestCheck(t *testing.T) {
 		}
 	}
 	for _, args := range [][]string{{"init", "-q"}, {"add", "-A"}} {
-		cmd := exec.Command("git", args...)
-		cmd.Dir = dir
-		if out, err := cmd.CombinedOutput(); err != nil {
-			t.Fatalf("git %v: %v: %s", args, err, out)
+		if err := command.Run(t.Context(), append([]string{"git", "-C", dir}, args...)...); err != nil {
+			t.Fatal(err)
 		}
 	}
 	// A tracked file gone from the work tree is not checked.

@@ -1,5 +1,5 @@
-// Package ignores harvests //alel:ignore comments from Go packages with their
-// exact mutant operator, AST node and type shape.
+// Package ignores harvests ignore-directive comments from Go packages and
+// groups unique ignore sites by operator, AST node and type shape.
 package ignores
 
 import (
@@ -18,129 +18,158 @@ import (
 	"github.com/ibrhmkoz/alel/pkg/mutant"
 )
 
-const directive = "alel:ignore"
-
-// Entry is one ignored mutant found in source code.
-type Entry struct {
+// Site is one unique ignored mutation site in source code.
+type Site struct {
 	File      string          `json:"file"`
 	Line      int             `json:"line"`
 	Operator  mutant.Operator `json:"operator"`
 	Shape     string          `json:"shape"`
 	Original  string          `json:"original"`
-	Mutated   string          `json:"mutated"`
+	Sample    string          `json:"sample"`
+	Mutants   int             `json:"mutants"`
 	Reason    string          `json:"reason"`
+	Always    string          `json:"always,omitempty"`
 	ErrorPath bool            `json:"error_path,omitempty"`
 }
 
-// Group collects entries that share the same deterministic shape.
+// Group collects unique ignore sites that share the same deterministic shape.
 type Group struct {
-	Shape   string
-	Entries []Entry
+	Shape string
+	Sites []Site
 }
 
-// Harvest loads the Go packages matching patterns under dir and returns every
-// non-equivalent mutant marked with //alel:ignore.
-func Harvest(ctx context.Context, dir string, patterns ...string) ([]Entry, error) {
-	if len(patterns) == 0 {
-		patterns = []string{"./..."}
-	}
-	absDir, err := filepath.Abs(dir)
-	if err != nil {
-		return nil, err //alel:ignore os.Getwd fails only when the working directory is removed
-	}
-	cfg := &packages.Config{
-		Context: ctx,
-		Dir:     absDir,
-		Mode: packages.NeedName |
-			packages.NeedFiles |
-			packages.NeedCompiledGoFiles |
-			packages.NeedSyntax |
-			packages.NeedTypes |
-			packages.NeedTypesInfo,
-	}
-	pkgs, err := packages.Load(cfg, patterns...)
-	if err != nil {
-		return nil, err
-	}
-	var entries []Entry
-	for _, pkg := range pkgs {
-		if len(pkg.Errors) > 0 {
-			return nil, fmt.Errorf("%s: %s", pkg.PkgPath, pkg.Errors[0].Msg)
-		}
-		for i, file := range pkg.Syntax {
-			filename := pkg.CompiledGoFiles[i]
-			src, err := os.ReadFile(filename)
-			if err != nil {
-				return nil, err //alel:ignore packages.Load just read this file
-			}
-			mutants := mutant.Find(pkg.Fset, file, src, pkg.TypesInfo)
-			mutant.MarkIgnored(pkg.Fset, file, src, mutants, directive)
-			rel := relativePath(absDir, filename)
-			for _, m := range mutants {
-				if m.Arid != directive || m.Equivalent != "" {
-					continue
-				}
-				entries = append(entries, Entry{
-					File:      rel,
-					Line:      m.Pos.Line,
-					Operator:  m.Operator,
-					Shape:     shapeOf(m, pkg.TypesInfo),
-					Original:  m.Original,
-					Mutated:   mutant.Readable(m.Mutated),
-					Reason:    m.IgnoreReason,
-					ErrorPath: m.ErrorPath,
-				})
-			}
-		}
-	}
-	slices.SortFunc(entries, func(a, b Entry) int {
-		return cmp.Or(
-			cmp.Compare(a.File, b.File),
-			cmp.Compare(a.Line, b.Line),
-			cmp.Compare(a.Shape, b.Shape),
-			cmp.Compare(a.Mutated, b.Mutated),
-		)
-	})
-	return entries, nil
+// Report holds harvested ignore sites and formats them by shape.
+type Report struct {
+	Sites []Site
 }
 
-// GroupByShape aggregates entries by Shape, largest group first.
-func GroupByShape(entries []Entry) []Group {
-	byShape := map[string][]Entry{}
-	for _, e := range entries {
-		byShape[e.Shape] = append(byShape[e.Shape], e)
+// Groups aggregates sites by Shape, largest group first.
+func (r Report) Groups() []Group {
+	byShape := map[string][]Site{}
+	for _, s := range r.Sites {
+		byShape[s.Shape] = append(byShape[s.Shape], s)
 	}
 	groups := make([]Group, 0, len(byShape))
 	for shape, list := range byShape {
-		groups = append(groups, Group{Shape: shape, Entries: list})
+		groups = append(groups, Group{Shape: shape, Sites: list})
 	}
 	slices.SortFunc(groups, func(a, b Group) int {
 		return cmp.Or(
-			cmp.Compare(len(b.Entries), len(a.Entries)),
+			cmp.Compare(len(b.Sites), len(a.Sites)),
 			cmp.Compare(a.Shape, b.Shape),
 		)
 	})
 	return groups
 }
 
-// FormatReport renders grouped ignore shapes and a sample entry per group.
-func FormatReport(entries []Entry) string {
-	if len(entries) == 0 {
-		return "0 ignored mutants\n"
+// String formats grouped ignore sites with one sample per shape.
+func (r Report) String() string {
+	if len(r.Sites) == 0 {
+		return "0 ignored sites\n"
 	}
-	groups := GroupByShape(entries)
+	groups := r.Groups()
 	var b strings.Builder
-	fmt.Fprintf(&b, "%d ignored mutants across %d shapes\n", len(entries), len(groups))
+	fmt.Fprintf(&b, "%d ignored sites across %d shapes\n", len(r.Sites), len(groups))
 	for _, g := range groups {
-		sample := g.Entries[0]
-		fmt.Fprintf(&b, "\n%3d  %s\n", len(g.Entries), g.Shape)
-		fmt.Fprintf(&b, "     e.g. %s:%d  %s -> %s", sample.File, sample.Line, sample.Original, sample.Mutated)
+		sample := g.Sites[0]
+		fmt.Fprintf(&b, "\n%3d  %s\n", len(g.Sites), g.Shape)
+		fmt.Fprintf(&b, "     e.g. %s:%d  %s -> %s", sample.File, sample.Line, sample.Original, sample.Sample)
 		if sample.Reason != "" {
 			fmt.Fprintf(&b, "  (%s)", sample.Reason)
 		}
 		b.WriteByte('\n')
 	}
 	return b.String()
+}
+
+// Harvest loads the Go packages matching patterns under dir and returns every
+// unique non-arid, non-equivalent mutation site marked with directive.
+func Harvest(ctx context.Context, dir, directive string, patterns ...string) (Report, error) {
+	if len(patterns) == 0 {
+		patterns = []string{"./..."}
+	}
+	absDir, err := filepath.Abs(dir)
+	if err != nil {
+		return Report{}, err //alel:ignore os.Getwd fails only when the working directory is removed
+	}
+	cfg := &packages.Config{
+		Context: ctx,
+		Dir:     absDir,
+		Mode: packages.NeedName |
+			packages.NeedFiles |
+			packages.NeedSyntax |
+			packages.NeedTypes |
+			packages.NeedTypesInfo,
+	}
+	pkgs, err := packages.Load(cfg, patterns...)
+	if err != nil {
+		return Report{}, err
+	}
+	type siteKey struct {
+		file  string
+		line  int
+		shape string
+	}
+	byKey := map[siteKey]int{}
+	var sites []Site
+	for _, pkg := range pkgs {
+		if len(pkg.Errors) > 0 {
+			return Report{}, fmt.Errorf("%s: %s", pkg.PkgPath, pkg.Errors[0].Msg)
+		}
+		for _, file := range pkg.Syntax {
+			filename := pkg.Fset.File(file.Pos()).Name()
+			if !slices.Contains(pkg.GoFiles, filename) || ast.IsGenerated(file) {
+				continue
+			}
+			src, err := os.ReadFile(filename)
+			if err != nil {
+				return Report{}, err //alel:ignore packages.Load just read this file
+			}
+			found := mutant.Find(pkg.Fset, file, src, pkg.TypesInfo)
+			// Filter out already-arid and equivalent mutants before MarkIgnored
+			// overwrites Arid with directive.
+			eligible := make([]mutant.Mutant, 0, len(found))
+			for _, m := range found {
+				if m.Arid == "" && m.Equivalent == "" {
+					eligible = append(eligible, m)
+				}
+			}
+			mutant.MarkIgnored(pkg.Fset, file, src, eligible, directive)
+			rel := relativePath(absDir, filename)
+			for _, m := range eligible {
+				if m.Arid != directive {
+					continue
+				}
+				shape := shapeOf(m, pkg.TypesInfo)
+				key := siteKey{file: rel, line: m.Pos.Line, shape: shape}
+				if idx, ok := byKey[key]; ok {
+					sites[idx].Mutants++
+					continue
+				}
+				byKey[key] = len(sites)
+				sites = append(sites, Site{
+					File:      rel,
+					Line:      m.Pos.Line,
+					Operator:  m.Operator,
+					Shape:     shape,
+					Original:  m.Original,
+					Sample:    mutant.Readable(m.Mutated),
+					Mutants:   1,
+					Reason:    m.IgnoreReason,
+					Always:    m.Always,
+					ErrorPath: m.ErrorPath,
+				})
+			}
+		}
+	}
+	slices.SortFunc(sites, func(a, b Site) int {
+		return cmp.Or(
+			cmp.Compare(a.File, b.File),
+			cmp.Compare(a.Line, b.Line),
+			cmp.Compare(a.Shape, b.Shape),
+		)
+	})
+	return Report{Sites: sites}, nil
 }
 
 func relativePath(base, path string) string {
@@ -152,41 +181,73 @@ func relativePath(base, path string) string {
 }
 
 func shapeOf(m mutant.Mutant, info *types.Info) string {
-	node, to := m.Change()
+	node, _ := m.Change()
+	var base string
 	switch m.Operator {
 	case mutant.ROR, mutant.AOR:
-		if bin, ok := node.(*ast.BinaryExpr); ok {
-			return fmt.Sprintf("%s %s->%s (%s)", m.Operator, bin.Op, to, typeShape(info.TypeOf(bin.X)))
+		switch expr := node.(type) {
+		case *ast.BinaryExpr:
+			base = fmt.Sprintf("%s %s (%s)", m.Operator, expr.Op, binaryTypeShape(expr, info))
+		case *ast.AssignStmt:
+			base = fmt.Sprintf("%s %s (%s)", m.Operator, expr.Tok, typeShape(info.TypeOf(expr.Lhs[0])))
 		}
 	case mutant.COR:
 		if bin, ok := node.(*ast.BinaryExpr); ok {
-			return fmt.Sprintf("COR %s->%s", bin.Op, to)
+			base = fmt.Sprintf("COR %s", bin.Op)
+		} else {
+			base = "COR if-cond"
 		}
-		return fmt.Sprintf("COR cond->%s", to)
-	case mutant.SDL:
-		return fmt.Sprintf("SDL %s", m.Node)
-	case mutant.ERR:
-		return fmt.Sprintf("ERR %s->%s", m.Node, to)
+	default:
+		base = fmt.Sprintf("%s %s", m.Operator, m.Node)
 	}
-	return fmt.Sprintf("%s %s", m.Operator, m.Node)
+	if m.Always != "" {
+		return base + " [always " + m.Always + "]"
+	}
+	return base
+}
+
+func binaryTypeShape(expr *ast.BinaryExpr, info *types.Info) string {
+	t := info.TypeOf(expr.X)
+	if isUntypedNil(t) {
+		t = info.TypeOf(expr.Y)
+	}
+	return typeShape(t)
+}
+
+func isUntypedNil(t types.Type) bool {
+	return t == types.Typ[types.UntypedNil]
 }
 
 func typeShape(t types.Type) string {
+	if t == nil {
+		return "unknown"
+	}
 	switch typ := types.Unalias(t).(type) {
 	case *types.Named:
 		if pkg := typ.Obj().Pkg(); pkg != nil && pkg.Path() == "time" && typ.Obj().Name() == "Duration" {
 			return "time.Duration"
 		}
-		if basic, ok := typ.Underlying().(*types.Basic); ok && basic.Info()&types.IsInteger != 0 {
-			return "named-int"
+		if basic, ok := typ.Underlying().(*types.Basic); ok {
+			if basic.Info()&types.IsInteger != 0 {
+				return "named-int"
+			}
+			if basic.Info()&types.IsString != 0 {
+				return "named-string"
+			}
 		}
 		return "named"
 	case *types.Basic:
 		return typ.Name()
 	case *types.Slice:
 		return "slice"
+	case *types.Array:
+		return "array"
 	case *types.Map:
 		return "map"
+	case *types.Chan:
+		return "chan"
+	case *types.Struct:
+		return "struct"
 	case *types.Pointer:
 		return "pointer"
 	case *types.Interface:
@@ -194,6 +255,6 @@ func typeShape(t types.Type) string {
 	case *types.Signature:
 		return "func"
 	default:
-		return typ.String()
+		return "other"
 	}
 }

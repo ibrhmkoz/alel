@@ -109,11 +109,8 @@ var (
 	backlogSlug    = regexp.MustCompile(`^[a-z][a-z0-9-]{0,61}[a-z0-9]\.md$`)
 	transientField = regexp.MustCompile(`^(?:status\s*:\s*(?:in-progress|done|closed)|assignee\s*:|claimed_at\s*:)`)
 	legacyBacklog  = map[string]bool{
-		"04-enum-ordering-ror.md":        true,
-		"08-confirm-flag.md":             true,
-		"09-arid-blank-line-calls.md":    true,
-		"10-regex-literal-blind-spot.md": true,
-		"12-adjudicated-label-pool.md":   true,
+		"04-enum-ordering-ror.md":      true,
+		"12-adjudicated-label-pool.md": true,
 	}
 )
 

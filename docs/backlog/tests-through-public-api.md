@@ -6,7 +6,7 @@ labels: [tests]
 
 - **Files:** every `*_test.go` in package `X`, not `X_test`. Today, by
   directory: cmd/alel 7, cmd/bench 9, cmd/faults 2, cmd/kovan 1,
-  internal/alel 2, internal/commentlint 1, internal/repolint 1, tool/release 1,
+  internal/alel 2, internal/commentlint 1, tool/release 1,
   pkg/boxd 3, pkg/gotest 1, pkg/kill 2, pkg/petek 3, pkg/petek/history 1,
   tool/devbox 1. Find them with
   `grep -L '^package .*_test$' $(git ls-files '*_test.go')`.

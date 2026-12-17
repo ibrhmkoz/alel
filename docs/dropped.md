@@ -99,3 +99,8 @@ duplicate `"Measured and dropped"` sections in `ROADMAP.md` or files under
 - **Trap / Idea:** Leading the CLI report with a headline mutation score percentage.
 - **Evidence:** Mutation scores correlate weakly with real fault detection once test-suite size is controlled (Papadakis et al., ICSE 2018); surviving mutant diffs are the actionable product.
 - **Revisit only if:** Never as the primary output (`-summary` already provides per-directory counts for triage).
+
+### `protogen-blank-line-calls` — Arid heuristic for zero-arg formatting calls (`g.P()`)
+- **Trap / Idea:** Treating zero-arg generator formatting calls like `protogen`'s `g.P()` as arid because `gofmt` normalizes blank lines between declarations.
+- **Evidence:** Too niche for a general Go arid rule; matching arbitrary zero-arg `P()` methods risks hiding real state-mutating calls outside `protogen` plugins.
+- **Revisit only if:** Harvested ignores (`tool/ignores`) show recurring `protogen` `g.P()` noise across multiple repositories, in which case scope strictly by `google.golang.org/protobuf/compiler/protogen` type identity.

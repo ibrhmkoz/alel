@@ -6,52 +6,65 @@ import (
 	"go/token"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strconv"
 	"strings"
 	"testing"
 )
 
+var skillFlagToken = regexp.MustCompile(`(?:^|[\s` + "`" + `"'(\[])(-[a-z][a-z0-9-]*)(?:$|[\s` + "`" + `"')\].,:;=/])`)
+
 func TestSkillDocumentsFlags(t *testing.T) {
 	t.Parallel()
-	fset := token.NewFileSet()
-	file, err := parser.ParseFile(fset, "main.go", nil, 0)
+	entries, err := os.ReadDir(".")
 	if err != nil {
 		t.Fatal(err)
 	}
+	fset := token.NewFileSet()
 	var flags []string
-	ast.Inspect(file, func(n ast.Node) bool {
-		call, ok := n.(*ast.CallExpr)
-		if !ok {
-			return true
+	for _, entry := range entries {
+		name := entry.Name()
+		if entry.IsDir() || !strings.HasSuffix(name, ".go") || strings.HasSuffix(name, "_test.go") {
+			continue
 		}
-		sel, ok := call.Fun.(*ast.SelectorExpr)
-		if !ok {
-			return true
-		}
-		pkg, ok := sel.X.(*ast.Ident)
-		if !ok || pkg.Name != "flag" {
-			return true
-		}
-		argIdx := 0
-		if strings.HasSuffix(sel.Sel.Name, "Var") {
-			argIdx = 1
-		}
-		if len(call.Args) <= argIdx {
-			return true
-		}
-		lit, ok := call.Args[argIdx].(*ast.BasicLit)
-		if !ok || lit.Kind != token.STRING {
-			return true
-		}
-		name, err := strconv.Unquote(lit.Value)
+		file, err := parser.ParseFile(fset, name, nil, 0)
 		if err != nil {
 			t.Fatal(err)
 		}
-		flags = append(flags, name)
-		return true
-	})
+		ast.Inspect(file, func(n ast.Node) bool {
+			call, ok := n.(*ast.CallExpr)
+			if !ok {
+				return true
+			}
+			sel, ok := call.Fun.(*ast.SelectorExpr)
+			if !ok {
+				return true
+			}
+			pkg, ok := sel.X.(*ast.Ident)
+			if !ok || pkg.Name != "flag" {
+				return true
+			}
+			argIdx := 0
+			if strings.HasSuffix(sel.Sel.Name, "Var") {
+				argIdx = 1
+			}
+			if len(call.Args) <= argIdx {
+				return true
+			}
+			lit, ok := call.Args[argIdx].(*ast.BasicLit)
+			if !ok || lit.Kind != token.STRING {
+				return true
+			}
+			flagName, err := strconv.Unquote(lit.Value)
+			if err != nil {
+				t.Fatal(err)
+			}
+			flags = append(flags, flagName)
+			return true
+		})
+	}
 	if len(flags) == 0 {
-		t.Fatal("found no flags in main.go")
+		t.Fatal("found no flags in cmd/alel")
 	}
 
 	skillPath := filepath.Join("..", "..", "skills", "alel", "SKILL.md")
@@ -59,9 +72,12 @@ func TestSkillDocumentsFlags(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	skill := string(data)
+	documented := map[string]bool{}
+	for _, m := range skillFlagToken.FindAllStringSubmatch(string(data), -1) {
+		documented[m[1]] = true
+	}
 	for _, name := range flags {
-		if !strings.Contains(skill, "-"+name) {
+		if !documented["-"+name] {
 			t.Errorf("%s does not document flag -%s", skillPath, name)
 		}
 	}

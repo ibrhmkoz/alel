@@ -9,7 +9,7 @@
 // tools through the environment: make exports command-line variables.
 //
 // Canonical backlog: tracked items live under docs/backlog/, never root
-// backlog/. Active items use a letter-first slug, carry the four required
+// backlog/. Active items use a boxd-valid slug, carry the four required
 // fields, and keep transient status or assignee out of the file.
 package repolint
 
@@ -19,6 +19,7 @@ import (
 	"context"
 	"fmt"
 	"os"
+	"path"
 	"path/filepath"
 	"regexp"
 	"strings"
@@ -34,10 +35,10 @@ func Check(ctx context.Context, dir string) ([]string, error) {
 	}
 	var problems []string
 	for name := range strings.SplitSeq(strings.TrimSuffix(string(out), "\x00"), "\x00") {
-		path := filepath.Join(dir, name)
+		filePath := filepath.Join(dir, filepath.FromSlash(name))
 		// A tracked file deleted in the work tree has nothing to check.
 		if isActiveBacklogItem(name) {
-			data, err := os.ReadFile(path)
+			data, err := os.ReadFile(filePath)
 			if err != nil {
 				if os.IsNotExist(err) {
 					continue
@@ -47,7 +48,7 @@ func Check(ctx context.Context, dir string) ([]string, error) {
 			problems = append(problems, checkBacklogItem(name, string(data))...)
 			continue
 		}
-		head, err := firstLine(path)
+		head, err := firstLine(filePath)
 		if err != nil {
 			if os.IsNotExist(err) {
 				continue
@@ -57,6 +58,9 @@ func Check(ctx context.Context, dir string) ([]string, error) {
 		if strings.HasPrefix(name, "backlog/") {
 			problems = append(problems, name+": move to docs/backlog/ (or docs/backlog/inbox/ for raw notes)")
 		}
+		if isUnexpectedBacklogPath(name) {
+			problems = append(problems, name+": unexpected path under docs/backlog/")
+		}
 		if isShellScript(name, head) {
 			problems = append(problems, name+": a shell script; write it in Go under tool/")
 		}
@@ -65,8 +69,8 @@ func Check(ctx context.Context, dir string) ([]string, error) {
 	if err != nil {
 		return nil, err
 	}
-	isDir := func(path string) bool {
-		info, err := os.Stat(filepath.Join(dir, path))
+	isDir := func(p string) bool {
+		info, err := os.Stat(filepath.Join(dir, p))
 		return err == nil && info.IsDir()
 	}
 	return append(problems, checkMakefile(string(makefile), isDir)...), nil
@@ -85,7 +89,7 @@ func firstLine(name string) (string, error) {
 var shebang = regexp.MustCompile(`^#!\S*/(env\s+)?(ba|z|k|da|fi)?sh(\s|$)`)
 
 func isShellScript(name, firstLine string) bool {
-	switch filepath.Ext(name) {
+	switch path.Ext(name) {
 	case ".sh", ".bash", ".zsh":
 		return true
 	}
@@ -93,21 +97,43 @@ func isShellScript(name, firstLine string) bool {
 }
 
 var (
-	recipe      = regexp.MustCompile(`^\t@?go run \./tool/([a-z][a-z0-9-]*)(\s.*)?$`)
-	target      = regexp.MustCompile(`^[a-z][a-z0-9-]*:$`)
-	backlogSlug = regexp.MustCompile(`^(?:[0-9]{2}-[a-z0-9-]+|[a-z][a-z0-9-]{2,62})\.md$`)
+	recipe         = regexp.MustCompile(`^\t@?go run \./tool/([a-z][a-z0-9-]*)(\s.*)?$`)
+	target         = regexp.MustCompile(`^[a-z][a-z0-9-]*:$`)
+	backlogSlug    = regexp.MustCompile(`^[a-z][a-z0-9-]{0,61}[a-z0-9]\.md$`)
+	transientField = regexp.MustCompile(`^(?:status\s*:\s*in-progress|assignee\s*:|claimed_at\s*:)`)
+	legacyBacklog  = map[string]bool{
+		"04-enum-ordering-ror.md":        true,
+		"08-confirm-flag.md":             true,
+		"09-arid-blank-line-calls.md":    true,
+		"10-regex-literal-blind-spot.md": true,
+		"12-adjudicated-label-pool.md":   true,
+	}
 )
 
 func isActiveBacklogItem(name string) bool {
-	return filepath.Dir(name) == "docs/backlog" &&
-		filepath.Ext(name) == ".md" &&
-		filepath.Base(name) != "README.md"
+	return path.Dir(name) == "docs/backlog" &&
+		path.Ext(name) == ".md" &&
+		path.Base(name) != "README.md"
+}
+
+func isUnexpectedBacklogPath(name string) bool {
+	if !strings.HasPrefix(name, "docs/backlog/") {
+		return false
+	}
+	if name == "docs/backlog/README.md" {
+		return false
+	}
+	if strings.HasPrefix(name, "docs/backlog/inbox/") || strings.HasPrefix(name, "docs/backlog/done/") {
+		return false
+	}
+	return true
 }
 
 func checkBacklogItem(name, text string) []string {
 	var problems []string
-	if !backlogSlug.MatchString(filepath.Base(name)) {
-		problems = append(problems, name+": filename must be a lowercase letter-first slug")
+	base := path.Base(name)
+	if !legacyBacklog[base] && !backlogSlug.MatchString(base) {
+		problems = append(problems, name+": filename must be a lowercase boxd-valid slug")
 	}
 	for _, field := range []string{"**Files:**", "**Problem:**", "**Goal:**", "**Done when:**"} {
 		if !strings.Contains(text, field) {
@@ -115,7 +141,7 @@ func checkBacklogItem(name, text string) []string {
 		}
 	}
 	for line := range strings.SplitSeq(text, "\n") {
-		if strings.HasPrefix(line, "status: in-progress") || strings.HasPrefix(line, "assignee:") {
+		if transientField.MatchString(line) {
 			problems = append(problems, name+": do not store transient status or assignee in item files")
 			break
 		}

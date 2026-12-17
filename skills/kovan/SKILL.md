@@ -50,18 +50,18 @@ kovan rm NAME                      # VM gone; safe to repeat
 
 ## Backlog loop
 
-1. List open items: `grep -H --exclude=README.md '^status:' docs/backlog/*.md`.
-   Skip items claimed on any pushed branch (see `docs/backlog/README.md`).
+1. List open items: `ls docs/backlog/*.md` (excluding `README.md`).
+   Skip items that already have a running VM (`kovan ls`) or an open PR (`gh pr list`).
 2. For each item, start a VM with a self-contained task:
 
    ```sh
-   kovan run item-14-ignore-reporting claude - <<'EOF'
-   Do backlog item docs/backlog/14-ignore-reporting.md.
-   Follow docs/backlog/README.md: branch backlog/14-ignore-reporting from
-   origin/main; first commit sets status: in-progress (assignee: the VM
-   name) and push it. Write tests first; follow AGENTS.md. Last commit
-   sets status: done. make ci must pass. Open a PR with gh pr create, do
-   not merge it. End by printing the PR URL.
+   kovan run report-mutant-plural claude - <<'EOF'
+   Do backlog item docs/backlog/report-mutant-plural.md.
+   Follow docs/backlog/README.md: branch backlog/report-mutant-plural from
+   origin/main. Do not edit status or assignee in the item file. Write
+   tests first; follow AGENTS.md. Remove the item file in the closing PR.
+   make ci must pass. Open a PR with gh pr create, do not merge it. End
+   by printing the PR URL.
    EOF
    ```
 

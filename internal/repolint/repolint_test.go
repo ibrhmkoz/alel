@@ -43,6 +43,10 @@ func TestCheck(t *testing.T) {
 		"backlog/001-stray.md":                 "# stray\n",
 		"docs/backlog/README.md":               "# Backlog\n",
 		"docs/backlog/inbox/raw.md":            "# raw note without fields\n",
+		"docs/backlog/inbox/notes.txt":         "bad\n",
+		"docs/backlog/inbox/done/old.md":       "bad\n",
+		"docs/backlog/.gitkeep":                "\n",
+		"docs/backlog/Archive/old.md":          "bad\n",
 		"docs/backlog/done/closed.md":          "# banned done dir\n",
 		"docs/backlog/notes.txt":               "not markdown\n",
 		"docs/backlog/wip/nested.md":           validItem,
@@ -52,6 +56,7 @@ func TestCheck(t *testing.T) {
 		"docs/backlog/01-new-number.md":        "---\nstatus:  in-progress\n---\n",
 		"docs/backlog/bad-.md":                 "---\nclaimed_at: 2026-01-01\n---\n- **Files:** a\n- **Problem:** p\n- **Goal:** g\n- **Done when:** d\n",
 		"docs/backlog/has-assignee.md":         "---\nassignee: vm1\n---\n- **Files:** a\n- **Problem:** p\n- **Goal:** g\n- **Done when:** d\n",
+		"docs/backlog/has-done.md":             "---\nstatus: done\n---\n- **Files:** a\n- **Problem:** p\n- **Goal:** g\n- **Done when:** d\n",
 	}
 	for name, text := range files {
 		full := filepath.Join(dir, name)
@@ -81,16 +86,21 @@ func TestCheck(t *testing.T) {
 	}
 	assert.EqualText(t, strings.Join(problems, "\n"), `ROADMAP.md: move Measured and dropped entries to docs/dropped.md
 backlog/001-stray.md: move to docs/backlog/ (or docs/backlog/inbox/ for raw notes)
+docs/backlog/.gitkeep: unexpected path under docs/backlog/
 docs/backlog/01-new-number.md: filename must be a lowercase boxd-valid slug
 docs/backlog/01-new-number.md: missing **Files:**
 docs/backlog/01-new-number.md: missing **Problem:**
 docs/backlog/01-new-number.md: missing **Goal:**
 docs/backlog/01-new-number.md: missing **Done when:**
 docs/backlog/01-new-number.md: do not store transient status or assignee in item files
+docs/backlog/Archive/old.md: unexpected path under docs/backlog/
 docs/backlog/bad-.md: filename must be a lowercase boxd-valid slug
 docs/backlog/bad-.md: do not store transient status or assignee in item files
 docs/backlog/done/closed.md: unexpected path under docs/backlog/
 docs/backlog/has-assignee.md: do not store transient status or assignee in item files
+docs/backlog/has-done.md: do not store transient status or assignee in item files
+docs/backlog/inbox/done/old.md: unexpected path under docs/backlog/
+docs/backlog/inbox/notes.txt: unexpected path under docs/backlog/
 docs/backlog/notes.txt: unexpected path under docs/backlog/
 docs/backlog/wip/nested.md: unexpected path under docs/backlog/
 docs/corpus.sh: a shell script; write it in Go under tool/

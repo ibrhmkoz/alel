@@ -642,11 +642,11 @@ func TestReportSaysWhenASurvivorMakesAComparisonConstant(t *testing.T) {
 	}
 	read := func(path string) ([]byte, error) { return []byte(src), nil }
 	assert.EqualText(t, report(m, "/src", read), `
-		survived  p.go:4  ROR  (mutant is always true: branch untested or guard redundant)  (1 test passes with it: TestLabel)
+		survived  p.go:4  ROR  (comparison always true (not equivalent; surviving usually means missing test))  (1 test passes with it: TestLabel)
 		  -	if name != "" {
 		  +	if name >= "" {
 
-		survived  p.go:7  ROR  (mutant is always false: branch untested or guard redundant)  (1 test passes with it: TestLabel)
+		survived  p.go:7  ROR  (comparison always false (not equivalent; surviving usually means missing test))  (1 test passes with it: TestLabel)
 		  -	if n > 0 {
 		  +	if n < 0 {
 
@@ -657,8 +657,8 @@ func TestReportSaysWhenASurvivorMakesAComparisonConstant(t *testing.T) {
 		3 mutants: 0 killed, 3 survived, 0 not covered, 0 timed out, 0 did not build
 	`)
 	assert.EqualText(t, reportGitHub(m, "/src"), `
-		::warning file=p.go,line=4,col=12,title=survived (ROR)::name != "" -> name >= "" (mutant is always true: branch untested or guard redundant)
-		::warning file=p.go,line=7,col=7,title=survived (ROR)::n > 0 -> n < 0 (mutant is always false: branch untested or guard redundant)
+		::warning file=p.go,line=4,col=12,title=survived (ROR)::name != "" -> name >= "" (comparison always true (not equivalent; surviving usually means missing test))
+		::warning file=p.go,line=7,col=7,title=survived (ROR)::n > 0 -> n < 0 (comparison always false (not equivalent; surviving usually means missing test))
 		::warning file=p.go,line=7,col=7,title=survived (ROR)::n > 0 -> n <= 0
 	`)
 }

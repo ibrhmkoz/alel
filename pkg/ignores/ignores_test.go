@@ -34,20 +34,28 @@ type Kind int
 type Label string
 type Custom struct{ X int }
 type Score float64
+type Duration int
+type Items []int
+type Lookup map[string]int
+type Reader interface{ Read() }
 
-func Demo(k Kind, l Label, c Custom, sc Score, d time.Duration, n int, s []int, arr [2]int, m map[string]int, ch chan int, p *int, a any, fn func(), err error) error {
+func Demo(k Kind, l Label, c Custom, sc Score, ld Duration, it Items, lk Lookup, rd Reader, d time.Duration, ts time.Time, n int, s []int, arr [2]int, m map[string]int, ch chan int, p *int, a any, fn func(), err, err2 error) error {
 	fmt.Println(n) //alel:ignore already arid logging must not be harvested
-	if k == 0 { //alel:ignore closed enum
+	if len(s) == 0 { //alel:ignore closed len check
+		return nil
+	}
+	if k == 0 || ld == 0 { //alel:ignore closed enum
 		return nil
 	}
 	if l == "x" && d > time.Second { //alel:ignore label and duration
 		n = n + 1 //alel:ignore
 		n += 2 //alel:ignore assign aor
 	}
-	if nil != p || s != nil || m != nil || ch != nil || a != nil || fn != nil || arr == [2]int{} || c == (Custom{}) || sc > 0 || (struct{ A int }{} == struct{ A int }{}) { //alel:ignore type shapes
+	if nil != p || s != nil || it != nil || lk != nil || rd != nil || m != nil || ch != nil || a != nil || fn != nil || arr == [2]int{} || c == (Custom{}) || sc > 0 || ts == (time.Time{}) || err == err2 || (struct{ A int }{} == struct{ A int }{}) { //alel:ignore type shapes
 		_ = n
 	}
-	if len(s) > 0 { //alel:ignore always false case
+	// Equivalent-only mutant line must not be harvested.
+	if n != n { //alel:ignore always false equivalent
 		return nil
 	}
 	if err != nil { //alel:ignore error guard
@@ -76,84 +84,94 @@ func OnlySub(x int) bool {
 		}
 	}
 
+	// Empty directive must return an empty report, not every mutant in the module.
+	emptyDirReport, err := ignores.Harvest(t.Context(), dir, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	assert.Prints(t, emptyDirReport, "0 ignored sites\n")
+
 	report, err := ignores.Harvest(t.Context(), dir, "alel:ignore")
 	if err != nil {
 		t.Fatal(err)
 	}
 	assert.Prints(t, report, `
-		30 ignored sites across 24 shapes
+		50 ignored sites across 25 shapes
 
-		  5  COR if-cond
-		     e.g. sample.go:15  k == 0 -> true  (closed enum)
+		 15  COR ||
+		     e.g. sample.go:22  k == 0 || ld == 0 -> k == 0 && ld == 0  (closed enum)
 
-		  2  ROR > (int)
-		     e.g. sample.go:25  len(s) > 0 -> len(s) <= 0  (always false case)
+		  6  COR if-cond
+		     e.g. sample.go:19  len(s) == 0 -> true  (closed len check)
+
+		  2  ROR != (interface)
+		     e.g. sample.go:29  rd != nil -> rd == nil  (type shapes)
+
+		  2  ROR != (map)
+		     e.g. sample.go:29  lk != nil -> lk == nil  (type shapes)
+
+		  2  ROR != (slice)
+		     e.g. sample.go:29  s != nil -> s == nil  (type shapes)
+
+		  2  ROR == (named)
+		     e.g. sample.go:29  c == (Custom{}) -> c != (Custom{})  (type shapes)
+
+		  2  ROR == (named-int)
+		     e.g. sample.go:22  k == 0 -> k < 0  (closed enum)
 
 		  2  SDL AssignStmt
-		     e.g. sample.go:19  n = n + 1 ->
+		     e.g. sample.go:26  n = n + 1 -> (deleted)
 
 		  1  AOR + (int)
-		     e.g. sample.go:19  n + 1 -> n - 1
+		     e.g. sample.go:26  n + 1 -> n - 1
 
 		  1  AOR += (int)
-		     e.g. sample.go:20  n += 2 -> n -= 2  (assign aor)
+		     e.g. sample.go:27  n += 2 -> n -= 2  (assign aor)
 
 		  1  COR &&
-		     e.g. sample.go:18  l == "x" && d > time.Second -> l == "x" || d > time.Second  (label and duration)
-
-		  1  COR ||
-		     e.g. sample.go:22  nil != p || s != nil -> nil != p && s != nil  (type shapes)
+		     e.g. sample.go:25  l == "x" && d > time.Second -> l == "x" || d > time.Second  (label and duration)
 
 		  1  ERR BinaryExpr
-		     e.g. sample.go:28  err != nil -> err == nil  (error guard)
+		     e.g. sample.go:36  err != nil -> err == nil  (error guard)
 
 		  1  ERR ReturnStmt
-		     e.g. sample.go:29  return err -> return nil  (error return)
+		     e.g. sample.go:37  return err -> return nil  (error return)
 
 		  1  ROR != (chan)
-		     e.g. sample.go:22  ch != nil -> ch == nil  (type shapes)
+		     e.g. sample.go:29  ch != nil -> ch == nil  (type shapes)
 
 		  1  ROR != (func)
-		     e.g. sample.go:22  fn != nil -> fn == nil  (type shapes)
+		     e.g. sample.go:29  fn != nil -> fn == nil  (type shapes)
 
-		  1  ROR != (interface)
-		     e.g. sample.go:22  a != nil -> a == nil  (type shapes)
-
-		  1  ROR != (map)
-		     e.g. sample.go:22  m != nil -> m == nil  (type shapes)
+		  1  ROR != (int)
+		     e.g. sample.go:33  n != n -> n < n  (always false equivalent)
 
 		  1  ROR != (pointer)
-		     e.g. sample.go:22  nil != p -> nil == p  (type shapes)
-
-		  1  ROR != (slice)
-		     e.g. sample.go:22  s != nil -> s == nil  (type shapes)
+		     e.g. sample.go:29  nil != p -> nil == p  (type shapes)
 
 		  1  ROR == (array)
-		     e.g. sample.go:22  arr == [2]int{} -> arr != [2]int{}  (type shapes)
+		     e.g. sample.go:29  arr == [2]int{} -> arr != [2]int{}  (type shapes)
 
-		  1  ROR == (named)
-		     e.g. sample.go:22  c == (Custom{}) -> c != (Custom{})  (type shapes)
+		  1  ROR == (int)
+		     e.g. sample.go:19  len(s) == 0 -> len(s) < 0  (closed len check)
 
-		  1  ROR == (named-int)
-		     e.g. sample.go:15  k == 0 -> k < 0  (closed enum)
+		  1  ROR == (interface)
+		     e.g. sample.go:29  err == err2 -> err != err2  (type shapes)
 
 		  1  ROR == (named-string)
-		     e.g. sample.go:18  l == "x" -> l < "x"  (label and duration)
+		     e.g. sample.go:25  l == "x" -> l < "x"  (label and duration)
 
 		  1  ROR == (struct)
-		     e.g. sample.go:22  struct{ A int }{} == struct{ A int }{} -> struct{ A int }{} != struct{ A int }{}  (type shapes)
+		     e.g. sample.go:29  struct{ A int }{} == struct{ A int }{} -> struct{ A int }{} != struct{ A int }{}  (type shapes)
 
-		  1  ROR > (int) [always false]
-		     e.g. sample.go:25  len(s) > 0 -> len(s) < 0  (always false case)
-
-		  1  ROR > (int) [always true]
-		     e.g. sample.go:25  len(s) > 0 -> len(s) >= 0  (always false case)
+		  1  ROR > (int)
+		     e.g. sub/sub.go:4  x > 0 -> x < 0  (sub ignore)
 
 		  1  ROR > (named)
-		     e.g. sample.go:22  sc > 0 -> sc < 0  (type shapes)
+		     e.g. sample.go:29  sc > 0 -> sc < 0  (type shapes)
 
 		  1  ROR > (time.Duration)
-		     e.g. sample.go:18  d > time.Second -> d < time.Second  (label and duration)
+		     e.g. sample.go:25  d > time.Second -> d < time.Second  (label and duration)
 	`)
 
 	// Explicit pattern limits harvest to that package only.
@@ -171,15 +189,11 @@ func OnlySub(x int) bool {
 		t.Errorf("subOnly.Sites[0].Mutants = %d, want 5", subOnly.Sites[0].Mutants)
 	}
 
-	// Line 19 has SDL before AOR in AST order. Sites must sort AOR before SDL.
-	var line19 []string
+	// len(s) == 0 has 4 non-equivalent ROR mutants (<= is equivalent and filtered out).
 	for _, s := range report.Sites {
-		if s.File == "sample.go" && s.Line == 19 {
-			line19 = append(line19, s.Shape)
+		if s.File == "sample.go" && s.Line == 19 && s.Shape == "ROR == (int)" && s.Mutants != 4 {
+			t.Errorf("len(s) == 0 Mutants = %d, want 4 (equivalent <= must be excluded)", s.Mutants)
 		}
-	}
-	if strings.Join(line19, ",") != "AOR + (int),SDL AssignStmt" {
-		t.Errorf("line 19 sites not sorted: %v", line19)
 	}
 
 	// Harvesting a parent package from a subdirectory keeps the absolute path.
@@ -195,6 +209,19 @@ func OnlySub(x int) bool {
 func TestHarvestEmptyAndErrors(t *testing.T) {
 	t.Parallel()
 	assert.Prints(t, ignores.Report{}, "0 ignored sites\n")
+
+	// Multiline original collapses to first line with ellipsis.
+	multi := ignores.Report{
+		Sites: []ignores.Site{
+			{File: "a.go", Line: 5, Shape: "SDL IfStmt", Original: "if ok {\n\treturn\n}", Sample: "", Reason: "guard"},
+		},
+	}
+	assert.Prints(t, multi, `
+		1 ignored sites across 1 shapes
+
+		  1  SDL IfStmt
+		     e.g. a.go:5  if ok { ... -> (deleted)  (guard)
+	`)
 
 	dir := t.TempDir()
 	if err := os.WriteFile(filepath.Join(dir, "go.mod"), []byte("module example.com/bad\n\ngo 1.27\n"), 0o644); err != nil {

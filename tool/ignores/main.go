@@ -8,7 +8,6 @@ package main
 
 import (
 	"context"
-	"encoding/json"
 	"flag"
 	"fmt"
 	"os"
@@ -16,6 +15,7 @@ import (
 
 	"github.com/ibrhmkoz/alel/internal/alel"
 	"github.com/ibrhmkoz/alel/pkg/ignores"
+	"github.com/ibrhmkoz/alel/pkg/ndjson"
 )
 
 func main() {
@@ -32,13 +32,9 @@ func main() {
 		os.Exit(1)
 	}
 	if *asJSON {
-		enc := json.NewEncoder(os.Stdout)
-		enc.SetEscapeHTML(false)
-		for _, site := range report.Sites {
-			if err := enc.Encode(site); err != nil {
-				fmt.Fprintln(os.Stderr, "ignores:", err)
-				os.Exit(1)
-			}
+		if err := ndjson.Encode(os.Stdout, report.Sites); err != nil {
+			fmt.Fprintln(os.Stderr, "ignores:", err)
+			os.Exit(1)
 		}
 		return
 	}

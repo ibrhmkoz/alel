@@ -6,13 +6,11 @@ import (
 	"go/token"
 	"os"
 	"path/filepath"
-	"regexp"
 	"strconv"
 	"strings"
 	"testing"
+	"unicode"
 )
-
-var skillFlagToken = regexp.MustCompile(`(?:^|[\s` + "`" + `"'(\[])(-[a-z][a-z0-9-]*)(?:$|[\s` + "`" + `"')\].,:;=/])`)
 
 func TestSkillDocumentsFlags(t *testing.T) {
 	t.Parallel()
@@ -73,8 +71,13 @@ func TestSkillDocumentsFlags(t *testing.T) {
 		t.Fatal(err)
 	}
 	documented := map[string]bool{}
-	for _, m := range skillFlagToken.FindAllStringSubmatch(string(data), -1) {
-		documented[m[1]] = true
+	tokens := strings.FieldsFunc(string(data), func(r rune) bool {
+		return unicode.IsSpace(r) || strings.ContainsRune("`\"'()[].,:;=/", r)
+	})
+	for _, tok := range tokens {
+		if strings.HasPrefix(tok, "-") {
+			documented[tok] = true
+		}
 	}
 	for _, name := range flags {
 		if !documented["-"+name] {

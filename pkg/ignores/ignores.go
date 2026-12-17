@@ -22,13 +22,13 @@ import (
 type Site struct {
 	File      string          `json:"file"`
 	Line      int             `json:"line"`
+	Column    int             `json:"column"`
 	Operator  mutant.Operator `json:"operator"`
 	Shape     string          `json:"shape"`
 	Original  string          `json:"original"`
 	Sample    string          `json:"sample"`
 	Mutants   int             `json:"mutants"`
 	Reason    string          `json:"reason"`
-	Always    string          `json:"always,omitempty"`
 	ErrorPath bool            `json:"error_path,omitempty"`
 }
 
@@ -62,7 +62,6 @@ func (r Report) Groups() []Group {
 	return groups
 }
 
-// String formats grouped ignore sites with one sample per shape.
 func (r Report) String() string {
 	if len(r.Sites) == 0 {
 		return "0 ignored sites\n"
@@ -72,8 +71,12 @@ func (r Report) String() string {
 	fmt.Fprintf(&b, "%d ignored sites across %d shapes\n", len(r.Sites), len(groups))
 	for _, g := range groups {
 		sample := g.Sites[0]
+		mutated := firstLine(sample.Sample)
+		if mutated == "" {
+			mutated = "(deleted)"
+		}
 		fmt.Fprintf(&b, "\n%3d  %s\n", len(g.Sites), g.Shape)
-		fmt.Fprintf(&b, "     e.g. %s:%d  %s -> %s", sample.File, sample.Line, sample.Original, sample.Sample)
+		fmt.Fprintf(&b, "     e.g. %s:%d  %s -> %s", sample.File, sample.Line, firstLine(sample.Original), mutated)
 		if sample.Reason != "" {
 			fmt.Fprintf(&b, "  (%s)", sample.Reason)
 		}
@@ -82,14 +85,25 @@ func (r Report) String() string {
 	return b.String()
 }
 
+func firstLine(s string) string {
+	line, _, cut := strings.Cut(s, "\n")
+	if cut {
+		return strings.TrimSpace(line) + " ..."
+	}
+	return strings.TrimSpace(line)
+}
+
 // Harvest loads the Go packages matching patterns under dir and returns every
 // unique non-arid, non-equivalent mutation site marked with directive.
 func Harvest(ctx context.Context, dir, directive string, patterns ...string) (Report, error) {
+	if directive == "" {
+		return Report{}, nil
+	}
 	if len(patterns) == 0 {
 		patterns = []string{"./..."}
 	}
 	absDir, err := filepath.Abs(dir)
-	if err != nil {
+	if err != nil { //alel:ignore os.Getwd fails only when the working directory is removed
 		return Report{}, err //alel:ignore os.Getwd fails only when the working directory is removed
 	}
 	cfg := &packages.Config{
@@ -106,9 +120,9 @@ func Harvest(ctx context.Context, dir, directive string, patterns ...string) (Re
 		return Report{}, err
 	}
 	type siteKey struct {
-		file  string
-		line  int
-		shape string
+		file     string
+		offset   int
+		operator mutant.Operator
 	}
 	byKey := map[siteKey]int{}
 	var sites []Site
@@ -122,7 +136,7 @@ func Harvest(ctx context.Context, dir, directive string, patterns ...string) (Re
 				continue
 			}
 			src, err := os.ReadFile(filename)
-			if err != nil {
+			if err != nil { //alel:ignore packages.Load just read this file
 				return Report{}, err //alel:ignore packages.Load just read this file
 			}
 			found := mutant.Find(pkg.Fset, file, src, pkg.TypesInfo)
@@ -140,8 +154,7 @@ func Harvest(ctx context.Context, dir, directive string, patterns ...string) (Re
 				if m.Arid != directive {
 					continue
 				}
-				shape := shapeOf(m, pkg.TypesInfo)
-				key := siteKey{file: rel, line: m.Pos.Line, shape: shape}
+				key := siteKey{file: rel, offset: m.Pos.Offset, operator: m.Operator}
 				if idx, ok := byKey[key]; ok {
 					sites[idx].Mutants++
 					continue
@@ -150,13 +163,13 @@ func Harvest(ctx context.Context, dir, directive string, patterns ...string) (Re
 				sites = append(sites, Site{
 					File:      rel,
 					Line:      m.Pos.Line,
+					Column:    m.Pos.Column,
 					Operator:  m.Operator,
-					Shape:     shape,
+					Shape:     shapeOf(m, pkg.TypesInfo),
 					Original:  m.Original,
 					Sample:    mutant.Readable(m.Mutated),
 					Mutants:   1,
 					Reason:    m.IgnoreReason,
-					Always:    m.Always,
 					ErrorPath: m.ErrorPath,
 				})
 			}
@@ -166,6 +179,7 @@ func Harvest(ctx context.Context, dir, directive string, patterns ...string) (Re
 		return cmp.Or(
 			cmp.Compare(a.File, b.File),
 			cmp.Compare(a.Line, b.Line),
+			cmp.Compare(a.Column, b.Column),
 			cmp.Compare(a.Shape, b.Shape),
 		)
 	})
@@ -182,44 +196,33 @@ func relativePath(base, path string) string {
 
 func shapeOf(m mutant.Mutant, info *types.Info) string {
 	node, _ := m.Change()
-	var base string
 	switch m.Operator {
 	case mutant.ROR, mutant.AOR:
 		switch expr := node.(type) {
 		case *ast.BinaryExpr:
-			base = fmt.Sprintf("%s %s (%s)", m.Operator, expr.Op, binaryTypeShape(expr, info))
+			return fmt.Sprintf("%s %s (%s)", m.Operator, expr.Op, binaryTypeShape(expr, info))
 		case *ast.AssignStmt:
-			base = fmt.Sprintf("%s %s (%s)", m.Operator, expr.Tok, typeShape(info.TypeOf(expr.Lhs[0])))
+			return fmt.Sprintf("%s %s (%s)", m.Operator, expr.Tok, typeShape(info.TypeOf(expr.Lhs[0])))
 		}
 	case mutant.COR:
 		if bin, ok := node.(*ast.BinaryExpr); ok {
-			base = fmt.Sprintf("COR %s", bin.Op)
-		} else {
-			base = "COR if-cond"
+			return fmt.Sprintf("COR %s", bin.Op)
 		}
-	default:
-		base = fmt.Sprintf("%s %s", m.Operator, m.Node)
+		return "COR if-cond"
 	}
-	if m.Always != "" {
-		return base + " [always " + m.Always + "]"
-	}
-	return base
+	return fmt.Sprintf("%s %s", m.Operator, m.Node)
 }
 
 func binaryTypeShape(expr *ast.BinaryExpr, info *types.Info) string {
 	t := info.TypeOf(expr.X)
-	if isUntypedNil(t) {
+	if t == types.Typ[types.UntypedNil] {
 		t = info.TypeOf(expr.Y)
 	}
 	return typeShape(t)
 }
 
-func isUntypedNil(t types.Type) bool {
-	return t == types.Typ[types.UntypedNil]
-}
-
 func typeShape(t types.Type) string {
-	if t == nil {
+	if t == nil { //alel:ignore go/packages loads typed ASTs so TypeOf is non-nil
 		return "unknown"
 	}
 	switch typ := types.Unalias(t).(type) {
@@ -227,13 +230,20 @@ func typeShape(t types.Type) string {
 		if pkg := typ.Obj().Pkg(); pkg != nil && pkg.Path() == "time" && typ.Obj().Name() == "Duration" {
 			return "time.Duration"
 		}
-		if basic, ok := typ.Underlying().(*types.Basic); ok {
-			if basic.Info()&types.IsInteger != 0 {
+		switch under := typ.Underlying().(type) {
+		case *types.Basic:
+			if under.Info()&types.IsInteger != 0 {
 				return "named-int"
 			}
-			if basic.Info()&types.IsString != 0 {
+			if under.Info()&types.IsString != 0 {
 				return "named-string"
 			}
+		case *types.Interface:
+			return "interface"
+		case *types.Slice:
+			return "slice"
+		case *types.Map:
+			return "map"
 		}
 		return "named"
 	case *types.Basic:

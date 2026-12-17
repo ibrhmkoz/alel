@@ -107,7 +107,7 @@ var (
 	recipe         = regexp.MustCompile(`^\t@?go run \./tool/([a-z][a-z0-9-]*)(\s.*)?$`)
 	target         = regexp.MustCompile(`^[a-z][a-z0-9-]*:$`)
 	backlogSlug    = regexp.MustCompile(`^[a-z][a-z0-9-]{0,61}[a-z0-9]\.md$`)
-	transientField = regexp.MustCompile(`^(?:status\s*:\s*in-progress|assignee\s*:|claimed_at\s*:)`)
+	transientField = regexp.MustCompile(`^(?:status\s*:\s*(?:in-progress|done|closed)|assignee\s*:|claimed_at\s*:)`)
 	legacyBacklog  = map[string]bool{
 		"04-enum-ordering-ror.md":        true,
 		"08-confirm-flag.md":             true,
@@ -130,7 +130,7 @@ func isUnexpectedBacklogPath(name string) bool {
 	if name == "docs/backlog/README.md" {
 		return false
 	}
-	if strings.HasPrefix(name, "docs/backlog/inbox/") {
+	if path.Dir(name) == "docs/backlog/inbox" && path.Ext(name) == ".md" {
 		return false
 	}
 	return true

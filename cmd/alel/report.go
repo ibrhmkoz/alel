@@ -87,12 +87,12 @@ func survivorNote(survivor matrix.Mutant, before, after string) string {
 
 // alwaysNote explains that a survivor made a comparison constant, which
 // may be part of a larger condition. Dropping that case went unnoticed,
-// usually a missing test rather than redundant code (ROADMAP).
+// usually a missing test rather than redundant code (docs/dropped.md).
 func alwaysNote(always, before, after string) string {
 	if always == "" {
 		return ""
 	}
-	return before + "mutant is always " + always + ": branch untested or guard redundant" + after
+	return before + "comparison always " + always + " (not equivalent; surviving usually means missing test)" + after
 }
 
 func skippedLine(m *matrix.Matrix) string {

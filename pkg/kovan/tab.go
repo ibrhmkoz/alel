@@ -154,7 +154,7 @@ func (t *Tab) Wait(ctx context.Context) (Answer, error) {
 		info, err := t.Tab.Wait(ctx)
 		return Answer{BlockInfo: info}, err
 	}
-	watch := Watch{Label: t.Label(), Sent: record}
+	watch := Watch{Label: t.Label(), Before: record.Before}
 	for {
 		// The log is read after the status. So it holds every event
 		// that came before that status.
@@ -182,8 +182,10 @@ func (t *Tab) Wait(ctx context.Context) (Answer, error) {
 // look at the tab at a time.
 type Watch struct {
 	Label string
-	Sent  Sent
-	quiet int // looks in a row that found the agent idle
+	// Before is the time of the agent's last report when the message went
+	// out. See Sent.
+	Before time.Time
+	quiet  int // looks in a row that found the agent idle
 }
 
 // Look takes one look at the tab: what its turn log says about the
@@ -196,7 +198,7 @@ func (w *Watch) Look(reply turn.Reply, progress turn.Progress, status rex.Status
 	if progress == turn.Ended {
 		return w.replied(reply, ""), true
 	}
-	newer := status.UpdatedAt.After(w.Sent.Before)
+	newer := status.UpdatedAt.After(w.Before)
 	if newer && status.State == "blocked" {
 		return Answer{Label: w.Label, Status: status}, true
 	}

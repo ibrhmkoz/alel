@@ -172,7 +172,7 @@ func TestReplyToATurnThatFailed(t *testing.T) {
 func TestSubagentsAreNotTheMainTurn(t *testing.T) {
 	log := `{"event":"start","conversationId":"c1","rootConversationId":"c1","input":"Ask a subagent for TANGO, then reply UNIFORM.","steps":39,"by":"USER_INPUT"}
 {"event":"start","conversationId":"s1","rootConversationId":"c1","input":"","steps":1,"by":"SYSTEM_MESSAGE"}
-{"event":"stop","conversationId":"s1","rootConversationId":"c1","input":"Ask a subagent for TANGO, then reply UNIFORM.","reply":"Sent TANGO."}
+{"event":"stop","conversationId":"s1","rootConversationId":"c1","input":"","reply":"Sent TANGO."}
 `
 	reply, progress := agyhook.Agent{}.Reply(log, 0, "Ask a subagent for TANGO, then reply UNIFORM.")
 	assert.EqualText(t, fmt.Sprint(progress, " ", reply), "running ")
@@ -181,6 +181,22 @@ func TestSubagentsAreNotTheMainTurn(t *testing.T) {
 `
 	reply, progress = agyhook.Agent{}.Reply(log, 0, "Ask a subagent for TANGO, then reply UNIFORM.")
 	assert.EqualText(t, fmt.Sprint(progress, " ", reply), "ended UNIFORM")
+}
+
+func TestAnAgyTheAgentRunsHasItsOwnTurns(t *testing.T) {
+	// The agent ran agy -p from its shell during a wakeup turn. That agy
+	// inherited the log's path. Its turn is not the main conversation's.
+	log := `{"event":"start","conversationId":"c1","rootConversationId":"c1","input":"go on","steps":1,"by":"USER_INPUT"}
+{"event":"stop","conversationId":"c1","rootConversationId":"c1","input":"go on","reply":"Started the build in the background."}
+{"event":"start","conversationId":"c1","rootConversationId":"c1","input":"go on","steps":4,"by":"PLANNER_RESPONSE"}
+{"event":"start","conversationId":"n1","rootConversationId":"n1","input":"Review the build log.","steps":1,"by":"USER_INPUT"}
+{"event":"stop","conversationId":"n1","rootConversationId":"n1","input":"Review the build log.","reply":"No errors."}
+{"event":"stop","conversationId":"c1","rootConversationId":"c1","input":"go on","reply":"The build finished. A review found no errors."}
+`
+	_, progress := agyhook.Agent{}.Reply(log, 2, "go on")
+	assert.EqualText(t, fmt.Sprint(progress), "unseen")
+	reply, progress := agyhook.Agent{}.Reply(log, 2, "Review the build log.")
+	assert.EqualText(t, fmt.Sprint(progress, " ", reply), "ended No errors.")
 }
 
 func TestATurnAfterCompactionStartsAtFewerSteps(t *testing.T) {
@@ -308,6 +324,11 @@ func TestFilesInstallAPluginWithTheHooks(t *testing.T) {
 func TestTheHookLogsTurnsThatReplyReads(t *testing.T) {
 	// This runs the real hook with sh, jq, tac and flock. The payloads and
 	// transcripts follow what agy 1.6.1 gave.
+	for _, tool := range []string{"jq", "tac", "flock"} {
+		if _, err := exec.LookPath(tool); err != nil {
+			t.Skipf("the hook needs %s: %v", tool, err)
+		}
+	}
 	var hooks map[string]map[string][]struct{ Command string }
 	if err := json.Unmarshal([]byte(agyhook.Agent{}.Files()[".gemini/config/plugins/agyhook/hooks.json"]), &hooks); err != nil {
 		t.Fatal(err)
@@ -410,6 +431,11 @@ func TestTheHookLogsNothingWithoutALogFile(t *testing.T) {
 }
 
 func TestTheHookLogsATurnWithNoTranscript(t *testing.T) {
+	for _, tool := range []string{"jq", "tac", "flock"} {
+		if _, err := exec.LookPath(tool); err != nil {
+			t.Skipf("the hook needs %s: %v", tool, err)
+		}
+	}
 	var hooks map[string]map[string][]struct{ Command string }
 	if err := json.Unmarshal([]byte(agyhook.Agent{}.Files()[".gemini/config/plugins/agyhook/hooks.json"]), &hooks); err != nil {
 		t.Fatal(err)
@@ -426,5 +452,55 @@ func TestTheHookLogsATurnWithNoTranscript(t *testing.T) {
 		t.Fatal(err)
 	}
 	assert.EqualText(t, string(log), `{"event":"stop","conversationId":"c1","rootConversationId":"","input":"Say hi.","reason":"","error":""}
+`)
+}
+
+func TestTheHookTellsAWakeupFromAUsersTurn(t *testing.T) {
+	for _, tool := range []string{"jq", "tac", "flock"} {
+		if _, err := exec.LookPath(tool); err != nil {
+			t.Skipf("the hook needs %s: %v", tool, err)
+		}
+	}
+	var hooks map[string]map[string][]struct{ Command string }
+	if err := json.Unmarshal([]byte(agyhook.Agent{}.Files()[".gemini/config/plugins/agyhook/hooks.json"]), &hooks); err != nil {
+		t.Fatal(err)
+	}
+	command := hooks["agyhook"]["PreInvocation"][0].Command
+	home := t.TempDir()
+	transcript := filepath.Join(home, "transcript_full.jsonl")
+	// The input has quotes, a $ and backticks. The shell must not read them.
+	steps := `{"step_index":0,"source":"USER_EXPLICIT","type":"USER_INPUT","content":"<USER_REQUEST>\nRun 'make' in $HOME, not ` + "`pwd`" + `.\n</USER_REQUEST>"}
+{"step_index":1,"source":"MODEL","type":"PLANNER_RESPONSE","content":"Started make in the background."}
+`
+	if err := os.WriteFile(transcript, []byte(steps), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	payload := `{"hookEventName":"PreInvocation","conversationId":"c1","rootConversationId":"c1","lastUserInput":"Run 'make' in $HOME, not ` + "`pwd`" + `.","initialNumSteps":2,"transcriptPath":"` + transcript + `"}`
+	hook := exec.Command("sh", "-c", command)
+	hook.Env = []string{"HOME=" + home, "PATH=/usr/bin:/bin", "AGYHOOK_LOG=turns.ndjson"}
+	hook.Stdin = strings.NewReader(payload)
+	if _, err := hook.Output(); err != nil {
+		t.Fatal(err)
+	}
+
+	// agy wrote its last step without a newline yet.
+	steps += `{"step_index":2,"source":"SYSTEM","type":"SYSTEM_MESSAGE","content":"make finished."}
+{"step_index":3,"source":"MODEL","type":"PLANNER_RESPONSE","content":"make passed."}`
+	if err := os.WriteFile(transcript, []byte(steps), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	payload = `{"hookEventName":"Stop","conversationId":"c1","rootConversationId":"c1","lastUserInput":"Run 'make' in $HOME, not ` + "`pwd`" + `.","terminationReason":"NO_TOOL_CALL","transcriptPath":"` + transcript + `"}`
+	hook = exec.Command("sh", "-c", command)
+	hook.Env = []string{"HOME=" + home, "PATH=/usr/bin:/bin", "AGYHOOK_LOG=turns.ndjson"}
+	hook.Stdin = strings.NewReader(payload)
+	if _, err := hook.Output(); err != nil {
+		t.Fatal(err)
+	}
+	log, err := os.ReadFile(filepath.Join(home, "turns.ndjson"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	assert.EqualText(t, string(log), `{"event":"start","conversationId":"c1","rootConversationId":"c1","input":"Run 'make' in $HOME, not `+"`pwd`"+`.","steps":2,"by":"PLANNER_RESPONSE"}
+{"event":"stop","conversationId":"c1","rootConversationId":"c1","input":"Run 'make' in $HOME, not `+"`pwd`"+`.","reason":"NO_TOOL_CALL","error":"","reply":"make passed."}
 `)
 }

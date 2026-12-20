@@ -36,7 +36,8 @@ below are cut to the fields that matter.
 - By default ("Queue") a message sent to a busy agy waits for the turn to
   end, even past tool calls. Messages that wait start one turn together.
   Its `lastUserInput` is their text joined by newlines. They run right
-  after the turn, even while a background task still runs.
+  after the turn, even while a background task still runs. The queued
+  turn's first hook came 40 ms after the busy turn's `Stop`.
 - With "Send Immediately" (alt+m) the message joins the running turn after
   its current step. `lastUserInput` turns to it. The `Stop` carries it.
 - A background task that ends starts a wakeup turn. Its `lastUserInput` is
@@ -47,7 +48,7 @@ below are cut to the fields that matter.
   transcript.
 - A subagent's hooks have a `conversationId` other than the root's, and an
   empty `lastUserInput`.
-- Pastes up to 17 KB reach `lastUserInput` as typed. agy does not wrap
+- Pastes up to 66 KB reach `lastUserInput` as typed. agy does not wrap
   them.
 
 ```
@@ -101,6 +102,7 @@ it. Neither imports the other. `claudehook` moved its `Reply` and
 
 kovan keeps the policy over Rex's status. `Watch.Look` takes `Reply`'s
 result and the status. It ends the wait as ADR-0018 says, for any agent.
+`Watch` keeps only the time of the last report before the send.
 
 `~/.kovan/tabs/LABEL` now holds `ID AGENT`. A tab started before this
 change holds the ID alone, and only Claude's tabs had one. So kovan reads
@@ -120,8 +122,10 @@ Package `agyhook` knows nothing of kovan.
   `initialNumSteps` and the type of the transcript step before the turn.
   It logs a stop line at `Stop`. It holds `lastUserInput`, `error` and
   the reply. The hook scans the transcript backward for the reply and
-  stops at the last `USER_INPUT`. So a failed turn takes no stale answer.
-  The append takes a lock, as in ADR-0018.
+  stops at the last `USER_INPUT`. So a failed user's turn takes no stale
+  answer. A wakeup turn has no such bound, but it pairs with no message
+  unless a message joined it. Then that message is the bound. The append
+  takes a lock, as in ADR-0018.
 - A turn is a user's if its start follows a `USER_INPUT` and its step
   count differs from the start before. A wakeup after Esc follows a
   `USER_INPUT` too, but at the same step count. "Differs", not "is
@@ -137,6 +141,12 @@ Package `agyhook` knows nothing of kovan.
   message. A stop with an `error` is a failed reply. A user's turn that
   took it with no stop yet is `Running`. agy's `Reply` is never `Queued`.
   Each stop names its own input. Lines of subagents are skipped.
+- Each conversation keeps its own turn. An agy that the agent runs from
+  its shell inherits `AGYHOOK_LOG`. Its lines carry its own conversation,
+  so they do not break the main one's turns.
+- Between a busy turn's stop and the queued turn's start, `Reply` says
+  `Unseen`. `wait` then needs two idle looks, 2 s apart, to give up. The
+  gap was 40 ms.
 
 ## Limits
 
@@ -150,7 +160,8 @@ Package `agyhook` knows nothing of kovan.
   status alone. So does a message sent with the same words as the running
   turn's.
 - Esc before the turn's first answer, then a wakeup, leaves the message
-  `Running`. `wait` ends on the status alone.
+  `Running`. `wait` ends on the status alone. If the wakeup's start line
+  is lost too, the wakeup's reply pairs with the message.
 - A queued message whose turn failed waits for the next message, as agy
   does. `wait` ends on the status alone.
 - An agy tab started before this change has no log. Its `wait` stays as

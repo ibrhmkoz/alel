@@ -5,19 +5,18 @@ Geliştirici `alel`'i tek bir iş için çalıştırır. Testlerin kaçırdığ�
 ## 1. Saf Ağaç Topolojisi
 
 ```text
-M                          <-- WeightedGeometric(Weight(Rigor, 8), Weight(Speed, 1))
-  +-- Rigor                <-- Geometric(Diagnosis, Coverage)
-  |     +-- Diagnosis      <-- Harmonic(Detection, Fidelity)
-  |     |     +-- Detection  <-- [1] detection(run)
-  |     |     \-- Fidelity   <-- WeightedGeometric((Hidden, 5), (Unknown, 2), (False, 2), (Build, 2), (Timeout, 0.5))
-  |     |           +-- Hidden   <-- [2] hiddenGaps(run)
-  |     |           +-- Unknown  <-- [3] unknownMutants(run)
-  |     |           +-- False    <-- [4] falseGaps(run)
-  |     |           +-- Build    <-- [5] buildErrors(run)
-  |     |           \-- Timeout  <-- [6] timeouts(run)
-  |     \-- Coverage       <-- [7] coverage(run)
-  |
-  \-- Speed                <-- [8] speed(run)
+M                         <-- WeightedGeometric(Weight(Rigor, 8), Weight(Speed, 1))
+├─ Rigor                  <-- Geometric(Diagnosis, Coverage)
+│  ├─ Diagnosis           <-- Harmonic(Detection, Fidelity)
+│  │  ├─ Detection        <-- [1] detection(run)
+│  │  └─ Fidelity         <-- WeightedGeometric((Hidden, 5), (Unknown, 2), (False, 2), (Build, 2), (Timeout, 0.5))
+│  │     ├─ Hidden        <-- [2] hiddenGaps(run)
+│  │     ├─ Unknown       <-- [3] unknownMutants(run)
+│  │     ├─ False         <-- [4] falseGaps(run)
+│  │     ├─ Build         <-- [5] buildErrors(run)
+│  │     └─ Timeout       <-- [6] timeouts(run)
+│  └─ Coverage            <-- [7] coverage(run)
+└─ Speed                  <-- [8] speed(run)
 ```
 
 Ağaçta ayrı bir `Guardrails` veya `Contracts` kolu yoktur. Çapraz ok yoktur. Her ham ölçüm ve her kırmızı çizgi yalnız bir kez, kendi yaprak sınırında okunur. Üst dallar istisnasız yalnız `[0, 1]` sinyalleri `merit` combinator'larıyla birleştirir.

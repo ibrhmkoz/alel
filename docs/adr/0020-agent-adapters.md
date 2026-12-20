@@ -140,15 +140,15 @@ Package `agyhook` knows nothing of kovan.
   `initialNumSteps` and the type of the transcript step before the turn.
   It logs a stop line at `Stop`. It holds `lastUserInput`, `error` and
   the reply. The hook scans the last 8 MB of the transcript backward for
-  the reply and stops at the last `USER_INPUT`. So a failed user's turn takes no stale
-  answer. A wakeup turn has no such bound, but it pairs with no message
-  unless a message joined it. Then that message is the bound. The append
-  takes a lock, as in ADR-0018.
+  the reply and stops at the last `USER_INPUT`. So a failed user's turn
+  takes no stale answer. A wakeup turn has no such bound. But it pairs
+  with no message unless a message joined it. Then that message is the
+  bound. The append takes a lock, as in ADR-0018.
 - A turn is a user's if its start follows a `USER_INPUT`. When the turn
   before has no stop, its step count must also differ from that turn's. A
   wakeup after Esc follows a `USER_INPUT` too, but at the same step
   count. "Differs", not "is greater": compaction lowers the count. After
-  a stop no check is needed, so compaction cannot hide a user's turn.
+  a stop no check is needed. So compaction cannot hide a user's turn.
 - A stop ends the turn its conversation's last start opened. A stop whose
   start is lost pairs with nothing.
 - A turn took the message if its start is after the send, it is a user's,
@@ -162,9 +162,9 @@ Package `agyhook` knows nothing of kovan.
   message. A stop with an `error`, or with `terminationReason` `ERROR`, is
   a failed reply. A stop with no reply in the transcript says so in the
   reply's place. The turn may have ended on a tool call. Or the format
-  changed, and the note shows it. A user's turn that
-  took it with no stop yet is `Running`. agy's `Reply` is never `Queued`.
-  Each stop names its own input. Lines of subagents are skipped.
+  changed, and the note shows it. A user's turn that took the message,
+  with no stop yet, is `Running`. agy's `Reply` is never `Queued`. Each
+  stop names its own input. Lines of subagents are skipped.
 - Each conversation keeps its own turn, as a second guard against lines
   of another agy.
 - Between a busy turn's stop and the queued turn's start, `Reply` says
@@ -191,9 +191,6 @@ Package `agyhook` knows nothing of kovan.
   in ADR-0010.
 - `Start` writes the plugin each time, two more calls to the VM for agy.
   Two starts at once write the same bytes, each by a rename.
-- On 2026-12-20, VMs from `alel-base` had `ssh.socket` masked and no ssh
-  keys. The e2e runs needed sshd started and a key added by hand. That is
-  outside this change.
 
 ## Rejected
 

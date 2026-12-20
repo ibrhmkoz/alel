@@ -83,8 +83,8 @@ type Agent interface {
 }
 
 var agents = map[string]Agent{
-	"claude": claudehook.Agent{},
-	"agy":    agyhook.Agent{},
+	"claude": claude.Agent{},
+	"agy":    agy.Agent{},
 }
 ```
 
@@ -104,8 +104,15 @@ agent's package tests its own log format.
 
 Package `turn` holds the words the role speaks: `Reply`, `Progress` and
 `Lines`, the complete lines of a log. An agent's package and kovan import
-it. Neither imports the other. `claudehook` moved its `Reply` and
+it. Neither imports the other. `claude` moved its `Reply` and
 `Progress` there.
+
+The agent packages are named for the tool they drive, as `boxd`, `rex`
+and `gotest` are. Each holds the command line, the files, the hooks and
+the pairing of replies, not just the hooks. So `pkg/claudehook`, from
+ADR-0018, is now `pkg/claude`. The agy package is `pkg/agy`. The agy
+plugin and its variables keep the name `agyhook`. That plugin is the
+hook. And `AGY_` is agy's own prefix, as in `AGY_CLI_HIDE_LOGO`.
 
 kovan keeps the policy over Rex's status. `Watch.Look` takes `Reply`'s
 result and the status. It ends the wait as ADR-0018 says, for any agent,
@@ -122,7 +129,7 @@ as ADR-0010 says.
 
 ### agy's adapter
 
-Package `agyhook` knows nothing of kovan.
+Package `agy` knows nothing of kovan.
 
 - `Files` is a plugin, `~/.gemini/config/plugins/agyhook/`. Its hooks run
   for every agy on the VM. `Command` starts

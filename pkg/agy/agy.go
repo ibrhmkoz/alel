@@ -1,7 +1,7 @@
-// Package agyhook runs agy with a log of its turns, kept by its hooks. It
+// Package agy runs agy with a log of its turns, kept by its hooks. It
 // reads from the log the reply to a message, even one that waited behind
 // a busy turn. ADR-0020 has agy's queue rule as observed.
-package agyhook
+package agy
 
 import (
 	"encoding/json"

@@ -1,4 +1,4 @@
-// Package claudehook runs Claude Code with a log of its turns, kept by its
+// Package claude runs Claude Code with a log of its turns, kept by its
 // hooks. It reads from the log the reply to a message, even one that waited
 // behind a busy turn (ADR-0018).
 //
@@ -6,7 +6,7 @@
 // not. A busy Claude takes the message into the running turn at its next
 // tool batch. If the turn ends first, the message starts the next turn.
 // That turn has no UserPromptSubmit of its own.
-package claudehook
+package claude
 
 import (
 	"bytes"

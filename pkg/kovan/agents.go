@@ -12,8 +12,8 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/ibrhmkoz/alel/pkg/agyhook"
-	"github.com/ibrhmkoz/alel/pkg/claudehook"
+	"github.com/ibrhmkoz/alel/pkg/agy"
+	"github.com/ibrhmkoz/alel/pkg/claude"
 	"github.com/ibrhmkoz/alel/pkg/petek"
 	"github.com/ibrhmkoz/alel/pkg/rex"
 	"github.com/ibrhmkoz/alel/pkg/turn"
@@ -34,8 +34,8 @@ type Agent interface {
 }
 
 var agents = map[string]Agent{
-	"claude": claudehook.Agent{},
-	"agy":    agyhook.Agent{},
+	"claude": claude.Agent{},
+	"agy":    agy.Agent{},
 }
 
 // Agents are the names Start knows, in order.

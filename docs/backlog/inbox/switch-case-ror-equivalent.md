@@ -1,7 +1,7 @@
 # alel: ROR on a switch tag that a case already narrowed
 
 - **From:** orchestrator, 2026-12-08, PR #113.
-- **Evidence:** `pkg/claudehook/claudehook.go`, inside
+- **Evidence:** `pkg/claude/claude.go` (was `pkg/claudehook/claudehook.go`), inside
   `case "Stop", "StopFailure":`, sets `Failed: e.Name == "StopFailure"`.
   The ROR mutant `e.Name >= "StopFailure"` gives the same result for both
   case values. No test can kill it. It needed an `//alel:ignore`.

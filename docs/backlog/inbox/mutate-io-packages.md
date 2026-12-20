@@ -9,7 +9,7 @@
   gaps: no test checked a failed turn's state.
 - **Concern:** two ways out, maybe both:
   - In the code: move a pure core into a package of its own, as
-    `pkg/claudehook` was. It joins the gate. This is cheap, but it does
+    `pkg/claude` (then `pkg/claudehook`) was. It joins the gate. This is cheap, but it does
     not fit every small helper.
   - In alel: run each mutant's tests where the real tools cannot run,
     for example with a PATH that lacks them and no network. A mutant

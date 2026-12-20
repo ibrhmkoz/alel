@@ -88,7 +88,6 @@ func TestReadyAgents(t *testing.T) {
 	assert.EqualText(t, got.String(), `== .claude.json
 {
   "hasCompletedOnboarding": true,
-  "hasSeenAutoDefaultNotice": true,
   "projects": {
     "/other": {
       "hasTrustDialogAccepted": false
@@ -101,6 +100,7 @@ func TestReadyAgents(t *testing.T) {
 }
 == .claude/settings.json
 {
+  "autoCompactWindow": "auto",
   "skipDangerousModePermissionPrompt": true
 }
 == .gemini/antigravity-cli/settings.json

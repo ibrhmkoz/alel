@@ -88,6 +88,7 @@ func TestReadyAgents(t *testing.T) {
 	assert.EqualText(t, got.String(), `== .claude.json
 {
   "hasCompletedOnboarding": true,
+  "hasSeenAutoDefaultNotice": true,
   "projects": {
     "/other": {
       "hasTrustDialogAccepted": false

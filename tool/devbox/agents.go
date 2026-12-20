@@ -35,6 +35,7 @@ func readyAgents(repo string) error {
 	}{
 		{".claude.json", func(d map[string]any) {
 			d["hasCompletedOnboarding"] = true
+			d["hasSeenAutoDefaultNotice"] = true
 			object(object(d, "projects"), repo)["hasTrustDialogAccepted"] = true
 		}},
 		{".claude/settings.json", func(d map[string]any) {

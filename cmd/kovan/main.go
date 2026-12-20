@@ -123,7 +123,7 @@ func command(ctx context.Context, args []string, cfg petek.Config, stdin io.Read
 		}
 		_, _ = fmt.Fprint(stdout, info)
 	case cmd == "run" && (len(args) == 2 || len(args) == 3):
-		if err := kovan.CheckAgent(args[1]); err != nil {
+		if _, err := kovan.AgentNamed(args[1]); err != nil {
 			return err
 		}
 		task := ""

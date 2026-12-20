@@ -41,21 +41,23 @@ var agents = map[string]Agent{
 // Agents are the names Start knows, in order.
 func Agents() []string { return slices.Sorted(maps.Keys(agents)) }
 
-// CheckAgent fails for an agent Start does not know.
-func CheckAgent(name string) error {
-	if _, ok := agents[name]; !ok {
-		return fmt.Errorf("no agent %q; %s", name, strings.Join(Agents(), " or "))
+// AgentNamed returns the agent Start runs for name. It fails for a name
+// Start does not know.
+func AgentNamed(name string) (Agent, error) {
+	agent, ok := agents[name]
+	if !ok {
+		return nil, fmt.Errorf("no agent %q; %s", name, strings.Join(Agents(), " or "))
 	}
-	return nil
+	return agent, nil
 }
 
 // Start runs agent name on task in a new tab of vm. It returns once the
 // agent first reports. The tab logs its turns.
 func Start(ctx context.Context, vm *petek.VM, name, task string) (*rex.Block, error) {
-	if err := CheckAgent(name); err != nil {
+	agent, err := AgentNamed(name)
+	if err != nil {
 		return nil, err
 	}
-	agent := agents[name]
 	files := agent.Files()
 	for _, path := range slices.Sorted(maps.Keys(files)) {
 		if err := vm.Write(ctx, path, files[path]); err != nil {

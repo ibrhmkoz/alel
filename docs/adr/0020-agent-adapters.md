@@ -23,7 +23,10 @@ below are cut to the fields that matter.
 
 - `--settings` rejects `hooks`. Hooks load from a `hooks.json`, for
   example in a plugin under `~/.gemini/config/plugins/NAME/`. A hook
-  inherits agy's environment.
+  inherits agy's environment. Its `sh` is agy's child.
+- An `agy -p` that the agent runs from its shell inherits the environment
+  too. Its hooks fire with its own conversation, and its own pid as
+  their parent.
 - No hook fires when a message is submitted. The plugin hooks are
   `SessionStart` (at the first prompt), `PreInvocation` and
   `PostInvocation` around each model call, `PreToolUse`, `PostToolUse` and
@@ -50,6 +53,7 @@ below are cut to the fields that matter.
   empty `lastUserInput`.
 - Pastes up to 66 KB reach `lastUserInput` as typed. agy does not wrap
   them.
+- `-i=TASK` starts on a task that begins with a dash.
 
 ```
 queued while busy                   sent immediately
@@ -93,7 +97,10 @@ var agents = map[string]Agent{
 
 An agent joins if it can append its turns, one per line, to a file kovan
 names. Adding one is its own package and one line in `agents`. `Agents`,
-`CheckAgent` and the usage text read the map.
+`AgentNamed` and the usage text read the map. A test in kovan runs every
+agent in the map through the role: the task and the log reach the
+command line, an empty log has no reply, and files stay under home. Each
+agent's package tests its own log format.
 
 Package `turn` holds the words the role speaks: `Reply`, `Progress` and
 `Lines`, the complete lines of a log. An agent's package and kovan import
@@ -114,9 +121,14 @@ as ADR-0010 says.
 Package `agyhook` knows nothing of kovan.
 
 - `Files` is a plugin, `~/.gemini/config/plugins/agyhook/`. Its hooks run
-  for every agy on the VM. They log only when `AGYHOOK_LOG` is set.
-  `Command` starts `env AGYHOOK_LOG=LOG agy --no-server`. A shared agy
-  server would run hooks with its own environment.
+  for every agy on the VM. `Command` starts
+  `env AGYHOOK_LOG=LOG sh -c 'export AGYHOOK_PID=$$; exec agy …'`. exec
+  keeps the pid. A hook logs only when its parent is that pid. So an agy
+  that the agent runs logs nothing, though it inherits both variables.
+  `--no-server` keeps the hooks in agy's process. A shared agy server
+  would run them with its own environment.
+- The hook logs nothing if `jq`, `tac` or `flock` is missing. A line
+  without the transcript would lack what `Reply` needs.
 - The hook logs a start line at a turn's first model call
   (`PreInvocation`, `invocationNum` 0). It holds `lastUserInput`,
   `initialNumSteps` and the type of the transcript step before the turn.
@@ -126,24 +138,27 @@ Package `agyhook` knows nothing of kovan.
   answer. A wakeup turn has no such bound, but it pairs with no message
   unless a message joined it. Then that message is the bound. The append
   takes a lock, as in ADR-0018.
-- A turn is a user's if its start follows a `USER_INPUT` and its step
-  count differs from the start before. A wakeup after Esc follows a
-  `USER_INPUT` too, but at the same step count. "Differs", not "is
-  greater": compaction lowers the count.
+- A turn is a user's if its start follows a `USER_INPUT`. When the turn
+  before has no stop, its step count must also differ from that turn's. A
+  wakeup after Esc follows a `USER_INPUT` too, but at the same step
+  count. "Differs", not "is greater": compaction lowers the count. After
+  a stop no check is needed, so compaction cannot hide a user's turn.
+- A stop ends the turn its conversation's last start opened. A stop whose
+  start is lost pairs with nothing.
 - A turn took the message if its start is after the send, it is a user's,
   and its input holds the message. It took it too if its stop's input
   differs from its start's and holds the message. That is Send
   Immediately. A turn that ran when the message came, and kept its input,
   did not take it, even if its input has the same words.
-- An input holds a message if the message is whole lines of it, spaces at
-  line ends aside. Queued messages share one input.
+- An input holds a message if the message is whole lines of it, spaces
+  around each line aside. Queued messages share one input.
 - `Reply` is the first stop, after the send, of a turn that took the
-  message. A stop with an `error` is a failed reply. A user's turn that
+  message. A stop with an `error`, or with `terminationReason` `ERROR`, is
+  a failed reply. A user's turn that
   took it with no stop yet is `Running`. agy's `Reply` is never `Queued`.
   Each stop names its own input. Lines of subagents are skipped.
-- Each conversation keeps its own turn. An agy that the agent runs from
-  its shell inherits `AGYHOOK_LOG`. Its lines carry its own conversation,
-  so they do not break the main one's turns.
+- Each conversation keeps its own turn, as a second guard against lines
+  of another agy.
 - Between a busy turn's stop and the queued turn's start, `Reply` says
   `Unseen`. `wait` then needs two idle looks, 2 s apart, to give up. The
   gap was 40 ms.
@@ -160,13 +175,14 @@ Package `agyhook` knows nothing of kovan.
   status alone. So does a message sent with the same words as the running
   turn's.
 - Esc before the turn's first answer, then a wakeup, leaves the message
-  `Running`. `wait` ends on the status alone. If the wakeup's start line
-  is lost too, the wakeup's reply pairs with the message.
+  `Running`. `wait` ends on the status alone.
+- An agy started by hand, not by `Command`, logs nothing.
 - A queued message whose turn failed waits for the next message, as agy
   does. `wait` ends on the status alone.
 - An agy tab started before this change has no log. Its `wait` stays as
   in ADR-0010.
 - `Start` writes the plugin each time, two more calls to the VM for agy.
+  Two starts at once write the same bytes, each by a rename.
 - On 2026-12-20, VMs from `alel-base` had `ssh.socket` masked and no ssh
   keys. The e2e runs needed sshd started and a key added by hand. That is
   outside this change.

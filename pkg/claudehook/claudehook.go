@@ -16,8 +16,8 @@ import (
 	"github.com/ibrhmkoz/alel/pkg/turn"
 )
 
-// Agent is Claude Code as kovan or any other program runs it. Its zero
-// value is ready to use.
+// Agent starts Claude Code and reads its turn log. Its zero value is ready
+// to use.
 type Agent struct{}
 
 // Command is the command line that starts Claude Code on task. It skips

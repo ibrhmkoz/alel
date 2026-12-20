@@ -6,7 +6,10 @@
 // runs. So the last line may be torn, and only complete lines count.
 package turn
 
-import "strings"
+import (
+	"fmt"
+	"strings"
+)
 
 // Lines returns the complete lines of log, without their newlines.
 func Lines(log string) []string {
@@ -44,5 +47,9 @@ const (
 )
 
 func (p Progress) String() string {
-	return [...]string{"unseen", "running", "queued", "ended"}[p]
+	names := [...]string{"unseen", "running", "queued", "ended"}
+	if p < 0 || int(p) >= len(names) {
+		return fmt.Sprintf("Progress(%d)", int(p))
+	}
+	return names[p]
 }

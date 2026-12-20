@@ -2,6 +2,7 @@ package kovan_test
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
@@ -197,8 +198,16 @@ func TestAgyOnARealVM(t *testing.T) {
 		t.Fatal(err)
 	}
 	assert.Prints(t, answer, "agy [done]\nECHO")
-	// The log shows ECHO waited. Its turn started after the story's
-	// stop.
+	// The log shows ECHO waited. The story stopped after ECHO was sent.
+	// ECHO's turn started after that.
+	data, err := kovan.ReadFile(ctx, "kovan-e2e", ".kovan/sent/agy")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var sent kovan.Sent
+	if err := json.Unmarshal([]byte(data), &sent); err != nil {
+		t.Fatal(err)
+	}
 	tab, err := kovan.ReadFile(ctx, "kovan-e2e", ".kovan/tabs/agy")
 	if err != nil {
 		t.Fatal(err)
@@ -212,7 +221,7 @@ func TestAgyOnARealVM(t *testing.T) {
 	at := slices.IndexFunc(lines, func(line string) bool {
 		return strings.Contains(line, `"event":"start"`) && strings.Contains(line, `"input":"Then reply with only the word ECHO."`)
 	})
-	if at < 1 || !strings.Contains(lines[at-1], `"event":"stop"`) || !strings.Contains(lines[at-1], "DELTA") {
-		t.Errorf("ECHO did not wait behind the story:\n%s", log)
+	if at < 1 || at-1 < sent.Skip || !strings.Contains(lines[at-1], `"event":"stop"`) || !strings.Contains(lines[at-1], "write a 600-word story") {
+		t.Errorf("ECHO did not wait behind the story; sent after line %d:\n%s", sent.Skip, log)
 	}
 }

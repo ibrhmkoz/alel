@@ -6,6 +6,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -40,7 +41,7 @@ func TestReplyToAMessageAnIdleAgentTook(t *testing.T) {
 	log += `{"event":"stop","conversationId":"c1","rootConversationId":"c1","input":"Say hi.","reply":"hi"}
 `
 	reply, progress = agyhook.Agent{}.Reply(log, 2, "Say hi.")
-	assert.EqualText(t, fmt.Sprint(progress, " ", reply), "ended hi")
+	assert.EqualText(t, fmt.Sprint(progress, " ", reply, " ", reply.Failed), "ended hi false")
 }
 
 func TestAMessageWaitsOutToolCallsToo(t *testing.T) {
@@ -167,6 +168,20 @@ func TestReplyToATurnThatFailed(t *testing.T) {
 `
 	reply, progress := agyhook.Agent{}.Reply(log, 0, "Reply with only the word SIERRA.")
 	assert.EqualText(t, fmt.Sprint(progress, " ", reply, " ", reply.Failed), "ended generating and executing: request failed: Forbidden true")
+
+	// The error wins over an answer the turn gave before it failed.
+	log = `{"event":"start","conversationId":"c1","rootConversationId":"c1","input":"Fix the build.","steps":5,"by":"USER_INPUT"}
+{"event":"stop","conversationId":"c1","rootConversationId":"c1","input":"Fix the build.","reason":"MAX_TOKEN_BUDGET_EXCEEDED","error":"token budget exceeded","reply":"Fixing the first file."}
+`
+	reply, progress = agyhook.Agent{}.Reply(log, 0, "Fix the build.")
+	assert.EqualText(t, fmt.Sprint(progress, " ", reply, " ", reply.Failed), "ended token budget exceeded true")
+
+	// ERROR fails the turn even with no error text.
+	log = `{"event":"start","conversationId":"c1","rootConversationId":"c1","input":"Fix the build.","steps":5,"by":"USER_INPUT"}
+{"event":"stop","conversationId":"c1","rootConversationId":"c1","input":"Fix the build.","reason":"ERROR","error":""}
+`
+	reply, progress = agyhook.Agent{}.Reply(log, 0, "Fix the build.")
+	assert.EqualText(t, fmt.Sprint(progress, " ", reply, " ", reply.Failed), "ended (the turn failed) true")
 }
 
 func TestSubagentsAreNotTheMainTurn(t *testing.T) {
@@ -183,9 +198,9 @@ func TestSubagentsAreNotTheMainTurn(t *testing.T) {
 	assert.EqualText(t, fmt.Sprint(progress, " ", reply), "ended UNIFORM")
 }
 
-func TestAnAgyTheAgentRunsHasItsOwnTurns(t *testing.T) {
-	// The agent ran agy -p from its shell during a wakeup turn. That agy
-	// inherited the log's path. Its turn is not the main conversation's.
+func TestAnotherConversationDoesNotBreakATurn(t *testing.T) {
+	// The hooks log only for the agy that Command started. Still, the turns
+	// of another conversation must not mix with the main one's.
 	log := `{"event":"start","conversationId":"c1","rootConversationId":"c1","input":"go on","steps":1,"by":"USER_INPUT"}
 {"event":"stop","conversationId":"c1","rootConversationId":"c1","input":"go on","reply":"Started the build in the background."}
 {"event":"start","conversationId":"c1","rootConversationId":"c1","input":"go on","steps":4,"by":"PLANNER_RESPONSE"}
@@ -195,8 +210,6 @@ func TestAnAgyTheAgentRunsHasItsOwnTurns(t *testing.T) {
 `
 	_, progress := agyhook.Agent{}.Reply(log, 2, "go on")
 	assert.EqualText(t, fmt.Sprint(progress), "unseen")
-	reply, progress := agyhook.Agent{}.Reply(log, 2, "Review the build log.")
-	assert.EqualText(t, fmt.Sprint(progress, " ", reply), "ended No errors.")
 }
 
 func TestATurnAfterCompactionStartsAtFewerSteps(t *testing.T) {
@@ -207,10 +220,21 @@ func TestATurnAfterCompactionStartsAtFewerSteps(t *testing.T) {
 `
 	reply, progress := agyhook.Agent{}.Reply(log, 2, "Now list its packages.")
 	assert.EqualText(t, fmt.Sprint(progress, " ", reply), "ended kovan, petek, rex")
+
+	// After compaction a user's turn may start at the step count of the
+	// turn before. That turn ended. So this is no wakeup after Esc.
+	log = `{"event":"start","conversationId":"c1","rootConversationId":"c1","input":"Summarize the repo.","steps":3,"by":"USER_INPUT"}
+{"event":"stop","conversationId":"c1","rootConversationId":"c1","input":"Summarize the repo.","reply":"A Go CLI."}
+{"event":"start","conversationId":"c1","rootConversationId":"c1","input":"Now list its packages.","steps":3,"by":"USER_INPUT"}
+{"event":"stop","conversationId":"c1","rootConversationId":"c1","input":"Now list its packages.","reply":"kovan, petek, rex"}
+`
+	reply, progress = agyhook.Agent{}.Reply(log, 2, "Now list its packages.")
+	assert.EqualText(t, fmt.Sprint(progress, " ", reply, " ", reply.Failed), "ended kovan, petek, rex false")
 }
 
 func TestReplyMatchesTheMessageAsAgyGotIt(t *testing.T) {
-	// agy keeps a paste as it was typed. kovan drops trailing newlines.
+	// agy keeps a paste as it was typed. A sender may drop trailing
+	// newlines.
 	log := `{"event":"start","conversationId":"c1","rootConversationId":"c1","input":"Two lines follow; reply with only their words joined by a dash.\nPING\nPANG","steps":19,"by":"USER_INPUT"}
 {"event":"stop","conversationId":"c1","rootConversationId":"c1","input":"Two lines follow; reply with only their words joined by a dash.\nPING\nPANG","reply":"PING-PANG"}
 `
@@ -245,13 +269,20 @@ not json
 	assert.EqualText(t, fmt.Sprint(progress, " ", reply), "running ")
 }
 
-func TestAStopWithNoStartIsAReplyOnlyToANewInput(t *testing.T) {
-	// The start line was lost. Only the stop's own input can pair.
+func TestAStopWithNoStartIsNoReply(t *testing.T) {
+	// The start line was lost.
 	log := `{"event":"stop","conversationId":"c1","rootConversationId":"c1","input":"Run the tests.","reply":"All tests pass."}
 `
-	reply, progress := agyhook.Agent{}.Reply(log, 0, "Run the tests.")
-	assert.EqualText(t, fmt.Sprint(progress, " ", reply), "ended All tests pass.")
-	_, progress = agyhook.Agent{}.Reply(log, 1, "Run the tests.")
+	_, progress := agyhook.Agent{}.Reply(log, 0, "Run the tests.")
+	assert.EqualText(t, fmt.Sprint(progress), "unseen")
+
+	// "go on" joined the story turn. A wakeup whose start was lost came
+	// after a second "go on". It carries the stale input.
+	log = `{"event":"start","conversationId":"c1","rootConversationId":"c1","input":"Write a story.","steps":1,"by":"USER_INPUT"}
+{"event":"stop","conversationId":"c1","rootConversationId":"c1","input":"go on","reply":"...the end."}
+{"event":"stop","conversationId":"c1","rootConversationId":"c1","input":"go on","reply":"The build finished."}
+`
+	_, progress = agyhook.Agent{}.Reply(log, 2, "go on")
 	assert.EqualText(t, fmt.Sprint(progress), "unseen")
 }
 
@@ -305,20 +336,20 @@ func TestTurnsAroundTheMessageDoNotChangeItsReply(t *testing.T) {
 
 func TestCommandRunsAgyUnattended(t *testing.T) {
 	agy := agyhook.Agent{}
-	assert.EqualText(t, fmt.Sprintf("%q", agy.Command("review PR 18", "")), `["agy" "--dangerously-skip-permissions" "--no-server" "-i" "review PR 18"]`)
+	assert.EqualText(t, fmt.Sprintf("%q", agy.Command("-fix item 4", "")), `["agy" "--dangerously-skip-permissions" "--no-server" "-i=-fix item 4"]`)
 	assert.EqualText(t, fmt.Sprintf("%q", agy.Command("", "")), `["agy" "--dangerously-skip-permissions" "--no-server"]`)
-	assert.EqualText(t, fmt.Sprintf("%q", agy.Command("review PR 18", ".kovan/turns/A1.ndjson")), `["env" "AGYHOOK_LOG=.kovan/turns/A1.ndjson" "agy" "--dangerously-skip-permissions" "--no-server" "-i" "review PR 18"]`)
+	assert.EqualText(t, fmt.Sprintf("%q", agy.Command("review PR 18", ".kovan/turns/A1.ndjson")), `["env" "AGYHOOK_LOG=.kovan/turns/A1.ndjson" "sh" "-c" "export AGYHOOK_PID=$$; exec \"$0\" \"$@\"" "agy" "--dangerously-skip-permissions" "--no-server" "-i=review PR 18"]`)
 }
 
 func TestFilesInstallAPluginWithTheHooks(t *testing.T) {
 	files := agyhook.Agent{}.Files()
 	assert.EqualText(t, fmt.Sprint(len(files), " ", files[".gemini/config/plugins/agyhook/plugin.json"]), `2 {"name":"agyhook"}`)
-	var hooks map[string]map[string][]struct{ Command string }
+	var hooks map[string]map[string][]struct{ Type, Command string }
 	if err := json.Unmarshal([]byte(files[".gemini/config/plugins/agyhook/hooks.json"]), &hooks); err != nil {
 		t.Fatal(err)
 	}
 	stop, start := hooks["agyhook"]["Stop"], hooks["agyhook"]["PreInvocation"]
-	assert.EqualText(t, fmt.Sprint(len(hooks), len(hooks["agyhook"]), len(stop), len(start), stop[0].Command == start[0].Command), "1 2 1 1 true")
+	assert.EqualText(t, fmt.Sprint(len(hooks), len(hooks["agyhook"]), len(stop), len(start), stop[0].Command == start[0].Command, " ", stop[0].Type), "1 2 1 1 true command")
 }
 
 func TestTheHookLogsTurnsThatReplyReads(t *testing.T) {
@@ -343,7 +374,7 @@ func TestTheHookLogsTurnsThatReplyReads(t *testing.T) {
 	}
 	payload := `{"hookEventName":"PreInvocation","conversationId":"c1","rootConversationId":"c1","lastUserInput":"Run the tests.","invocationNum":0,"initialNumSteps":1,"transcriptPath":"` + transcript + `","modelName":"auto"}`
 	hook := exec.Command("sh", "-c", command)
-	hook.Env = []string{"HOME=" + home, "PATH=/usr/bin:/bin", "AGYHOOK_LOG=.kovan/turns/A1.ndjson"}
+	hook.Env = []string{"HOME=" + home, "PATH=/usr/bin:/bin", "AGYHOOK_LOG=.kovan/turns/A1.ndjson", "AGYHOOK_PID=" + strconv.Itoa(os.Getpid())}
 	hook.Stdin = strings.NewReader(payload)
 	out, err := hook.Output()
 	if err != nil {
@@ -360,20 +391,22 @@ func TestTheHookLogsTurnsThatReplyReads(t *testing.T) {
 	}
 	payload = `{"hookEventName":"PreInvocation","conversationId":"c1","rootConversationId":"c1","lastUserInput":"Run the tests.","invocationNum":1,"initialNumSteps":3,"transcriptPath":"` + transcript + `"}`
 	hook = exec.Command("sh", "-c", command)
-	hook.Env = []string{"HOME=" + home, "PATH=/usr/bin:/bin", "AGYHOOK_LOG=.kovan/turns/A1.ndjson"}
+	hook.Env = []string{"HOME=" + home, "PATH=/usr/bin:/bin", "AGYHOOK_LOG=.kovan/turns/A1.ndjson", "AGYHOOK_PID=" + strconv.Itoa(os.Getpid())}
 	hook.Stdin = strings.NewReader(payload)
 	if _, err := hook.Output(); err != nil {
 		t.Fatal(err)
 	}
 
 	steps += `{"step_index":3,"source":"MODEL","type":"PLANNER_RESPONSE","content":"All tests pass.\n\n\"ok\" 12"}
+{"step_index":4,"source":"MODEL","type":"PLANNER_RESPONSE","content":""}
+[]
 `
 	if err := os.WriteFile(transcript, []byte(steps), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	payload = `{"hookEventName":"Stop","conversationId":"c1","rootConversationId":"c1","lastUserInput":"Run the tests.","terminationReason":"NO_TOOL_CALL","error":"","fullyIdle":true,"transcriptPath":"` + transcript + `"}`
 	hook = exec.Command("sh", "-c", command)
-	hook.Env = []string{"HOME=" + home, "PATH=/usr/bin:/bin", "AGYHOOK_LOG=.kovan/turns/A1.ndjson"}
+	hook.Env = []string{"HOME=" + home, "PATH=/usr/bin:/bin", "AGYHOOK_LOG=.kovan/turns/A1.ndjson", "AGYHOOK_PID=" + strconv.Itoa(os.Getpid())}
 	hook.Stdin = strings.NewReader(payload)
 	if _, err := hook.Output(); err != nil {
 		t.Fatal(err)
@@ -389,14 +422,14 @@ func TestTheHookLogsTurnsThatReplyReads(t *testing.T) {
 	assert.EqualText(t, fmt.Sprint(progress, " ", reply), "ended All tests pass.\n\n\"ok\" 12")
 
 	// A failed turn: the last answer in the transcript is the turn before's.
-	steps += `{"step_index":4,"source":"USER_EXPLICIT","type":"USER_INPUT","content":"<USER_REQUEST>\nFix the build.\n</USER_REQUEST>"}
+	steps += `{"step_index":5,"source":"USER_EXPLICIT","type":"USER_INPUT","content":"<USER_REQUEST>\nFix the build.\n</USER_REQUEST>"}
 `
 	if err := os.WriteFile(transcript, []byte(steps), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	payload = `{"hookEventName":"Stop","conversationId":"c1","rootConversationId":"c1","lastUserInput":"Fix the build.","terminationReason":"ERROR","error":"request failed: Forbidden","transcriptPath":"` + transcript + `"}`
 	hook = exec.Command("sh", "-c", command)
-	hook.Env = []string{"HOME=" + home, "PATH=/usr/bin:/bin", "AGYHOOK_LOG=.kovan/turns/A1.ndjson"}
+	hook.Env = []string{"HOME=" + home, "PATH=/usr/bin:/bin", "AGYHOOK_LOG=.kovan/turns/A1.ndjson", "AGYHOOK_PID=" + strconv.Itoa(os.Getpid())}
 	hook.Stdin = strings.NewReader(payload)
 	if _, err := hook.Output(); err != nil {
 		t.Fatal(err)
@@ -442,7 +475,7 @@ func TestTheHookLogsATurnWithNoTranscript(t *testing.T) {
 	}
 	home := t.TempDir()
 	hook := exec.Command("sh", "-c", hooks["agyhook"]["Stop"][0].Command)
-	hook.Env = []string{"HOME=" + home, "PATH=/usr/bin:/bin", "AGYHOOK_LOG=turns.ndjson"}
+	hook.Env = []string{"HOME=" + home, "PATH=/usr/bin:/bin", "AGYHOOK_LOG=turns.ndjson", "AGYHOOK_PID=" + strconv.Itoa(os.Getpid())}
 	hook.Stdin = strings.NewReader(`{"hookEventName":"Stop","conversationId":"c1","lastUserInput":"Say hi.","transcriptPath":"/nonexistent/transcript.jsonl"}`)
 	if _, err := hook.Output(); err != nil {
 		t.Fatal(err)
@@ -477,7 +510,7 @@ func TestTheHookTellsAWakeupFromAUsersTurn(t *testing.T) {
 	}
 	payload := `{"hookEventName":"PreInvocation","conversationId":"c1","rootConversationId":"c1","lastUserInput":"Run 'make' in $HOME, not ` + "`pwd`" + `.","initialNumSteps":2,"transcriptPath":"` + transcript + `"}`
 	hook := exec.Command("sh", "-c", command)
-	hook.Env = []string{"HOME=" + home, "PATH=/usr/bin:/bin", "AGYHOOK_LOG=turns.ndjson"}
+	hook.Env = []string{"HOME=" + home, "PATH=/usr/bin:/bin", "AGYHOOK_LOG=turns.ndjson", "AGYHOOK_PID=" + strconv.Itoa(os.Getpid())}
 	hook.Stdin = strings.NewReader(payload)
 	if _, err := hook.Output(); err != nil {
 		t.Fatal(err)
@@ -491,7 +524,7 @@ func TestTheHookTellsAWakeupFromAUsersTurn(t *testing.T) {
 	}
 	payload = `{"hookEventName":"Stop","conversationId":"c1","rootConversationId":"c1","lastUserInput":"Run 'make' in $HOME, not ` + "`pwd`" + `.","terminationReason":"NO_TOOL_CALL","transcriptPath":"` + transcript + `"}`
 	hook = exec.Command("sh", "-c", command)
-	hook.Env = []string{"HOME=" + home, "PATH=/usr/bin:/bin", "AGYHOOK_LOG=turns.ndjson"}
+	hook.Env = []string{"HOME=" + home, "PATH=/usr/bin:/bin", "AGYHOOK_LOG=turns.ndjson", "AGYHOOK_PID=" + strconv.Itoa(os.Getpid())}
 	hook.Stdin = strings.NewReader(payload)
 	if _, err := hook.Output(); err != nil {
 		t.Fatal(err)
@@ -503,4 +536,97 @@ func TestTheHookTellsAWakeupFromAUsersTurn(t *testing.T) {
 	assert.EqualText(t, string(log), `{"event":"start","conversationId":"c1","rootConversationId":"c1","input":"Run 'make' in $HOME, not `+"`pwd`"+`.","steps":2,"by":"PLANNER_RESPONSE"}
 {"event":"stop","conversationId":"c1","rootConversationId":"c1","input":"Run 'make' in $HOME, not `+"`pwd`"+`.","reason":"NO_TOOL_CALL","error":"","reply":"make passed."}
 `)
+}
+
+func TestTheHookLogsOnlyForTheAgyCommandStarted(t *testing.T) {
+	for _, tool := range []string{"jq", "tac", "flock"} {
+		if _, err := exec.LookPath(tool); err != nil {
+			t.Skipf("the hook needs %s: %v", tool, err)
+		}
+	}
+	var hooks map[string]map[string][]struct{ Command string }
+	if err := json.Unmarshal([]byte(agyhook.Agent{}.Files()[".gemini/config/plugins/agyhook/hooks.json"]), &hooks); err != nil {
+		t.Fatal(err)
+	}
+	command := hooks["agyhook"]["Stop"][0].Command
+	home := t.TempDir()
+	// An agy that the agent ran from its shell inherited both variables.
+	// Its hooks' parent is that agy, not the one Command started.
+	hook := exec.Command("sh", "-c", command)
+	hook.Env = []string{"HOME=" + home, "PATH=/usr/bin:/bin", "AGYHOOK_LOG=turns.ndjson", "AGYHOOK_PID=1"}
+	hook.Stdin = strings.NewReader(`{"hookEventName":"Stop","conversationId":"n1","rootConversationId":"n1","lastUserInput":"Reply PONG."}`)
+	out, err := hook.Output()
+	if err != nil {
+		t.Fatal(err)
+	}
+	entries, err := os.ReadDir(home)
+	if err != nil {
+		t.Fatal(err)
+	}
+	assert.EqualText(t, fmt.Sprint(string(out), len(entries)), "{}\n0")
+}
+
+func TestTheHookLogsNothingWithoutTac(t *testing.T) {
+	bin := t.TempDir()
+	for _, tool := range []string{"jq", "flock", "cat", "mkdir", "dirname", "sh"} {
+		path, err := exec.LookPath(tool)
+		if err != nil {
+			t.Skipf("the hook needs %s: %v", tool, err)
+		}
+		if err := os.Symlink(path, filepath.Join(bin, tool)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var hooks map[string]map[string][]struct{ Command string }
+	if err := json.Unmarshal([]byte(agyhook.Agent{}.Files()[".gemini/config/plugins/agyhook/hooks.json"]), &hooks); err != nil {
+		t.Fatal(err)
+	}
+	home := t.TempDir()
+	hook := exec.Command("sh", "-c", hooks["agyhook"]["Stop"][0].Command)
+	hook.Env = []string{"HOME=" + home, "PATH=" + bin, "AGYHOOK_LOG=turns.ndjson", "AGYHOOK_PID=" + strconv.Itoa(os.Getpid())}
+	hook.Stdin = strings.NewReader(`{"hookEventName":"Stop","conversationId":"c1","lastUserInput":"Say hi."}`)
+	out, err := hook.Output()
+	if err != nil {
+		t.Fatal(err)
+	}
+	entries, err := os.ReadDir(home)
+	if err != nil {
+		t.Fatal(err)
+	}
+	assert.EqualText(t, fmt.Sprint(string(out), len(entries)), "{}\n0")
+}
+
+func TestTheHookTakesALongPrettyPrintedPayload(t *testing.T) {
+	for _, tool := range []string{"jq", "tac", "flock"} {
+		if _, err := exec.LookPath(tool); err != nil {
+			t.Skipf("the hook needs %s: %v", tool, err)
+		}
+	}
+	var hooks map[string]map[string][]struct{ Command string }
+	if err := json.Unmarshal([]byte(agyhook.Agent{}.Files()[".gemini/config/plugins/agyhook/hooks.json"]), &hooks); err != nil {
+		t.Fatal(err)
+	}
+	home := t.TempDir()
+	// A 70 KB paste. It is more than one argument may hold.
+	paste := "Reply with only the word OSCAR.\n" + strings.Repeat("filler word ", 6000)
+	transcript := filepath.Join(home, "transcript_full.jsonl")
+	if err := os.WriteFile(transcript, []byte(`{"step_index":0,"source":"USER_EXPLICIT","type":"USER_INPUT","content":"<USER_REQUEST>..."}`+"\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	payload, err := json.MarshalIndent(map[string]any{"hookEventName": "PreInvocation", "conversationId": "c1", "rootConversationId": "c1", "lastUserInput": paste, "invocationNum": 0, "initialNumSteps": 1, "transcriptPath": transcript}, "", "  ")
+	if err != nil {
+		t.Fatal(err)
+	}
+	hook := exec.Command("sh", "-c", hooks["agyhook"]["PreInvocation"][0].Command)
+	hook.Env = []string{"HOME=" + home, "PATH=/usr/bin:/bin", "AGYHOOK_LOG=turns.ndjson", "AGYHOOK_PID=" + strconv.Itoa(os.Getpid())}
+	hook.Stdin = strings.NewReader(string(payload))
+	if _, err := hook.Output(); err != nil {
+		t.Fatal(err)
+	}
+	log, err := os.ReadFile(filepath.Join(home, "turns.ndjson"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	reply, progress := agyhook.Agent{}.Reply(string(log), 0, paste)
+	assert.EqualText(t, fmt.Sprint(len(paste) > 70000, " ", strings.Count(string(log), "\n"), " ", progress, " ", reply), "true 1 running ")
 }

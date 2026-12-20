@@ -17,8 +17,7 @@ import (
 	"github.com/ibrhmkoz/alel/pkg/turn"
 )
 
-// Agent is agy as kovan or any other program runs it. Its zero value is
-// ready to use.
+// Agent starts agy and reads its turn log. Its zero value is ready to use.
 type Agent struct{}
 
 // Command is the command line that starts agy on task. It skips
@@ -26,20 +25,25 @@ type Agent struct{}
 // a log, a path relative to the home directory, the hooks Files installs
 // append agy's turns to that file.
 func (Agent) Command(task, log string) []string {
-	var argv []string
-	if log != "" {
-		argv = []string{"env", logVar + "=" + log}
-	}
 	// A shared agy server would run the hooks with its own environment.
 	// They would not see the log's path.
-	argv = append(argv, "agy", "--dangerously-skip-permissions", "--no-server")
+	argv := []string{"agy", "--dangerously-skip-permissions", "--no-server"}
 	if task != "" {
-		argv = append(argv, "-i", task)
+		// Joined to the flag, a task that starts with a dash is no flag.
+		argv = append(argv, "-i="+task)
 	}
-	return argv
+	if log == "" {
+		return argv
+	}
+	// An agy that this one runs from its shell inherits the log's path. exec
+	// keeps the shell's pid. So the hooks log only for a child of that pid.
+	return append([]string{"env", logVar + "=" + log, "sh", "-c", `export ` + pidVar + `=$$; exec "$0" "$@"`}, argv...)
 }
 
-const logVar = "AGYHOOK_LOG"
+const (
+	logVar = "AGYHOOK_LOG"
+	pidVar = "AGYHOOK_PID"
+)
 
 // Files are the plugin with the hooks, by path relative to the home
 // directory. agy's --settings takes no hooks. The plugin serves every agy
@@ -58,7 +62,9 @@ func (Agent) Files() map[string]string {
 // line for its Stop. It reads from agy's transcript what no hook carries:
 // who started the turn, and its reply (ADR-0020).
 const hookCommand = `in=$(cat); ` +
-	`if [ -n "$` + logVar + `" ]; then ` +
+	// Without a tool, a line would lack what Reply needs. Better none.
+	`if [ -n "$` + logVar + `" ] && [ "$PPID" = "$` + pidVar + `" ] && ` +
+	`command -v jq >/dev/null && command -v tac >/dev/null && command -v flock >/dev/null; then ` +
 	// A later model call of a turn reads no transcript. agy waits for its
 	// hooks.
 	`t=$(printf '%s' "$in" | jq -r 'select(.hookEventName == "Stop" or (.invocationNum // 0) == 0) | "+" + (.transcriptPath // "")'); ` +
@@ -70,13 +76,12 @@ const hookCommand = `in=$(cat); ` +
 	`flock "$L.lock" sh -c 'cat >> "$1"' sh "$L"; ` +
 	`fi; fi; echo '{}'`
 
-const hookProgram = `def steps: inputs | fromjson?;` +
+const hookProgram = `def steps: inputs | fromjson? | objects;` +
 	` (input | fromjson) as $e` +
 	` | {event: (if $e.hookEventName == "Stop" then "stop" else "start" end),` +
 	` conversationId: $e.conversationId, rootConversationId: ($e.rootConversationId // ""), input: ($e.lastUserInput // "")}` +
 	// A stop notes the last answer after the last user input. The scan
 	// stops at that input. So a failed user's turn takes no older answer.
-	// reason is for people who read the log.
 	` + if $e.hookEventName == "Stop" then` +
 	` {reason: ($e.terminationReason // ""), error: ($e.error // "")}` +
 	` + ((first(steps | select(.type == "USER_INPUT" or (.type == "PLANNER_RESPONSE" and (.content // "") != ""))) // {})` +
@@ -103,21 +108,23 @@ func (Agent) Reply(log string, skip int, message string) (turn.Reply, turn.Progr
 		}
 		c := turns[e.ID]
 		if c == nil {
-			c = &current{at: -1}
+			c = &current{}
 			turns[e.ID] = c
 		}
 		switch e.Event {
 		case "start":
 			// A wakeup after Esc follows a user input too. But no step
 			// came since the cut turn started.
-			c.user = e.By == "USER_INPUT" && (c.at < 0 || e.Steps != c.start.Steps)
-			c.start, c.at = e, i
+			c.user = e.By == "USER_INPUT" && (!c.open || e.Steps != c.start.Steps)
+			c.start, c.at, c.open = e, i, true
 			running = running || c.user && i >= skip && holds(e.Input, message)
 		case "stop":
-			took := c.user && c.at >= skip && holds(c.start.Input, message)
-			steered := e.Input != c.start.Input && holds(e.Input, message)
+			// A stop whose start is lost pairs with nothing.
+			took := c.open && c.user && c.at >= skip && holds(c.start.Input, message)
+			steered := c.open && normalize(e.Input) != normalize(c.start.Input) && holds(e.Input, message)
+			c.open = false
 			if i >= skip && (took || steered) {
-				if e.Error != "" {
+				if e.Error != "" || e.Reason == "ERROR" {
 					return turn.Reply{Text: e.Error, Failed: true}, turn.Ended
 				}
 				return turn.Reply{Text: e.Reply}, turn.Ended
@@ -133,7 +140,8 @@ func (Agent) Reply(log string, skip int, message string) (turn.Reply, turn.Progr
 // current is a conversation's last turn, as its start line tells it.
 type current struct {
 	start event
-	at    int  // the start's line, or -1 before any start
+	at    int  // the start's line
+	open  bool // no stop came since the start
 	user  bool // a user's input started the turn
 }
 
@@ -160,6 +168,7 @@ type event struct {
 	Input  string `json:"input"`
 	Steps  int    `json:"steps"`
 	By     string `json:"by"`
+	Reason string `json:"reason"`
 	Error  string `json:"error"`
 	Reply  string `json:"reply"`
 }

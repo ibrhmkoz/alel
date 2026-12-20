@@ -27,7 +27,7 @@ const base = "alel-base"
 
 // miseVersion stays equal to the version in .github/actions/toolchain/action.yml.
 // A test checks it.
-const miseVersion = "2026.11.15"
+const miseVersion = "2026.12.14"
 
 func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)

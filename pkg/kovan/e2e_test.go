@@ -106,11 +106,12 @@ func TestClaudeOnARealVM(t *testing.T) {
 	assert.Prints(t, answer, "claude [done]\nECHO")
 	// The log shows ECHO waited. The story turn ended right after ECHO
 	// came, with the story.
-	id, err := kovan.ReadFile(ctx, "kovan-e2e", ".kovan/tabs/claude")
+	tab, err := kovan.ReadFile(ctx, "kovan-e2e", ".kovan/tabs/claude")
 	if err != nil {
 		t.Fatal(err)
 	}
-	log, err := kovan.ReadFile(ctx, "kovan-e2e", ".kovan/turns/"+strings.TrimSpace(id)+".ndjson")
+	id, _, _ := strings.Cut(strings.TrimSpace(tab), " ")
+	log, err := kovan.ReadFile(ctx, "kovan-e2e", ".kovan/turns/"+id+".ndjson")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -128,4 +129,90 @@ func TestClaudeOnARealVM(t *testing.T) {
 	}
 	_, err = kovan.FindTab(ctx, "kovan-e2e", "")
 	assert.EqualText(t, fmt.Sprint(err), "kovan-e2e has agents claude, echo: name one")
+}
+
+func TestAgyOnARealVM(t *testing.T) {
+	if os.Getenv("KOVAN_E2E") == "" {
+		t.Skip("set KOVAN_E2E=1 to make a boxd VM; see README.md, Development")
+	}
+	ctx := t.Context()
+	cfg := petek.Config{Snapshot: "alel-base", TTL: "1h", Dir: "/home/boxd/alel"}
+	// A run that died halfway leaves kovan-e2e behind.
+	if err := petek.Remove(ctx, "kovan-e2e"); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if err := petek.Remove(context.Background(), "kovan-e2e"); err != nil {
+			t.Errorf("cleanup: %v; remove VM kovan-e2e by hand", err)
+		}
+	})
+	vm, err := petek.Up(ctx, "kovan-e2e", cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := kovan.Start(ctx, vm, "agy", ""); err != nil {
+		t.Fatal(err)
+	}
+
+	// kovan send and wait run as new processes that know no earlier
+	// status.
+	found, err := kovan.FindTab(ctx, "kovan-e2e", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := found.Send(ctx, "Two lines follow; reply with only their words joined by a dash.\nPING\nPANG"); err != nil {
+		t.Fatal(err)
+	}
+	found, err = kovan.FindTab(ctx, "kovan-e2e", "agy")
+	if err != nil {
+		t.Fatal(err)
+	}
+	answer, err := found.Wait(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	assert.Prints(t, answer, "agy [done]\nPING-PANG")
+
+	// A message sent while agy writes waits for a turn of its own. Wait
+	// returns that turn's reply, not the story's (ADR-0020).
+	if err := found.Send(ctx, "Without using any tools, write a 600-word story about a lighthouse. End with the word DELTA."); err != nil {
+		t.Fatal(err)
+	}
+	// Send the second message only once the story turn runs.
+	for {
+		status, err := found.Status(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if status.State == "working" {
+			break
+		}
+		time.Sleep(200 * time.Millisecond)
+	}
+	if err := found.Send(ctx, "Then reply with only the word ECHO."); err != nil {
+		t.Fatal(err)
+	}
+	answer, err = found.Wait(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	assert.Prints(t, answer, "agy [done]\nECHO")
+	// The log shows ECHO waited. Its turn started after the story's
+	// stop.
+	tab, err := kovan.ReadFile(ctx, "kovan-e2e", ".kovan/tabs/agy")
+	if err != nil {
+		t.Fatal(err)
+	}
+	id, _, _ := strings.Cut(strings.TrimSpace(tab), " ")
+	log, err := kovan.ReadFile(ctx, "kovan-e2e", ".kovan/turns/"+id+".ndjson")
+	if err != nil {
+		t.Fatal(err)
+	}
+	lines := strings.Split(log, "\n")
+	at := slices.IndexFunc(lines, func(line string) bool {
+		return strings.Contains(line, `"event":"start"`) && strings.Contains(line, `"input":"Then reply with only the word ECHO."`)
+	})
+	if at < 1 || !strings.Contains(lines[at-1], `"event":"stop"`) || !strings.Contains(lines[at-1], "DELTA") {
+		t.Errorf("ECHO did not wait behind the story:\n%s", log)
+	}
 }

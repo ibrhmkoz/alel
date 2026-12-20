@@ -1,0 +1,177 @@
+# ADR-0020: kovan pairs agy's replies too, through agent adapters
+
+- **Status:** Accepted
+- **Date:** 2026-12-20
+- **Deciders:** Ibrahim Koz
+
+## Context
+
+ADR-0018 made `kovan wait` pair a message with its reply, for Claude only.
+On agy, `wait` could still end at the turn that ran when the message came,
+with the wrong answer (ADR-0010).
+
+kovan also knew its agents by name. `Start` and `CheckAgent` switched on
+"claude" and "agy". `Send` and `Wait` read Claude's log. A third agent
+meant editing kovan's core again.
+
+Rex and petek are the narrow waist (ADR-0005). They do not change here.
+
+## What agy does
+
+Tests on agy 1.6.1 on 2026-12-20 logged every hook on a VM. The traces
+below are cut to the fields that matter.
+
+- `--settings` rejects `hooks`. Hooks load from a `hooks.json`, for
+  example in a plugin under `~/.gemini/config/plugins/NAME/`. A hook
+  inherits agy's environment.
+- No hook fires when a message is submitted. The plugin hooks are
+  `SessionStart` (at the first prompt), `PreInvocation` and
+  `PostInvocation` around each model call, `PreToolUse`, `PostToolUse` and
+  `Stop`. Every payload has `lastUserInput`, `conversationId`,
+  `rootConversationId` and `transcriptPath`.
+- `Stop` has `terminationReason` and `error`, but no reply. The reply is
+  in the transcript, a JSONL file: the last `PLANNER_RESPONSE` after the
+  last `USER_INPUT`. It is there when `Stop` fires. On a failed turn the
+  last answer is an older turn's.
+- By default ("Queue") a message sent to a busy agy waits for the turn to
+  end, even past tool calls. Messages that wait start one turn together.
+  Its `lastUserInput` is their text joined by newlines. They run right
+  after the turn, even while a background task still runs.
+- With "Send Immediately" (alt+m) the message joins the running turn after
+  its current step. `lastUserInput` turns to it. The `Stop` carries it.
+- A background task that ends starts a wakeup turn. Its `lastUserInput` is
+  the last user message's, stale. The step before the turn is a
+  `PLANNER_RESPONSE`, not a `USER_INPUT`.
+- Esc leaves no `Stop`. A queued message goes back into the editor,
+  unsent. Esc before any answer leaves a `USER_INPUT` last in the
+  transcript.
+- A subagent's hooks have a `conversationId` other than the root's, and an
+  empty `lastUserInput`.
+- Pastes up to 17 KB reach `lastUserInput` as typed. agy does not wrap
+  them.
+
+```
+queued while busy                   sent immediately
+start "story ... DELTA"             start "two commands ... INDIA"
+stop  "story ... DELTA"  ...DELTA   stop  "... JULIET"  "INDIA\nJULIET"
+start "ECHO\nFOXTROT"
+stop  "ECHO\nFOXTROT"    "ECHO\nFOXTROT"
+
+wakeup after a background task      Esc, then a wakeup
+start "go on"  USER_INPUT     1     start "Refactor"  USER_INPUT  26
+stop  "go on"  "Started..."         start "Refactor"  USER_INPUT  26
+start "go on"  PLANNER_RESPONSE 4   stop  "Refactor"  "The build finished."
+stop  "go on"  "The build finished."
+```
+
+## Decision
+
+### The role kovan needs
+
+kovan states, where it uses it, what it needs from an agent:
+
+```go
+type Agent interface {
+	Command(task, log string) []string
+	Files() map[string]string
+	Reply(log string, skip int, message string) (turn.Reply, turn.Progress)
+}
+
+var agents = map[string]Agent{
+	"claude": claudehook.Agent{},
+	"agy":    agyhook.Agent{},
+}
+```
+
+- `Command` starts the agent on a task, with no permission prompts. The
+  agent appends its turns to `log`, one per line. kovan names the file.
+- `Files` are what `Command` needs in the home directory. kovan writes
+  them before each start. Claude needs none.
+- `Reply` reads the log's text. It does no IO. `skip` counts the complete
+  lines that were there before the send.
+
+An agent joins if it can append its turns, one per line, to a file kovan
+names. Adding one is its own package and one line in `agents`. `Agents`,
+`CheckAgent` and the usage text read the map.
+
+Package `turn` holds the words the role speaks: `Reply`, `Progress` and
+`Lines`, the complete lines of a log. An agent's package and kovan import
+it. Neither imports the other. `claudehook` moved its `Reply` and
+`Progress` there.
+
+kovan keeps the policy over Rex's status. `Watch.Look` takes `Reply`'s
+result and the status. It ends the wait as ADR-0018 says, for any agent.
+
+`~/.kovan/tabs/LABEL` now holds `ID AGENT`. A tab started before this
+change holds the ID alone, and only Claude's tabs had one. So kovan reads
+it as Claude's. A name kovan does not know means no log. `wait` then works
+as ADR-0010 says.
+
+### agy's adapter
+
+Package `agyhook` knows nothing of kovan.
+
+- `Files` is a plugin, `~/.gemini/config/plugins/agyhook/`. Its hooks run
+  for every agy on the VM. They log only when `AGYHOOK_LOG` is set.
+  `Command` starts `env AGYHOOK_LOG=LOG agy --no-server`. A shared agy
+  server would run hooks with its own environment.
+- The hook logs a start line at a turn's first model call
+  (`PreInvocation`, `invocationNum` 0). It holds `lastUserInput`,
+  `initialNumSteps` and the type of the transcript step before the turn.
+  It logs a stop line at `Stop`. It holds `lastUserInput`, `error` and
+  the reply. The hook scans the transcript backward for the reply and
+  stops at the last `USER_INPUT`. So a failed turn takes no stale answer.
+  The append takes a lock, as in ADR-0018.
+- A turn is a user's if its start follows a `USER_INPUT` and its step
+  count differs from the start before. A wakeup after Esc follows a
+  `USER_INPUT` too, but at the same step count. "Differs", not "is
+  greater": compaction lowers the count.
+- A turn took the message if its start is after the send, it is a user's,
+  and its input holds the message. It took it too if its stop's input
+  differs from its start's and holds the message. That is Send
+  Immediately. A turn that ran when the message came, and kept its input,
+  did not take it, even if its input has the same words.
+- An input holds a message if the message is whole lines of it, spaces at
+  line ends aside. Queued messages share one input.
+- `Reply` is the first stop, after the send, of a turn that took the
+  message. A stop with an `error` is a failed reply. A user's turn that
+  took it with no stop yet is `Running`. agy's `Reply` is never `Queued`.
+  Each stop names its own input. Lines of subagents are skipped.
+
+## Limits
+
+- The hook reads agy's transcript, whose format is internal. ADR-0018
+  rejected that for Claude. agy's hooks carry no reply, and the payload
+  names the transcript. The e2e test catches a change on a real VM.
+- The VM needs `jq`, `flock` and `tac`. Without them the log stays empty.
+  `wait` then ends on the status alone.
+- With Send Immediately, a second message that joins the turn hides the
+  first. The stop names only the last. A wait for the first ends on the
+  status alone. So does a message sent with the same words as the running
+  turn's.
+- Esc before the turn's first answer, then a wakeup, leaves the message
+  `Running`. `wait` ends on the status alone.
+- A queued message whose turn failed waits for the next message, as agy
+  does. `wait` ends on the status alone.
+- An agy tab started before this change has no log. Its `wait` stays as
+  in ADR-0010.
+- `Start` writes the plugin each time, two more calls to the VM for agy.
+- On 2026-12-20, VMs from `alel-base` had `ssh.socket` masked and no ssh
+  keys. The e2e runs needed sshd started and a key added by hand. That is
+  outside this change.
+
+## Rejected
+
+- **The opaque cursor of each agent instead of `skip`.** No agent needs
+  it yet. An agent that keeps its own session files could still log a
+  line per turn through a hook.
+- **`Watch` in package `turn`.** It reads Rex's status. Agent packages
+  must not depend on Rex.
+- **Pair on the stop's `lastUserInput` alone.** A wakeup turn carries a
+  stale one. It would answer a message sent with the same words.
+- **The user step of each stop instead of start lines.** An Esc'd turn
+  has no stop. The wakeup after it would look new.
+- **`agy acp` or saved conversations.** kovan drives agy in a tab that a
+  person can watch. ACP is a second way to talk to it.
+- **A global `~/.gemini/config/hooks.json`.** It would overwrite the
+  user's hooks. kovan's own plugin directory has nothing to merge.

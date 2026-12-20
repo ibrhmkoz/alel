@@ -1,13 +1,6 @@
 // Package agyhook runs agy with a log of its turns, kept by its hooks. It
 // reads from the log the reply to a message, even one that waited behind
-// a busy turn (ADR-0020).
-//
-// agy fires no hook when a message is submitted. Each hook carries
-// lastUserInput instead: the input of the turn's last user message. A busy
-// agy queues a message until the turn ends, tool calls or not. Messages
-// that wait start the next turn together, joined by newlines. With Send
-// Immediately, a message joins the running turn, and lastUserInput turns
-// to it.
+// a busy turn. ADR-0020 has agy's queue rule as observed.
 package agyhook
 
 import (
@@ -71,31 +64,36 @@ const hookCommand = `in=$(cat); ` +
 	`if [ -n "$t" ]; then ` +
 	`L="$HOME/$` + logVar + `" && mkdir -p "$(dirname "$L")" && ` +
 	// tac would join a last line that has no newline to the one before.
-	`{ printf '%s' "$in" | jq -c .; { cat "${t#+}" 2>/dev/null; echo; } | tac; } | jq -nRc '` + hookProgram + `' | ` +
+	// The end of the transcript holds the turn. A long session's whole
+	// transcript would slow every turn.
+	`{ printf '%s' "$in" | jq -c .; { tail -c 8000000 "${t#+}" 2>/dev/null; echo; } | tac; } | jq -nRc '` + hookProgram + `' | ` +
 	// Two hooks may run at once. The append takes a lock.
 	`flock "$L.lock" sh -c 'cat >> "$1"' sh "$L"; ` +
 	`fi; fi; echo '{}'`
 
+// text keeps a line readable by Reply if agy changes a field's type.
 const hookProgram = `def steps: inputs | fromjson? | objects;` +
+	` def text: if . == null then "" elif type == "string" then . else tojson end;` +
 	` (input | fromjson) as $e` +
 	` | {event: (if $e.hookEventName == "Stop" then "stop" else "start" end),` +
-	` conversationId: $e.conversationId, rootConversationId: ($e.rootConversationId // ""), input: ($e.lastUserInput // "")}` +
+	` conversationId: ($e.conversationId | text), rootConversationId: ($e.rootConversationId | text), input: ($e.lastUserInput | text)}` +
 	// A stop notes the last answer after the last user input. The scan
 	// stops at that input. So a failed user's turn takes no older answer.
 	` + if $e.hookEventName == "Stop" then` +
-	` {reason: ($e.terminationReason // ""), error: ($e.error // "")}` +
+	` {reason: ($e.terminationReason | text), error: ($e.error | text)}` +
 	` + ((first(steps | select(.type == "USER_INPUT" or (.type == "PLANNER_RESPONSE" and (.content // "") != ""))) // {})` +
-	` | if .type == "PLANNER_RESPONSE" then {reply: .content} else {} end)` +
+	` | if .type == "PLANNER_RESPONSE" then {reply: (.content | text)} else {} end)` +
 	// A start notes the type of the step before the turn. It is USER_INPUT
 	// for a user's turn, and something else for a wakeup.
-	` else ($e.initialNumSteps // 0) as $n` +
+	` else ($e.initialNumSteps | tonumber? // 0) as $n` +
 	` | {steps: $n, by: ((first(steps | select(.step_index == $n - 1)) // {}).type // "")} end`
 
 // Reply finds in log, the text of a turn log, the end of the turn that
 // took message. The first skip lines of log were there before message was
 // sent. A turn took message if a user's input that holds it started the
 // turn. It took it too if its input turned to one that holds it. agy's
-// Reply is never turn.Queued. Each stop names its turn's input.
+// Reply is never turn.Queued. A stop with no reply in the transcript gives
+// a note in its place.
 func (Agent) Reply(log string, skip int, message string) (turn.Reply, turn.Progress) {
 	// Each conversation has its own turns. An agy that the agent runs from
 	// its shell inherits the log's path, and logs its own.
@@ -120,14 +118,17 @@ func (Agent) Reply(log string, skip int, message string) (turn.Reply, turn.Progr
 			running = running || c.user && i >= skip && holds(e.Input, message)
 		case "stop":
 			// A stop whose start is lost pairs with nothing.
-			took := c.open && c.user && c.at >= skip && holds(c.start.Input, message)
+			took := c.user && c.at >= skip && holds(c.start.Input, message)
 			steered := c.open && normalize(e.Input) != normalize(c.start.Input) && holds(e.Input, message)
 			c.open = false
 			if i >= skip && (took || steered) {
 				if e.Error != "" || e.Reason == "ERROR" {
 					return turn.Reply{Text: e.Error, Failed: true}, turn.Ended
 				}
-				return turn.Reply{Text: e.Reply}, turn.Ended
+				if e.Reply == nil {
+					return turn.Reply{Text: noReply}, turn.Ended
+				}
+				return turn.Reply{Text: *e.Reply}, turn.Ended
 			}
 		}
 	}
@@ -136,6 +137,10 @@ func (Agent) Reply(log string, skip int, message string) (turn.Reply, turn.Progr
 	}
 	return turn.Reply{}, turn.Unseen
 }
+
+// noReply stands in for a reply the hook did not find. The turn may have
+// ended on a tool call. Or agy's transcript changed its format.
+const noReply = "(no reply in agy's transcript)"
 
 // current is a conversation's last turn, as its start line tells it.
 type current struct {
@@ -146,7 +151,7 @@ type current struct {
 }
 
 // holds reports whether input, a turn's input, has message as whole lines.
-// Messages that waited share one input, joined by newlines.
+// Messages that waited share one input.
 func holds(input, message string) bool {
 	message = normalize(message)
 	return message != "" && strings.Contains("\n"+normalize(input)+"\n", "\n"+message+"\n")
@@ -162,13 +167,13 @@ func normalize(text string) string {
 
 // event is one line of a turn log.
 type event struct {
-	Event  string `json:"event"`
-	ID     string `json:"conversationId"`
-	RootID string `json:"rootConversationId"`
-	Input  string `json:"input"`
-	Steps  int    `json:"steps"`
-	By     string `json:"by"`
-	Reason string `json:"reason"`
-	Error  string `json:"error"`
-	Reply  string `json:"reply"`
+	Event  string  `json:"event"`
+	ID     string  `json:"conversationId"`
+	RootID string  `json:"rootConversationId"`
+	Input  string  `json:"input"`
+	Steps  int     `json:"steps"`
+	By     string  `json:"by"`
+	Reason string  `json:"reason"`
+	Error  string  `json:"error"`
+	Reply  *string `json:"reply"`
 }

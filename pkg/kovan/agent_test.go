@@ -20,7 +20,8 @@ func TestEveryAgentStartsOnTheTask(t *testing.T) {
 			t.Fatal(err)
 		}
 		argv := agent.Command("-fix item 4", ".kovan/turns/A1.ndjson")
-		found := slices.ContainsFunc(argv, func(arg string) bool { return strings.HasSuffix(arg, "-fix item 4") })
+		// The task is an argument of its own, or the value of a flag.
+		found := slices.ContainsFunc(argv, func(arg string) bool { return arg == "-fix item 4" || strings.HasSuffix(arg, "=-fix item 4") })
 		logged := slices.ContainsFunc(argv, func(arg string) bool { return strings.Contains(arg, ".kovan/turns/A1.ndjson") })
 		bare := agent.Command("", "")
 		quiet := !slices.ContainsFunc(bare, func(arg string) bool { return strings.Contains(arg, "-fix") || strings.Contains(arg, ".kovan") })

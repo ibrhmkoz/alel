@@ -193,7 +193,8 @@ type Watch struct {
 // that is the answer. An agent idle since the Send, with no end for the
 // message in the log, ends the wait too (ADR-0018). Look trusts that on
 // two looks in a row. Between two turns the agent looks idle for a moment.
-// A guessed reply needs five, since a queued turn may start late.
+// A guessed reply needs five, since a queued turn may start late. So does
+// a turn the log says runs, since its stop may come late (ADR-0020).
 func (w *Watch) Look(reply turn.Reply, progress turn.Progress, status rex.Status) (Answer, bool) {
 	if progress == turn.Ended {
 		return w.replied(reply, ""), true
@@ -208,6 +209,9 @@ func (w *Watch) Look(reply turn.Reply, progress turn.Progress, status rex.Status
 	}
 	if progress == turn.Queued {
 		return w.replied(reply, "guessed reply"), w.quiet >= 5
+	}
+	if progress == turn.Running {
+		return Answer{Label: w.Label, Status: status}, w.quiet >= 5
 	}
 	return Answer{Label: w.Label, Status: status}, w.quiet >= 2
 }

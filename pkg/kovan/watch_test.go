@@ -83,10 +83,12 @@ func TestWatchAfterEscGivesTheStatusAlone(t *testing.T) {
 	// Esc cut the turn that took the message. No stop comes.
 	sent := time.Date(2026, 12, 8, 14, 0, 0, 0, time.UTC)
 	watch := kovan.Watch{Label: "agy", Before: sent}
+	// The log says the turn runs. Look waits five idle looks for its stop.
 	idle := rex.Status{State: "idle", Msg: "interrupted", UpdatedAt: sent.Add(time.Minute)}
+	for range 4 {
+		answer, over := watch.Look(turn.Reply{}, turn.Running, idle)
+		assert.EqualText(t, fmt.Sprint(answer, " | ", over), "agy [idle]: interrupted | false")
+	}
 	answer, over := watch.Look(turn.Reply{}, turn.Running, idle)
-	assert.EqualText(t, fmt.Sprint(answer, " | ", over), "agy [idle]: interrupted | false")
-
-	answer, over = watch.Look(turn.Reply{}, turn.Running, idle)
 	assert.EqualText(t, fmt.Sprint(answer, " | ", over), "agy [idle]: interrupted | true")
 }

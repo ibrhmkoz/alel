@@ -96,6 +96,40 @@ func TestAMessageSentImmediatelyJoinsTheRunningTurn(t *testing.T) {
 	assert.EqualText(t, fmt.Sprint(progress, " ", reply), "ended INDIA\nJULIET")
 }
 
+func TestAStrangersSteerIsNoReplyToAQueuedMessage(t *testing.T) {
+	// "Run lint" waits in the queue. Someone else sent "Also add docs"
+	// immediately. It joined the running turn.
+	log := `{"event":"start","conversationId":"c1","rootConversationId":"c1","input":"Fix the build.","steps":1,"by":"USER_INPUT"}
+{"event":"stop","conversationId":"c1","rootConversationId":"c1","input":"Also add docs.","reply":"Fixed the build and added docs."}
+`
+	_, progress := agyhook.Agent{}.Reply(log, 1, "Run lint.")
+	assert.EqualText(t, fmt.Sprint(progress), "unseen")
+
+	// The same turn, its input changed only by spaces, did not take a
+	// message with its words.
+	log = `{"event":"start","conversationId":"c1","rootConversationId":"c1","input":"Run lint.","steps":1,"by":"USER_INPUT"}
+{"event":"stop","conversationId":"c1","rootConversationId":"c1","input":"Run lint.  \r\n","reply":"Lint is clean."}
+`
+	_, progress = agyhook.Agent{}.Reply(log, 1, "Run lint.")
+	assert.EqualText(t, fmt.Sprint(progress), "unseen")
+}
+
+func TestAStopWithNoReplySaysSo(t *testing.T) {
+	// The turn ended on a tool call. Or agy changed its transcript.
+	log := `{"event":"start","conversationId":"c1","rootConversationId":"c1","input":"Delete the temp files.","steps":1,"by":"USER_INPUT"}
+{"event":"stop","conversationId":"c1","rootConversationId":"c1","input":"Delete the temp files.","reason":"NO_TOOL_CALL","error":""}
+`
+	reply, progress := agyhook.Agent{}.Reply(log, 0, "Delete the temp files.")
+	assert.EqualText(t, fmt.Sprint(progress, " ", reply, " ", reply.Failed), "ended (no reply in agy's transcript) false")
+
+	// An empty answer is a reply.
+	log = `{"event":"start","conversationId":"c1","rootConversationId":"c1","input":"Delete the temp files.","steps":1,"by":"USER_INPUT"}
+{"event":"stop","conversationId":"c1","rootConversationId":"c1","input":"Delete the temp files.","reply":""}
+`
+	reply, progress = agyhook.Agent{}.Reply(log, 0, "Delete the temp files.")
+	assert.EqualText(t, fmt.Sprintf("%v %q", progress, reply), `ended ""`)
+}
+
 func TestAWakeupTurnIsNoReply(t *testing.T) {
 	// A background command ended while "go on" waited behind it. agy woke
 	// up for it. That turn carries the input of the last message, the
@@ -125,6 +159,15 @@ func TestAWakeupAfterEscIsNoReply(t *testing.T) {
 `
 	reply, progress := agyhook.Agent{}.Reply(log, 0, "Refactor the parser.")
 	assert.EqualText(t, fmt.Sprint(progress, " ", reply), "running ")
+
+	// Esc cut a turn while it viewed a file. The wakeup came after that
+	// step.
+	log = `{"event":"start","conversationId":"c1","rootConversationId":"c1","input":"Refactor the parser.","steps":26,"by":"USER_INPUT"}
+{"event":"start","conversationId":"c1","rootConversationId":"c1","input":"Refactor the parser.","steps":29,"by":"VIEW_FILE"}
+{"event":"stop","conversationId":"c1","rootConversationId":"c1","input":"Refactor the parser.","reply":"The background build finished."}
+`
+	reply, progress = agyhook.Agent{}.Reply(log, 1, "Refactor the parser.")
+	assert.EqualText(t, fmt.Sprint(progress, " ", reply), "unseen ")
 }
 
 func TestAMessageSentImmediatelyIntoAWakeupTurn(t *testing.T) {
@@ -212,6 +255,19 @@ func TestAnotherConversationDoesNotBreakATurn(t *testing.T) {
 	assert.EqualText(t, fmt.Sprint(progress), "unseen")
 }
 
+func TestASubagentIsNoTurnEvenWithTheMessage(t *testing.T) {
+	// The main turn ran when "Review the PR." came. Two subagents got the
+	// same words as their task.
+	log := `{"event":"start","conversationId":"c1","rootConversationId":"c1","input":"Start a subagent.","steps":1,"by":"USER_INPUT"}
+{"event":"start","conversationId":"a7f3","rootConversationId":"c1","input":"Review the PR.","steps":1,"by":"USER_INPUT"}
+{"event":"stop","conversationId":"a7f3","rootConversationId":"c1","input":"Review the PR.","reply":"Looks good."}
+{"event":"start","conversationId":"f2e1","rootConversationId":"c1","input":"Review the PR.","steps":1,"by":"USER_INPUT"}
+{"event":"stop","conversationId":"f2e1","rootConversationId":"c1","input":"Review the PR.","reply":"Approved."}
+`
+	_, progress := agyhook.Agent{}.Reply(log, 1, "Review the PR.")
+	assert.EqualText(t, fmt.Sprint(progress), "unseen")
+}
+
 func TestATurnAfterCompactionStartsAtFewerSteps(t *testing.T) {
 	log := `{"event":"start","conversationId":"c1","rootConversationId":"c1","input":"Summarize the repo.","steps":40,"by":"USER_INPUT"}
 {"event":"stop","conversationId":"c1","rootConversationId":"c1","input":"Summarize the repo.","reply":"A Go CLI."}
@@ -230,6 +286,14 @@ func TestATurnAfterCompactionStartsAtFewerSteps(t *testing.T) {
 `
 	reply, progress = agyhook.Agent{}.Reply(log, 2, "Now list its packages.")
 	assert.EqualText(t, fmt.Sprint(progress, " ", reply, " ", reply.Failed), "ended kovan, petek, rex false")
+
+	// Esc cut the summary turn. Compaction ran before the next message.
+	log = `{"event":"start","conversationId":"c1","rootConversationId":"c1","input":"Summarize the repo.","steps":40,"by":"USER_INPUT"}
+{"event":"start","conversationId":"c1","rootConversationId":"c1","input":"Now list its packages.","steps":3,"by":"USER_INPUT"}
+{"event":"stop","conversationId":"c1","rootConversationId":"c1","input":"Now list its packages.","reply":"kovan, petek, rex"}
+`
+	reply, progress = agyhook.Agent{}.Reply(log, 1, "Now list its packages.")
+	assert.EqualText(t, fmt.Sprint(progress, " ", reply), "ended kovan, petek, rex")
 }
 
 func TestReplyMatchesTheMessageAsAgyGotIt(t *testing.T) {
@@ -629,4 +693,46 @@ func TestTheHookTakesALongPrettyPrintedPayload(t *testing.T) {
 	}
 	reply, progress := agyhook.Agent{}.Reply(string(log), 0, paste)
 	assert.EqualText(t, fmt.Sprint(len(paste) > 70000, " ", strings.Count(string(log), "\n"), " ", progress, " ", reply), "true 1 running ")
+}
+
+func TestTheHookTurnsOddFieldsIntoText(t *testing.T) {
+	for _, tool := range []string{"jq", "tac", "flock"} {
+		if _, err := exec.LookPath(tool); err != nil {
+			t.Skipf("the hook needs %s: %v", tool, err)
+		}
+	}
+	var hooks map[string]map[string][]struct{ Command string }
+	if err := json.Unmarshal([]byte(agyhook.Agent{}.Files()[".gemini/config/plugins/agyhook/hooks.json"]), &hooks); err != nil {
+		t.Fatal(err)
+	}
+	command := hooks["agyhook"]["Stop"][0].Command
+	home := t.TempDir()
+	transcript := filepath.Join(home, "transcript_full.jsonl")
+	steps := `{"step_index":0,"source":"USER_EXPLICIT","type":"USER_INPUT","content":"<USER_REQUEST>\nFix the build.\n</USER_REQUEST>"}
+`
+	if err := os.WriteFile(transcript, []byte(steps), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	// A later agy might send a number of steps as text, or an error as an
+	// object.
+	payload := `{"hookEventName":"PreInvocation","conversationId":"c1","rootConversationId":"c1","lastUserInput":"Fix the build.","initialNumSteps":"1","transcriptPath":"` + transcript + `"}`
+	hook := exec.Command("sh", "-c", command)
+	hook.Env = []string{"HOME=" + home, "PATH=/usr/bin:/bin", "AGYHOOK_LOG=turns.ndjson", "AGYHOOK_PID=" + strconv.Itoa(os.Getpid())}
+	hook.Stdin = strings.NewReader(payload)
+	if _, err := hook.Output(); err != nil {
+		t.Fatal(err)
+	}
+	payload = `{"hookEventName":"Stop","conversationId":"c1","rootConversationId":"c1","lastUserInput":"Fix the build.","terminationReason":"ERROR","error":{"code":403,"message":"Forbidden"},"transcriptPath":"` + transcript + `"}`
+	hook = exec.Command("sh", "-c", command)
+	hook.Env = []string{"HOME=" + home, "PATH=/usr/bin:/bin", "AGYHOOK_LOG=turns.ndjson", "AGYHOOK_PID=" + strconv.Itoa(os.Getpid())}
+	hook.Stdin = strings.NewReader(payload)
+	if _, err := hook.Output(); err != nil {
+		t.Fatal(err)
+	}
+	log, err := os.ReadFile(filepath.Join(home, "turns.ndjson"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	reply, progress := agyhook.Agent{}.Reply(string(log), 0, "Fix the build.")
+	assert.EqualText(t, fmt.Sprint(progress, " ", reply, " ", reply.Failed), `ended {"code":403,"message":"Forbidden"} true`)
 }

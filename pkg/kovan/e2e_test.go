@@ -176,7 +176,7 @@ func TestAgyOnARealVM(t *testing.T) {
 
 	// A message sent while agy writes waits for a turn of its own. Wait
 	// returns that turn's reply, not the story's (ADR-0020).
-	if err := found.Send(ctx, "Without using any tools, write a 600-word story about a lighthouse. End with the word DELTA."); err != nil {
+	if err := found.Send(ctx, "Without using any tools, write a 1200-word story about a lighthouse. End with the word DELTA."); err != nil {
 		t.Fatal(err)
 	}
 	// Send the second message only once the story turn runs.
@@ -221,7 +221,7 @@ func TestAgyOnARealVM(t *testing.T) {
 	at := slices.IndexFunc(lines, func(line string) bool {
 		return strings.Contains(line, `"event":"start"`) && strings.Contains(line, `"input":"Then reply with only the word ECHO."`)
 	})
-	if at < 1 || at-1 < sent.Skip || !strings.Contains(lines[at-1], `"event":"stop"`) || !strings.Contains(lines[at-1], "write a 600-word story") {
+	if at < 1 || at-1 < sent.Skip || !strings.Contains(lines[at-1], `"event":"stop"`) || !strings.Contains(lines[at-1], "write a 1200-word story") {
 		t.Errorf("ECHO did not wait behind the story; sent after line %d:\n%s", sent.Skip, log)
 	}
 }

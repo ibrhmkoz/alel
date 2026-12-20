@@ -108,8 +108,12 @@ it. Neither imports the other. `claudehook` moved its `Reply` and
 `Progress` there.
 
 kovan keeps the policy over Rex's status. `Watch.Look` takes `Reply`'s
-result and the status. It ends the wait as ADR-0018 says, for any agent.
-`Watch` keeps only the time of the last report before the send.
+result and the status. It ends the wait as ADR-0018 says, for any agent,
+with one change. ADR-0018 gave up on a `Running` message after two idle
+looks, as on an `Unseen` one. Now `Running` needs five, as `Queued` does.
+The log says a turn took the message. Its stop may come late. After Esc,
+`wait` takes 10 s instead of 4 s to give up. `Watch` keeps only the time
+of the last report before the send.
 
 `~/.kovan/tabs/LABEL` now holds `ID AGENT`. A tab started before this
 change holds the ID alone, and only Claude's tabs had one. So kovan reads
@@ -128,13 +132,15 @@ Package `agyhook` knows nothing of kovan.
   `--no-server` keeps the hooks in agy's process. A shared agy server
   would run them with its own environment.
 - The hook logs nothing if `jq`, `tac` or `flock` is missing. A line
-  without the transcript would lack what `Reply` needs.
+  without the transcript would lack what `Reply` needs. It turns each
+  field `Reply` reads into text. A field whose type changes would
+  otherwise lose the whole line.
 - The hook logs a start line at a turn's first model call
   (`PreInvocation`, `invocationNum` 0). It holds `lastUserInput`,
   `initialNumSteps` and the type of the transcript step before the turn.
   It logs a stop line at `Stop`. It holds `lastUserInput`, `error` and
-  the reply. The hook scans the transcript backward for the reply and
-  stops at the last `USER_INPUT`. So a failed user's turn takes no stale
+  the reply. The hook scans the last 8 MB of the transcript backward for
+  the reply and stops at the last `USER_INPUT`. So a failed user's turn takes no stale
   answer. A wakeup turn has no such bound, but it pairs with no message
   unless a message joined it. Then that message is the bound. The append
   takes a lock, as in ADR-0018.
@@ -154,7 +160,9 @@ Package `agyhook` knows nothing of kovan.
   around each line aside. Queued messages share one input.
 - `Reply` is the first stop, after the send, of a turn that took the
   message. A stop with an `error`, or with `terminationReason` `ERROR`, is
-  a failed reply. A user's turn that
+  a failed reply. A stop with no reply in the transcript says so in the
+  reply's place. The turn may have ended on a tool call. Or the format
+  changed, and the note shows it. A user's turn that
   took it with no stop yet is `Running`. agy's `Reply` is never `Queued`.
   Each stop names its own input. Lines of subagents are skipped.
 - Each conversation keeps its own turn, as a second guard against lines

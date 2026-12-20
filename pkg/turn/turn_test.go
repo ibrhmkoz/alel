@@ -33,5 +33,5 @@ func TestAReplyPrintsItsText(t *testing.T) {
 
 func TestProgressPrintsItsName(t *testing.T) {
 	assert.EqualText(t, fmt.Sprint(turn.Unseen, turn.Running, turn.Queued, turn.Ended), "unseen running queued ended")
-	assert.EqualText(t, fmt.Sprint(turn.Progress(-1), " ", turn.Progress(4)), "Progress(-1) Progress(4)")
+	assert.EqualText(t, fmt.Sprint(turn.Progress(-1), " ", turn.Progress(4), " ", turn.Progress(5)), "Progress(-1) Progress(4) Progress(5)")
 }

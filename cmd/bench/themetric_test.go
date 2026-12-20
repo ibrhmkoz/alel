@@ -78,33 +78,33 @@ func TestLayer1BoundaryMonotonicityAndScaleInvariance(t *testing.T) {
 		t.Fatalf("unexpected Name or missing Key lookup: name=%q", over.Name())
 	}
 	assert.Prints(t, over, `
-		M: 1.0000
-		  Rigor: 1.0000
-		    Diagnosis: 1.0000
-		      Detection: 1.0000
-		      Fidelity: 1.0000
-		        Hidden: 1.0000
-		        Unknown: 1.0000
-		        False: 1.0000
-		        Build: 1.0000
-		        Timeout: 1.0000
-		    Coverage: 1.0000
-		  Speed: 1.0000
+		1.0000 ██████████ M (geometric)
+		1.0000 ██████████ ├─ 89% Rigor (geometric)
+		1.0000 ██████████ │  ├─ Diagnosis (harmonic)
+		1.0000 ██████████ │  │  ├─ Detection
+		1.0000 ██████████ │  │  └─ Fidelity (geometric)
+		1.0000 ██████████ │  │     ├─ 43% Hidden
+		1.0000 ██████████ │  │     ├─ 17% Unknown
+		1.0000 ██████████ │  │     ├─ 17% False
+		1.0000 ██████████ │  │     ├─ 17% Build
+		1.0000 ██████████ │  │     └─  4% Timeout
+		1.0000 ██████████ │  └─ Coverage
+		1.0000 ██████████ └─ 11% Speed
 	`)
 
 	assert.Prints(t, Evaluate(Run{D: 0, RefStable: 0, WallSeconds: 5, BaseWallSeconds: 5}), `
-		M: 0.0000
-		  Rigor: 0.0000
-		    Diagnosis: 0.0000
-		      Detection: 0.0000
-		      Fidelity: 0.0000
-		        Hidden: 0.0000
-		        Unknown: 0.0000
-		        False: 0.0000
-		        Build: 0.0000
-		        Timeout: 0.0000
-		    Coverage: 1.0000
-		  Speed: 0.5000
+		0.0000 ░░░░░░░░░░ M (geometric)
+		0.0000 ░░░░░░░░░░ ├─ 89% Rigor (geometric)
+		0.0000 ░░░░░░░░░░ │  ├─ Diagnosis (harmonic)
+		0.0000 ░░░░░░░░░░ │  │  ├─ Detection
+		0.0000 ░░░░░░░░░░ │  │  └─ Fidelity (geometric)
+		0.0000 ░░░░░░░░░░ │  │     ├─ 43% Hidden
+		0.0000 ░░░░░░░░░░ │  │     ├─ 17% Unknown
+		0.0000 ░░░░░░░░░░ │  │     ├─ 17% False
+		0.0000 ░░░░░░░░░░ │  │     ├─ 17% Build
+		0.0000 ░░░░░░░░░░ │  │     └─  4% Timeout
+		1.0000 ██████████ │  └─ Coverage
+		0.5000 █████░░░░░ └─ 11% Speed
 	`)
 
 	base := Run{
@@ -562,31 +562,31 @@ func TestLayer5BoundaryCliffsAndTreeSnapshots(t *testing.T) {
 
 	healthy := Evaluate(healthyRun())
 	assert.Prints(t, healthy, `
-		M: 0.9085
-		  Rigor: 0.9789
-		    Diagnosis: 0.9582
-		      Detection: 0.9400
-		      Fidelity: 0.9770
-		        Hidden: 0.9581
-		        Unknown: 1.0000
-		        False: 0.9872
-		        Build: 1.0000
-		        Timeout: 0.9468
-		    Coverage: 1.0000
-		  Speed: 0.5000
+		0.9085 █████████░ M (geometric)
+		0.9789 █████████░ ├─ 89% Rigor (geometric)
+		0.9582 █████████░ │  ├─ Diagnosis (harmonic)
+		0.9400 █████████░ │  │  ├─ Detection
+		0.9770 █████████░ │  │  └─ Fidelity (geometric)
+		0.9581 █████████░ │  │     ├─ 43% Hidden
+		1.0000 ██████████ │  │     ├─ 17% Unknown
+		0.9872 █████████░ │  │     ├─ 17% False
+		1.0000 ██████████ │  │     ├─ 17% Build
+		0.9468 █████████░ │  │     └─  4% Timeout
+		1.0000 ██████████ │  └─ Coverage
+		0.5000 █████░░░░░ └─ 11% Speed
 	`)
 
 	// Any branch or leaf formats cleanly as its own standalone Metric snapshot.
 	assert.Prints(t, healthy.At(Fidelity), `
-		Fidelity: 0.9770
-		  Hidden: 0.9581
-		  Unknown: 1.0000
-		  False: 0.9872
-		  Build: 1.0000
-		  Timeout: 0.9468
+		0.9770 █████████░ Fidelity (geometric)
+		0.9581 █████████░ ├─ 43% Hidden
+		1.0000 ██████████ ├─ 17% Unknown
+		0.9872 █████████░ ├─ 17% False
+		1.0000 ██████████ ├─ 17% Build
+		0.9468 █████████░ └─  4% Timeout
 	`)
 	assert.Prints(t, healthy.At(Speed), `
-		Speed: 0.5000
+		0.5000 █████░░░░░ Speed
 	`)
 
 	// Breached leaves print 0.0000 while sibling error leaves keep their [0, 1] utilities.
@@ -605,17 +605,17 @@ func TestLayer5BoundaryCliffsAndTreeSnapshots(t *testing.T) {
 		WallSeconds:     6.0,
 		BaseWallSeconds: 2.0,
 	}), `
-		M: 0.0000
-		  Rigor: 0.0000
-		    Diagnosis: 0.0000
-		      Detection: 0.0000
-		      Fidelity: 0.0000
-		        Hidden: 0.0000
-		        Unknown: 0.0000
-		        False: 0.8187
-		        Build: 0.9048
-		        Timeout: 0.9512
-		    Coverage: 0.0000
-		  Speed: 0.0000
+		0.0000 ░░░░░░░░░░ M (geometric)
+		0.0000 ░░░░░░░░░░ ├─ 89% Rigor (geometric)
+		0.0000 ░░░░░░░░░░ │  ├─ Diagnosis (harmonic)
+		0.0000 ░░░░░░░░░░ │  │  ├─ Detection
+		0.0000 ░░░░░░░░░░ │  │  └─ Fidelity (geometric)
+		0.0000 ░░░░░░░░░░ │  │     ├─ 43% Hidden
+		0.0000 ░░░░░░░░░░ │  │     ├─ 17% Unknown
+		0.8187 ████████░░ │  │     ├─ 17% False
+		0.9048 █████████░ │  │     ├─ 17% Build
+		0.9512 █████████░ │  │     └─  4% Timeout
+		0.0000 ░░░░░░░░░░ │  └─ Coverage
+		0.0000 ░░░░░░░░░░ └─ 11% Speed
 	`)
 }

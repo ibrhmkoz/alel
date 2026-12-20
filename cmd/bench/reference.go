@@ -177,7 +177,7 @@ func (s grade) worse(t grade) bool {
 }
 
 func (s grade) errors() float64 {
-	return wHidden*float64(s.Hidden) + wFalse*float64(s.False) + wTimeout*float64(s.Timeout) + wBuild*float64(s.Build)
+	return weightHidden*float64(s.Hidden) + weightFalse*float64(s.False) + weightTimeout*float64(s.Timeout) + weightBuild*float64(s.Build)
 }
 
 // grade scores a run's verdicts against ref. Only mutants reported as killed

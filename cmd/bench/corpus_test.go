@@ -29,7 +29,7 @@ func TestCombine(t *testing.T) {
 	if f := combine("x", []grade{{D: 1}}, 1).F; f != 0 {
 		t.Errorf("no stable mutant reported: F = %v, want 0", f)
 	}
-	wantFalseAtLimit := math.Exp(-wFalse / (wHidden + wUnknown + wFalse + wBuild + wTimeout))
+	wantFalseAtLimit := math.Exp(-weightFalse / (weightHidden + weightUnknown + weightFalse + weightBuild + weightTimeout))
 	if f := combine("x", []grade{{D: 1, RefStable: 100, False: 10}}, 1).F; math.Abs(f-wantFalseAtLimit) > 1e-12 {
 		t.Errorf("10 false gaps in 100 stable lines: F = %v, want %v", f, wantFalseAtLimit)
 	}
@@ -56,7 +56,7 @@ func TestCombine(t *testing.T) {
 	}, 1); got.F != 0 || got.Rigor != 0 || got.M != 0 {
 		t.Errorf("1.33%% pooled hidden gaps across three repos must zero F, Rigor, and M: %+v", got)
 	}
-	wantOnePctHidden := math.Exp(-(1.0 / 3.0) * wHidden / (wHidden + wUnknown + wFalse + wBuild + wTimeout))
+	wantOnePctHidden := math.Exp(-(1.0 / 3.0) * weightHidden / (weightHidden + weightUnknown + weightFalse + weightBuild + weightTimeout))
 	if f := combine("x", []grade{{D: 1, RefStable: 200, Hidden: 2}}, 1).F; math.Abs(f-wantOnePctHidden) > 1e-12 {
 		t.Errorf("1%% of stable lines hide a gap: F = %v, want %v", f, wantOnePctHidden)
 	}

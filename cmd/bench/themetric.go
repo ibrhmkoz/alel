@@ -12,11 +12,11 @@ const (
 	// A hidden gap leaves a missing test unwritten.
 	// A false gap, build failure, or unknown mutant wastes investigation time.
 	// A kill reported as a timeout only adds report noise.
-	wHidden  = 5.0
-	wUnknown = 2.0
-	wFalse   = 2.0
-	wBuild   = 2.0
-	wTimeout = 0.5
+	weightHidden  = 5.0
+	weightUnknown = 2.0
+	weightFalse   = 2.0
+	weightBuild   = 2.0
+	weightTimeout = 0.5
 
 	// Per-leaf small-target grace floors and integer percentage ceilings.
 	hiddenFloor, maxHiddenPct   = 0, 3
@@ -81,11 +81,11 @@ func Evaluate(run Run) merit.Node {
 					detection(run),
 					merit.WeightedGeometric(
 						Fidelity,
-						merit.Weight(hiddenGaps(run), wHidden),
-						merit.Weight(unknownMutants(run), wUnknown),
-						merit.Weight(falseGaps(run), wFalse),
-						merit.Weight(buildErrors(run), wBuild),
-						merit.Weight(timeouts(run), wTimeout),
+						merit.Weight(hiddenGaps(run), weightHidden),
+						merit.Weight(unknownMutants(run), weightUnknown),
+						merit.Weight(falseGaps(run), weightFalse),
+						merit.Weight(buildErrors(run), weightBuild),
+						merit.Weight(timeouts(run), weightTimeout),
 					),
 				),
 				coverage(run),
@@ -130,7 +130,7 @@ func verdictError(name string, count, stable, floor, maxPct int) merit.Node {
 	if count > floor && count*100 > stable*maxPct {
 		return merit.Leaf(name, 0)
 	}
-	return merit.Leaf(name, math.Exp(-float64(max(count, 0)*100)/float64(stable*maxPct)))
+	return merit.Leaf(name, math.Exp(-float64(count*100)/float64(stable*maxPct)))
 }
 
 func coverage(run Run) merit.Node {

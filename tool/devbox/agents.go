@@ -38,7 +38,7 @@ func readyAgents(repo string) error {
 			object(object(d, "projects"), repo)["hasTrustDialogAccepted"] = true
 		}},
 		{".claude/settings.json", func(d map[string]any) {
-			d["autoCompactWindow"] = "auto"
+			object(d, "env")["CLAUDE_CODE_AUTO_COMPACT_WINDOW"] = "400000"
 			d["skipDangerousModePermissionPrompt"] = true
 		}},
 		{".gemini/antigravity-cli/settings.json", func(d map[string]any) {

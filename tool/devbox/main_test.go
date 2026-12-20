@@ -100,7 +100,9 @@ func TestReadyAgents(t *testing.T) {
 }
 == .claude/settings.json
 {
-  "autoCompactWindow": "auto",
+  "env": {
+    "CLAUDE_CODE_AUTO_COMPACT_WINDOW": "400000"
+  },
   "skipDangerousModePermissionPrompt": true
 }
 == .gemini/antigravity-cli/settings.json

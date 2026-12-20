@@ -22,3 +22,5 @@ Each record captures the context and reasoning behind a significant decision. Re
 | [0016](0016-verdictcache-and-one-mutate.md) | Rework cache, pipeline and mutate | Accepted |
 | [0017](0017-comment-rules.md) | Comments say what code cannot, and a check enforces the shape | Accepted |
 | [0018](0018-wait-pairs-reply-from-hooks.md) | Wait pairs a message with its reply from Claude's hooks | Accepted |
+| [0019](0019-dropped-log-and-immutable-backlog.md) | Single Dropped Log and Immutable Backlog Items | Accepted |
+| [0020](0020-agent-adapters.md) | kovan pairs agy's replies too, through agent adapters | Accepted |

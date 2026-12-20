@@ -1,71 +1,81 @@
 // Package kovan runs coding agents on throwaway boxd VMs. Package petek
-// makes the VMs and runs programs in their tabs. kovan adds the agents'
-// command lines and finds a VM's only agent. A Claude tab logs its turns.
-// Send and Wait use the log to pair a message with its reply (ADR-0018).
+// makes the VMs and runs programs in their tabs. kovan adds the agents and
+// finds a VM's only agent. An agent's tab logs its turns. Send and Wait
+// use the log to pair a message with its reply (ADR-0018, ADR-0020).
 package kovan
 
 import (
 	"context"
 	"crypto/rand"
 	"fmt"
+	"maps"
+	"slices"
+	"strings"
 
-	"github.com/ibrhmkoz/alel/pkg/claudehook"
+	"github.com/ibrhmkoz/alel/pkg/agy"
+	"github.com/ibrhmkoz/alel/pkg/claude"
 	"github.com/ibrhmkoz/alel/pkg/petek"
 	"github.com/ibrhmkoz/alel/pkg/rex"
+	"github.com/ibrhmkoz/alel/pkg/turn"
 )
 
-// Claude is the command line that starts Claude Code on task. It skips
-// permission prompts, because nobody may be watching to answer them. The
-// task goes after --. A dash at its start is not an option. With a log,
-// Claude appends its hook events to that file.
-func Claude(task, log string) []string {
-	argv := []string{"claude", "--permission-mode", "bypassPermissions"}
-	if log != "" {
-		argv = append(argv, "--settings", claudehook.Settings(log))
-	}
-	if task != "" {
-		argv = append(argv, "--", task)
-	}
-	return argv
+// Agent is what kovan needs from a coding agent's package (ADR-0020).
+type Agent interface {
+	// Command is the command line that starts the agent on task, with no
+	// permission prompts. With a log, a path relative to the home
+	// directory, the agent appends its turns to that file, one per line.
+	Command(task, log string) []string
+	// Files are what Command needs in the home directory, by path.
+	Files() map[string]string
+	// Reply finds in log, the text of the log, the end of the turn that
+	// took message. The first skip lines of log were there before message
+	// was sent.
+	Reply(log string, skip int, message string) (turn.Reply, turn.Progress)
 }
 
-func Agy(task string) []string {
-	argv := []string{"agy", "--dangerously-skip-permissions"}
-	if task != "" {
-		argv = append(argv, "-i", task)
-	}
-	return argv
+var agents = map[string]Agent{
+	"claude": claude.Agent{},
+	"agy":    agy.Agent{},
 }
 
-// CheckAgent fails for an agent Start does not know.
-func CheckAgent(agent string) error {
-	if agent != "claude" && agent != "agy" {
-		return fmt.Errorf("no agent %q; claude or agy", agent)
+// Agents are the names Start knows, in order.
+func Agents() []string { return slices.Sorted(maps.Keys(agents)) }
+
+// AgentNamed returns the agent Start runs for name. It fails for a name
+// Start does not know.
+func AgentNamed(name string) (Agent, error) {
+	agent, ok := agents[name]
+	if !ok {
+		return nil, fmt.Errorf("no agent %q; %s", name, strings.Join(Agents(), " or "))
 	}
-	return nil
+	return agent, nil
 }
 
-// Start runs agent, claude or agy, on task in a new tab of vm. It returns
-// once the agent first reports. A Claude tab logs its turns.
-func Start(ctx context.Context, vm *petek.VM, agent, task string) (*rex.Block, error) {
-	if err := CheckAgent(agent); err != nil {
+// Start runs agent name on task in a new tab of vm. It returns once the
+// agent first reports. The tab logs its turns.
+func Start(ctx context.Context, vm *petek.VM, name, task string) (*rex.Block, error) {
+	agent, err := AgentNamed(name)
+	if err != nil {
 		return nil, err
 	}
-	if agent == "agy" {
-		return vm.Start(ctx, agent, Agy(task)...)
+	files := agent.Files()
+	for _, path := range slices.Sorted(maps.Keys(files)) {
+		if err := vm.Write(ctx, path, files[path]); err != nil {
+			return nil, err
+		}
 	}
 	id := rand.Text()
-	block, err := vm.Start(ctx, agent, Claude(task, turnLog(id))...)
+	block, err := vm.Start(ctx, name, agent.Command(task, turnLog(id))...)
 	if err != nil {
 		return block, err
 	}
 	// The label is known only now.
-	return block, vm.Write(ctx, logIDFile(block.Label()), id+"\n")
+	return block, vm.Write(ctx, logIDFile(block.Label()), id+" "+name+"\n")
 }
 
-// Where kovan keeps a Claude tab's state, relative to the VM's home. A
-// tab's label is known only once it starts. So the log is named by a
-// random id, and logIDFile(label) holds the id.
+// Where kovan keeps a tab's state, relative to the VM's home. A tab's
+// label is known only once it starts. So the log is named by a random id.
+// logIDFile(label) holds the id and the agent's name.
 func turnLog(id string) string      { return ".kovan/turns/" + id + ".ndjson" }
 func logIDFile(label string) string { return ".kovan/tabs/" + label }
 func sentFile(label string) string  { return ".kovan/sent/" + label }

@@ -2,25 +2,29 @@ package kovan_test
 
 import (
 	"fmt"
+	"slices"
+	"strings"
 	"testing"
 
 	"github.com/ibrhmkoz/alel/pkg/assert"
-	"github.com/ibrhmkoz/alel/pkg/claudehook"
 	"github.com/ibrhmkoz/alel/pkg/kovan"
 )
 
-func TestAgentCommandLines(t *testing.T) {
-	assert.EqualText(t, fmt.Sprintf("%q", kovan.Claude("-fix item 4", "")), `["claude" "--permission-mode" "bypassPermissions" "--" "-fix item 4"]`)
-	assert.EqualText(t, fmt.Sprintf("%q", kovan.Claude("", "")), `["claude" "--permission-mode" "bypassPermissions"]`)
-	argv := kovan.Claude("fix item 4", ".kovan/turns/A1.ndjson")
-	assert.EqualText(t, fmt.Sprintf("%q", argv[:4]), `["claude" "--permission-mode" "bypassPermissions" "--settings"]`)
-	assert.EqualText(t, argv[4], claudehook.Settings(".kovan/turns/A1.ndjson"))
-	assert.EqualText(t, fmt.Sprintf("%q", argv[5:]), `["--" "fix item 4"]`)
-	assert.EqualText(t, fmt.Sprintf("%q", kovan.Agy("review PR 18")), `["agy" "--dangerously-skip-permissions" "-i" "review PR 18"]`)
-	assert.EqualText(t, fmt.Sprintf("%q", kovan.Agy("")), `["agy" "--dangerously-skip-permissions"]`)
+func TestAgentsAreSortedAndHoldClaudeAndAgy(t *testing.T) {
+	names := kovan.Agents()
+	assert.EqualText(t, fmt.Sprint(slices.IsSorted(names), slices.Contains(names, "claude"), slices.Contains(names, "agy")), "true true true")
 }
 
-func TestCheckAgent(t *testing.T) {
-	assert.EqualText(t, fmt.Sprint(kovan.CheckAgent("claude"), kovan.CheckAgent("agy")), "<nil> <nil>")
-	assert.EqualText(t, fmt.Sprint(kovan.CheckAgent("vim")), `no agent "vim"; claude or agy`)
+func TestAgentNamed(t *testing.T) {
+	claude, err := kovan.AgentNamed("claude")
+	if err != nil {
+		t.Fatal(err)
+	}
+	agy, err := kovan.AgentNamed("agy")
+	if err != nil {
+		t.Fatal(err)
+	}
+	assert.EqualText(t, fmt.Sprint(claude.Command("", "")[0], " ", agy.Command("", "")[0]), "claude agy")
+	_, err = kovan.AgentNamed("vim")
+	assert.EqualText(t, fmt.Sprint(err), `no agent "vim"; `+strings.Join(kovan.Agents(), " or "))
 }

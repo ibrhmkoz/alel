@@ -9,14 +9,14 @@ import (
 	"strings"
 	"time"
 
-	"github.com/ibrhmkoz/alel/pkg/claudehook"
 	"github.com/ibrhmkoz/alel/pkg/petek"
 	"github.com/ibrhmkoz/alel/pkg/rex"
+	"github.com/ibrhmkoz/alel/pkg/turn"
 )
 
 // Tab is an agent's tab on a VM. On a tab that logs its turns, Send and
-// Wait pair a message with the reply to it. On any other tab, Wait works
-// as petek's does.
+// Wait pair a message with the reply to it. On any other tab, such as an
+// agy tab started before ADR-0020, Wait works as petek's does.
 type Tab struct {
 	*petek.Tab
 	name string
@@ -52,7 +52,7 @@ type Sent struct {
 
 // Send gives the agent message, as petek's Send does. It never waits.
 func (t *Tab) Send(ctx context.Context, message string) error {
-	id, err := t.logID(ctx)
+	id, _, err := t.turnLog(ctx)
 	if err != nil {
 		return err
 	}
@@ -74,41 +74,56 @@ func (t *Tab) mark(ctx context.Context, id, message string) error {
 	if err != nil {
 		return err
 	}
-	data, err := json.Marshal(Sent{ID: id, Skip: claudehook.Log(log).Lines(), Message: message, Before: status.UpdatedAt})
+	data, err := json.Marshal(Sent{ID: id, Skip: len(turn.Lines(log)), Message: message, Before: status.UpdatedAt})
 	if err != nil {
 		return err
 	}
 	return petek.WriteFile(ctx, t.name, sentFile(t.Label()), string(data))
 }
 
-// logID returns the id of the tab's turn log, or "" if it has none.
-func (t *Tab) logID(ctx context.Context) (string, error) {
-	id, err := petek.ReadFile(ctx, t.name, logIDFile(t.Label()))
+// turnLog returns the id of the tab's turn log and the agent that keeps
+// it. The id is "" if the tab has none, or its agent is not one kovan
+// knows. A tab started before ADR-0020 notes no agent. Only Claude's tabs
+// had a log then.
+func (t *Tab) turnLog(ctx context.Context) (string, Agent, error) {
+	data, err := petek.ReadFile(ctx, t.name, logIDFile(t.Label()))
 	if errors.Is(err, os.ErrNotExist) {
-		return "", nil
+		return "", nil, nil
 	}
-	return strings.TrimSpace(id), err
+	if err != nil {
+		return "", nil, err
+	}
+	id, name, _ := strings.Cut(strings.TrimSpace(data), " ")
+	if name == "" {
+		name = "claude"
+	}
+	agent, ok := agents[name]
+	if !ok {
+		return "", nil, nil
+	}
+	return id, agent, nil
 }
 
-// recall returns the record of the last Send. There is none if the tab
-// has no turn log, or a new program took the label since.
-func (t *Tab) recall(ctx context.Context) (Sent, bool, error) {
-	id, err := t.logID(ctx)
+// recall returns the record of the last Send and the agent that keeps the
+// tab's log. There is none if the tab has no turn log, or a new program
+// took the label since.
+func (t *Tab) recall(ctx context.Context) (Sent, Agent, error) {
+	id, agent, err := t.turnLog(ctx)
 	if id == "" || err != nil {
-		return Sent{}, false, err
+		return Sent{}, nil, err
 	}
 	data, err := petek.ReadFile(ctx, t.name, sentFile(t.Label()))
 	if errors.Is(err, os.ErrNotExist) {
-		return Sent{}, false, nil
+		return Sent{}, nil, nil
 	}
 	if err != nil {
-		return Sent{}, false, err
+		return Sent{}, nil, err
 	}
 	var record Sent
-	if json.Unmarshal([]byte(data), &record) != nil {
-		return Sent{}, false, nil
+	if json.Unmarshal([]byte(data), &record) != nil || record.ID != id {
+		return Sent{}, nil, nil
 	}
-	return record, record.ID == id, nil
+	return record, agent, nil
 }
 
 // Answer is how the tab stands after Wait. Text is the agent's reply,
@@ -131,15 +146,15 @@ const pollPause = 2 * time.Second //alel:ignore a pause changes no result
 // A question that blocks the agent ends it too. No reply comes until
 // someone answers. With no record of a Send, Wait is petek's.
 func (t *Tab) Wait(ctx context.Context) (Answer, error) {
-	record, ok, err := t.recall(ctx)
+	record, agent, err := t.recall(ctx)
 	if err != nil {
 		return Answer{}, err
 	}
-	if !ok {
+	if agent == nil {
 		info, err := t.Tab.Wait(ctx)
 		return Answer{BlockInfo: info}, err
 	}
-	watch := Watch{Label: t.Label(), Sent: record}
+	watch := Watch{Label: t.Label(), Before: record.Before}
 	for {
 		// The log is read after the status. So it holds every event
 		// that came before that status.
@@ -151,7 +166,8 @@ func (t *Tab) Wait(ctx context.Context) (Answer, error) {
 		if err != nil && !errors.Is(err, os.ErrNotExist) {
 			return Answer{}, err
 		}
-		if answer, over := watch.Look(claudehook.Log(log), status); over {
+		reply, progress := agent.Reply(log, record.Skip, record.Message)
+		if answer, over := watch.Look(reply, progress, status); over {
 			return answer, nil
 		}
 		select {
@@ -166,22 +182,24 @@ func (t *Tab) Wait(ctx context.Context) (Answer, error) {
 // look at the tab at a time.
 type Watch struct {
 	Label string
-	Sent  Sent
-	quiet int // looks in a row that found the agent idle
+	// Before is the time of the agent's last report when the message went
+	// out. See Sent.
+	Before time.Time
+	quiet  int // looks in a row that found the agent idle
 }
 
-// Look takes one look at the tab's turn log and status. It returns how
-// the tab stands, and true once that is the answer. An agent idle since
-// the Send, with no end for the message in the log, ends the wait too
-// (ADR-0018). Look trusts that on two looks in a row. Between two turns
-// the agent looks idle for a moment. A guessed reply needs five, since a
-// queued turn may start late.
-func (w *Watch) Look(log claudehook.Log, status rex.Status) (Answer, bool) {
-	reply, progress := log.Reply(w.Sent.Skip, w.Sent.Message)
-	if progress == claudehook.Ended {
+// Look takes one look at the tab: what its turn log says about the
+// message, and its status. It returns how the tab stands, and true once
+// that is the answer. An agent idle since the Send, with no end for the
+// message in the log, ends the wait too (ADR-0018). Look trusts that on
+// two looks in a row. Between two turns the agent looks idle for a moment.
+// A guessed reply needs five, since a queued turn may start late. So does
+// a turn the log says runs, since its stop may come late (ADR-0020).
+func (w *Watch) Look(reply turn.Reply, progress turn.Progress, status rex.Status) (Answer, bool) {
+	if progress == turn.Ended {
 		return w.replied(reply, ""), true
 	}
-	newer := status.UpdatedAt.After(w.Sent.Before)
+	newer := status.UpdatedAt.After(w.Before)
 	if newer && status.State == "blocked" {
 		return Answer{Label: w.Label, Status: status}, true
 	}
@@ -189,13 +207,16 @@ func (w *Watch) Look(log claudehook.Log, status rex.Status) (Answer, bool) {
 	if !newer || status.State == "working" {
 		w.quiet = 0
 	}
-	if progress == claudehook.Queued {
+	if progress == turn.Queued {
 		return w.replied(reply, "guessed reply"), w.quiet >= 5
+	}
+	if progress == turn.Running {
+		return Answer{Label: w.Label, Status: status}, w.quiet >= 5
 	}
 	return Answer{Label: w.Label, Status: status}, w.quiet >= 2
 }
 
-func (w *Watch) replied(reply claudehook.Reply, note string) Answer {
+func (w *Watch) replied(reply turn.Reply, note string) Answer {
 	state := "done"
 	if reply.Failed {
 		state = "failed"

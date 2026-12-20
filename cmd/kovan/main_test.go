@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/ibrhmkoz/alel/pkg/assert"
+	"github.com/ibrhmkoz/alel/pkg/kovan"
 	"github.com/ibrhmkoz/alel/pkg/petek"
 )
 
@@ -44,7 +45,7 @@ func TestBadUsageShowsHelp(t *testing.T) {
 func TestUsageListsCommandsAndFlags(t *testing.T) {
 	_, _, errOut := kovanCmd(t)
 
-	for _, want := range []string{"kovan up NAME", "kovan run NAME AGENT [TASK]", "kovan ls", "kovan rm NAME",
+	for _, want := range []string{"kovan up NAME", "kovan run NAME AGENT [TASK]    AGENT (" + strings.Join(kovan.Agents(), " or ") + ") on it", "kovan ls", "kovan rm NAME",
 		"kovan send NAME [TAB] MESSAGE", "kovan wait NAME [TAB]", "kovan screen NAME [TAB]", "kovan read NAME PATH", "-snapshot string", `(default "alel-base")`, "-ttl string", "-dir string"} {
 		if !strings.Contains(errOut, want) {
 			t.Errorf("usage lacks %q:\n%s", want, errOut)
@@ -58,7 +59,7 @@ func TestUnknownAgent(t *testing.T) {
 	if code != 1 || out != "" {
 		t.Errorf("exit %d, stdout %q", code, out)
 	}
-	assert.EqualText(t, errOut, `kovan: no agent "vim"; claude or agy`+"\n")
+	assert.EqualText(t, errOut, `kovan: no agent "vim"; `+strings.Join(kovan.Agents(), " or ")+"\n")
 }
 
 func TestBadNameFailsBeforeAnyCommandRuns(t *testing.T) {

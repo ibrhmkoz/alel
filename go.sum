@@ -4,8 +4,8 @@ github.com/aymanbagabas/go-udiff v0.4.2 h1:2TKp3Wz8khD9K1GB7cqrkvu20OTNxgRvjn3Cm
 github.com/aymanbagabas/go-udiff v0.4.2/go.mod h1:0L9PGwj20lrtmEMeyw4WKJ/TMyDtvAoK9bf2u/mNo3w=
 github.com/google/go-cmp v0.6.0 h1:ofyhxvXcZhMsU5ulbFiLKl/XBFqE1GSq7atu8tAmTRI=
 github.com/google/go-cmp v0.6.0/go.mod h1:17dUlkBOakJ0+DkrSSNjCkIjxS6bF9zb3elmeNGIjoY=
-github.com/ibrhmkoz/merit v0.1.1-0.20261220180317-e0fcb483cb04 h1:Y0b4IwNAtMWUaTJE6RExmi3vCSdb1di5GMWNpTHiziE=
-github.com/ibrhmkoz/merit v0.1.1-0.20261220180317-e0fcb483cb04/go.mod h1:4GBbBC9588yJDTXcArK1jbc6q4oD/4a/EBzXhTG1eQQ=
+github.com/ibrhmkoz/merit v0.1.1-0.20261220180547-66e435df25f6 h1:rVDSbEN5N2SovgiqWKLJho6M8JN1dwi/t9Q99Ga9Wfc=
+github.com/ibrhmkoz/merit v0.1.1-0.20261220180547-66e435df25f6/go.mod h1:4GBbBC9588yJDTXcArK1jbc6q4oD/4a/EBzXhTG1eQQ=
 golang.org/x/mod v0.43.0 h1:MFuq5J6s35W9D3IjkwyWc9vHh0nENOrt5K8Iof4ofmg=
 golang.org/x/mod v0.43.0/go.mod h1:4ec1JnuyBz5+FIVhg86UsA39YG8BpnrZdJYSNHmGzHY=
 golang.org/x/sync v0.25.0 h1:dJnifr0nMV8/SBnBvdo4eSGGnrc3O4FFx6IqvtLcmRs=

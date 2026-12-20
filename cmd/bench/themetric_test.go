@@ -26,11 +26,8 @@ func healthyRun() Run {
 
 func TestLayer1BoundaryMonotonicityAndScaleInvariance(t *testing.T) {
 	var zero merit.Node
-	if !zero.IsZero() || zero.Score() != 0 || zero.Key() != "" || zero.String() != "" || !zero.At(Rigor).IsZero() {
-		t.Fatalf("zero Metric must return safe empty values: isZero=%v score=%.4f key=%q str=%q", zero.IsZero(), zero.Score(), zero.Key(), zero.String())
-	}
-	if Rigor.String() != "Rigor" {
-		t.Fatalf("Key.String() = %q, want Rigor", Rigor.String())
+	if !zero.IsZero() || zero.Score() != 0 || zero.Name() != "" || zero.String() != "" || !zero.At(Rigor).IsZero() {
+		t.Fatalf("zero Metric must return safe empty values: isZero=%v score=%.4f name=%q str=%q", zero.IsZero(), zero.Score(), zero.Name(), zero.String())
 	}
 
 	extremes := []Run{
@@ -74,8 +71,8 @@ func TestLayer1BoundaryMonotonicityAndScaleInvariance(t *testing.T) {
 	}
 
 	over := Evaluate(Run{D: 2.5, RefStable: 100, WallSeconds: 0})
-	if over.Key() != M || !over.At(merit.Key("")).IsZero() || over.At(merit.Key("")).Score() != 0 || over.At(merit.Key("")).Key() != "" || over.At(merit.Key("")).String() != "" {
-		t.Fatalf("unexpected Key or missing Key lookup: key=%q", over.Key())
+	if over.Name() != M || !over.At("").IsZero() || over.At("").Score() != 0 || over.At("").Name() != "" || over.At("").String() != "" {
+		t.Fatalf("unexpected Name or missing lookup: name=%q", over.Name())
 	}
 	assert.Prints(t, over, `
 		1.0000 ██████████ M (geometric)

@@ -38,18 +38,18 @@ const (
 )
 
 const (
-	M         merit.Key = "M"
-	Rigor     merit.Key = "Rigor"
-	Diagnosis merit.Key = "Diagnosis"
-	Detection merit.Key = "Detection"
-	Coverage  merit.Key = "Coverage"
-	Fidelity  merit.Key = "Fidelity"
-	Hidden    merit.Key = "Hidden"
-	Unknown   merit.Key = "Unknown"
-	False     merit.Key = "False"
-	Build     merit.Key = "Build"
-	Timeout   merit.Key = "Timeout"
-	Speed     merit.Key = "Speed"
+	M         = "M"
+	Rigor     = "Rigor"
+	Diagnosis = "Diagnosis"
+	Detection = "Detection"
+	Coverage  = "Coverage"
+	Fidelity  = "Fidelity"
+	Hidden    = "Hidden"
+	Unknown   = "Unknown"
+	False     = "False"
+	Build     = "Build"
+	Timeout   = "Timeout"
+	Speed     = "Speed"
 )
 
 // Run holds raw atomic measurements for one alel run.
@@ -123,14 +123,14 @@ func timeouts(run Run) merit.Node {
 	return verdictError(Timeout, run.Timeout, run.RefStable, timeoutFloor, maxTimeoutPct)
 }
 
-func verdictError(key merit.Key, count, stable, floor, maxPct int) merit.Node {
+func verdictError(name string, count, stable, floor, maxPct int) merit.Node {
 	if stable <= 0 { //alel:ignore stable == 0 also scores 0 via NaN and -Inf
-		return merit.Leaf(key, 0)
+		return merit.Leaf(name, 0)
 	}
 	if count > floor && count*100 > stable*maxPct {
-		return merit.Leaf(key, 0)
+		return merit.Leaf(name, 0)
 	}
-	return merit.Leaf(key, math.Exp(-float64(max(count, 0)*100)/float64(stable*maxPct)))
+	return merit.Leaf(name, math.Exp(-float64(max(count, 0)*100)/float64(stable*maxPct)))
 }
 
 func coverage(run Run) merit.Node {

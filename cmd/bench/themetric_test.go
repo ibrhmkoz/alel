@@ -246,7 +246,7 @@ func TestVerdictErrorCliffs(t *testing.T) {
 }
 
 func TestCoverageCliff(t *testing.T) {
-	// 75% passes with Laplace-smoothed (found+2)/(ref+2); 74% zeroes Coverage.
+	// 75% passes with Laplace-smoothed (found+2)/(ref+2). 74% zeroes Coverage.
 	at75 := Evaluate(Run{D: 0.9, RefStable: 100, RefGaps: 100, FoundGaps: 75, WallSeconds: 5})
 	if math.Abs(at75.At(Coverage).Score()-77.0/102.0) > 1e-12 {
 		t.Errorf("75/100 coverage = %.6f, want 77/102", at75.At(Coverage).Score())
@@ -255,7 +255,7 @@ func TestCoverageCliff(t *testing.T) {
 		t.Errorf("74/100 coverage must zero Coverage:\n%s", at74)
 	}
 
-	// 2-line grace floor allows missing up to 2 gaps on small targets (2/3 and 2/4 pass; 1/4 and 0/2 zero).
+	// 2-line grace floor allows missing up to 2 gaps on small targets. 2/3 and 2/4 pass, 1/4 and 0/2 zero.
 	if got := Evaluate(Run{D: 0.9, RefStable: 50, RefGaps: 3, FoundGaps: 2, WallSeconds: 5}).At(Coverage).Score(); math.Abs(got-4.0/5.0) > 1e-12 {
 		t.Errorf("2/3 coverage = %.6f, want 4/5", got)
 	}
